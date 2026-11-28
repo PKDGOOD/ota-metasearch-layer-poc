@@ -9,7 +9,9 @@ import io.github.pkdgood.metasearchlayer.core.model.StayQuery
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
 import io.github.pkdgood.metasearchlayer.core.supplier.LimitSpec
 import org.slf4j.LoggerFactory
+import org.springframework.core.io.ClassPathResource
 import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.data.redis.core.script.DefaultRedisScript
 import java.time.Clock
 import java.time.Duration
 import java.time.LocalDate
@@ -34,6 +36,10 @@ class UniformScheduler(
     private val scorerTtl: Duration = SCORER_TTL,
 ) {
     private val log = LoggerFactory.getLogger(UniformScheduler::class.java)
+    private val renewScript = DefaultRedisScript<Long>().apply {
+        setLocation(ClassPathResource("lua/sync_renew.lua"))
+        resultType = Long::class.java
+    }
 
     /** 담당이면 일정을 한 번 계산하고 true. 다른 인스턴스가 담당이면 아무것도 하지 않고 false. */
     fun runOnce(sid: SupplierId): Boolean {
@@ -49,11 +55,7 @@ class UniformScheduler(
             log.info("[sync] 일정 계산 담당: sid={} instance={}", sid.value, instanceId)
             return true
         }
-        if (values.get(key) == instanceId) {
-            redis.expire(key, scorerTtl)
-            return true
-        }
-        return false
+        return redis.execute(renewScript, listOf(key), instanceId, scorerTtl.toMillis().toString()) == 1L
     }
 
     private fun schedule(sid: SupplierId) {

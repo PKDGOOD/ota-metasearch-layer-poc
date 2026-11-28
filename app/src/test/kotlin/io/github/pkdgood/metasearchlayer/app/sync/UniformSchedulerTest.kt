@@ -157,7 +157,23 @@ class UniformSchedulerTest(
     }
 
     @Test
-    fun `Y11 체크인이 지난 조합은 seen stays, items, cells에서 사라진다`() {
+    fun `다른 인스턴스가 scorer를 잡은 뒤에는 연장이 실패하고 남의 TTL을 늘리지 않는다`() {
+        val a = scheduler(instanceId = "a", scorerTtl = Duration.ofSeconds(30))
+        a.runOnce(sid)
+        redis.opsForValue().set(SyncKeys.scorer(sid), "b", Duration.ofSeconds(2))
+        redis.delete(SyncKeys.items(sid, STAY.key))
+        redis.delete(SyncKeys.cells(sid))
+
+        val ran = a.runOnce(sid)
+
+        assertThat(ran).isFalse()
+        assertThat(redis.opsForValue().get(SyncKeys.scorer(sid))).isEqualTo("b")
+        assertThat(redis.getExpire(SyncKeys.scorer(sid))).isLessThanOrEqualTo(2)
+        assertThat(items()).isEmpty()
+    }
+
+    @Test
+    fun `Y11체크인이 지난 조합은 seen stays, items, cells에서 사라진다`() {
         val seen = RedisSeenStays(redis, clock)
         val soon = StayQuery.parse("2027-01-05:1:2-0")
         seen.touch(region, soon)
