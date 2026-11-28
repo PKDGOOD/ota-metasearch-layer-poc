@@ -42,6 +42,7 @@ class PropertyListController(
         @RequestParam(required = false) nights: String?,
         @RequestParam(required = false) adults: String?,
         @RequestParam(required = false) children: String?,
+        @RequestParam(required = false) cursor: String?,
         @RequestHeader("X-Debug-Option", required = false) debugOption: String?,
         @RequestHeader("X-Request-Id", required = false) requestIdHeader: String?,
         @RequestHeader("X-Client-Id", required = false) clientIdHeader: String?,
@@ -53,9 +54,12 @@ class PropertyListController(
             if (regionId !in catalog.regions()) {
                 throw ListApiException(HttpStatus.NOT_FOUND, "UNKNOWN_REGION", "모르는 지역: ${regionId.value}")
             }
+            val afterRank = cursor?.let {
+                Cursor.decode(it) ?: throw ListApiException(HttpStatus.BAD_REQUEST, "BAD_CURSOR", "풀 수 없는 커서")
+            }
 
             seenStays.touch(regionId, stay)
-            val page = listService.list(regionId, stay)
+            val page = listService.list(regionId, stay, afterRank)
             scannedSummary.record(page.scanned.toDouble())
 
             val requestId = requestIdHeader?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()

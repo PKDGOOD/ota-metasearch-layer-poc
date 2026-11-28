@@ -34,21 +34,27 @@ class ListService(
     private val catalog: Catalog,
     private val priceStore: PriceStore,
 ) {
-    fun list(regionId: RegionId, stay: StayQuery): ListPage {
-        val remaining = catalog.propertiesInRegion(regionId)
+    /** [afterRank]가 있으면 그 순위 다음 숙소부터 본다. 20개가 찰 때까지 살펴본다. */
+    fun list(regionId: RegionId, stay: StayQuery, afterRank: Int?): ListPage {
+        val all = catalog.propertiesInRegion(regionId)
+        val remaining = if (afterRank == null) all else all.dropWhile { it.rank <= afterRank }
 
         val items = mutableListOf<ListedProperty>()
         var scanned = 0
+        var last: PropertyInfo? = null
         for (chunk in remaining.chunked(CHUNK_SIZE)) {
             val stays = readChunk(chunk, stay)
             for (property in chunk) {
                 scanned++
+                last = property
                 pick(property, stays[property.id].orEmpty())?.let(items::add)
                 if (items.size == PAGE_SIZE) break
             }
             if (items.size == PAGE_SIZE) break
         }
-        return ListPage(items, null, scanned)
+        // 커서는 마지막으로 살펴본 숙소의 순위다. 마지막으로 실은 숙소가 아니다.
+        val reachedEnd = last == null || last === all.last()
+        return ListPage(items, if (reachedEnd) null else Cursor.encode(last.rank), scanned)
     }
 
     /** 그 조합에서 리스트에 실릴 수 있는 지역의 숙소 전부. 대조용 기록의 커버리지 표본에 쓴다. */
