@@ -10,7 +10,7 @@
 @JvmInline value class RoomTypeId(val value: String)    // 서비스 쪽 객실 ID. "p000123-r02"
 @JvmInline value class OptionId(val value: String)      // 서비스 쪽 옵션 ID. "p000123-r02-o03"
 @JvmInline value class RegionId(val value: String)      // "rg017"
-@JvmInline value class RateType(val value: String)      // 공급사의 요금 유형. "A", "B". 유형이 하나인 공급사는 "A"
+@JvmInline value class RateType(val value: String)      // 공급사의 요금 유형. "A", "B". 유형이 하나인 공급사는 "A". `:`를 쓰지 않는다(저장소 필드 이름의 구분자, 05 문서 4절)
 ```
 
 서비스 쪽 ID와 공급사 쪽 ID는 다르다. 공급사 쪽 ID는 어댑터 밖으로 나오지 않는다(02 문서).
