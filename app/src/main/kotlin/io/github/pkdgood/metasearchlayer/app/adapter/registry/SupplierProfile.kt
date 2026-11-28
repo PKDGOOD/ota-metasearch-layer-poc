@@ -43,6 +43,9 @@ data class SupplierProfile(
             val kind = limit.text("kind")
             require(kind == "rate") { "지원하지 않는 한도 종류: $kind" }
             require(root.required("rateTypes").size() > 0) { "rateTypes가 비어 있다" }
+            require(root.required("batchSize").intValue() >= 1) { "batchSize는 1 이상이어야 한다" }
+            require(limit.required("permits").intValue() >= 1) { "limit.permits는 1 이상이어야 한다" }
+            require(!parseDuration(limit.text("per")).isZero) { "limit.per는 0보다 커야 한다" }
             return SupplierProfile(
                 id = SupplierId(root.text("id")),
                 dialect = root.text("dialect"),

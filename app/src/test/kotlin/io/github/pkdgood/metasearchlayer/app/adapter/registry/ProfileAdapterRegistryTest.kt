@@ -122,6 +122,21 @@ class ProfileAdapterRegistryTest {
     }
 
     @Test
+    fun `batchSize, limit permits, limit per가 0 이하인 프로필은 거부한다`() {
+        val broken = mapOf(
+            "batchSize: 250" to "batchSize: 0",
+            "permits: 600" to "permits: 0",
+            "per: 60s" to "per: 0s",
+        )
+        for ((from, to) in broken) {
+            Files.writeString(dir.resolve("S1.yaml"), profileYaml("S1").replace(from, to))
+
+            assertThatThrownBy { SupplierProfile.loadAll(dir) }
+                .describedAs(to).isInstanceOf(IllegalArgumentException::class.java)
+        }
+    }
+
+    @Test
     fun `시간 표기를 해석한다`() {
         assertThat(SupplierProfile.parseDuration("400ms")).isEqualTo(Duration.ofMillis(400))
         assertThat(SupplierProfile.parseDuration("3s")).isEqualTo(Duration.ofSeconds(3))
