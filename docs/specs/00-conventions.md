@@ -51,7 +51,7 @@
 | --- | --- |
 | R1 | 공급사로 나가는 HTTP 클라이언트는 `app.adapter..`에서만 쓴다 |
 | R2 | `app.adapter.<방언>` 패키지를 참조할 수 있는 것은 `app.adapter.registry`뿐이다 |
-| R3 | `SupplierAdapter`의 메서드를 부르는 것은 `app.gateway`뿐이다 |
+| R3 | `SupplierAdapter`의 공급사를 부르는 메서드(`fetchRates`, `priceCheck`)를 부르는 것은 `app.gateway`뿐이다. 능력 선언(`capabilities`)을 읽는 것은 공급사로 나가지 않으므로 막지 않는다(예산은 능력 선언에서 한도를 읽는다, 04 문서 1절) |
 | R4 | 가격 저장소에 쓰는 클래스(`PriceStoreWriter`)를 참조하는 것은 `app.projector`뿐이다. 예외는 인터페이스와 그 구현을 두는 `app.store` 자신이다 |
 | R5 | `app.catalog`는 `app.gateway`, `app.adapter..`, `app.budget`을 참조하지 않는다. 예외는 `app.gateway.BrowseMarker`로, 공급사를 부르는 기능이 없는 탐색 스레드 표시라서 리스트 API의 요청 필터가 쓴다(04 문서 5절, 06 문서 1절) (1단계 기준. 상세 재조회가 들어오는 2단계에 고친다) |
 | R6 | `core`는 Spring, Redis, Kafka, HTTP 라이브러리를 참조하지 않는다 |
