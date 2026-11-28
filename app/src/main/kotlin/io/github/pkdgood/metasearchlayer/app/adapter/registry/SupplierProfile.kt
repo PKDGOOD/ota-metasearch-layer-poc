@@ -42,6 +42,7 @@ data class SupplierProfile(
             val limit = root.required("limit")
             val kind = limit.text("kind")
             require(kind == "rate") { "지원하지 않는 한도 종류: $kind" }
+            require(root.required("rateTypes").size() > 0) { "rateTypes가 비어 있다" }
             return SupplierProfile(
                 id = SupplierId(root.text("id")),
                 dialect = root.text("dialect"),

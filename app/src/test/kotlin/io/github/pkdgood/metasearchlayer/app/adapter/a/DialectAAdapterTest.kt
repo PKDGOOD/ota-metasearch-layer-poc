@@ -202,4 +202,49 @@ class DialectAAdapterTest : AdapterContractTest() {
             .isInstanceOf(IllegalArgumentException::class.java)
         assertThat(stub.requests).isEmpty()
     }
+
+    @Test
+    fun `요청하지 않은 숙소의 항목은 매핑이 되어도 관측을 내지 않고 세지도 않는다`() {
+        stub.situation = Situation.TWO_PROPERTIES_AVAILABLE
+
+        val result = adapter.fetchRates(rateRequest("p000001").copy(propertyIds = listOf(PropertyId("p000001"))))
+
+        // 스텁은 요청한 숙소만 답하므로, 요청에 없는 숙소를 직접 섞어 본다
+        stub.rawOk = """{"results":[
+            {"hotelId":"s1-h-1001","roomId":"rm02","rateId":"rt03","total":1,"currency":"KRW","available":true,"version":1},
+            {"hotelId":"s1-h-1002","roomId":"rm02","rateId":"rt03","total":1,"currency":"KRW","available":true,"version":1}]}"""
+        val mixed = adapter.fetchRates(rateRequest("p000001"))
+
+        assertThat((result as AdapterResult.Ok).value).hasSize(1)
+        assertThat((mixed as AdapterResult.Ok).value.map { it.propertyId.value }).containsExactly("p000001")
+        assertThat(meters.counter("metasearchlayer.adapter.unmapped", "sid", "S1").count()).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `200인데 본문이 비었거나 공백뿐이면 MALFORMED다`() {
+        for (raw in listOf("", "   \n")) {
+            stub.rawOk = raw
+
+            assertMalformed(adapter.fetchRates(rateRequest("p000001")))
+            assertMalformed(adapter.priceCheck(priceCheckRequest()))
+        }
+    }
+
+    @Test
+    fun `KRW가 아닌 통화는 요금 조회와 가격 확인 모두 MALFORMED다`() {
+        stub.rawOk = """{"results":[{"hotelId":"s1-h-1001","roomId":"rm02","rateId":"rt03","total":1,"currency":"USD","available":true,"version":1}]}"""
+        assertMalformed(adapter.fetchRates(rateRequest("p000001")))
+
+        stub.rawOk = """{"available":true,"total":1,"currency":"USD","version":1,"validUntil":2}"""
+        assertMalformed(adapter.priceCheck(priceCheckRequest()))
+    }
+
+    @Test
+    fun `가격 확인의 숙소나 객실이 옵션과 맞지 않으면 보내지 않고 IllegalArgumentException이다`() {
+        assertThatThrownBy { adapter.priceCheck(priceCheckRequest().copy(propertyId = PropertyId("p000002"))) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { adapter.priceCheck(priceCheckRequest().copy(roomTypeId = RoomTypeId("p000001-r09"))) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(stub.requests).isEmpty()
+    }
 }

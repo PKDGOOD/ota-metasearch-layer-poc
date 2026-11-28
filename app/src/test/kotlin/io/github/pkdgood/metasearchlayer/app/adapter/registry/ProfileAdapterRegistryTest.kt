@@ -113,6 +113,15 @@ class ProfileAdapterRegistryTest {
     }
 
     @Test
+    fun `rateTypes가 빈 프로필은 거부한다`() {
+        Files.writeString(dir.resolve("S1.yaml"), profileYaml("S1").replace("rateTypes: [A, B]", "rateTypes: []"))
+
+        assertThatThrownBy { SupplierProfile.loadAll(dir) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+            .hasMessageContaining("rateTypes")
+    }
+
+    @Test
     fun `시간 표기를 해석한다`() {
         assertThat(SupplierProfile.parseDuration("400ms")).isEqualTo(Duration.ofMillis(400))
         assertThat(SupplierProfile.parseDuration("3s")).isEqualTo(Duration.ofSeconds(3))

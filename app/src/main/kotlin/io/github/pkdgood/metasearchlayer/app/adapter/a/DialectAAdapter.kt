@@ -81,7 +81,7 @@ class DialectAAdapter(
         if (hotelIds.isEmpty()) return AdapterResult.Ok(emptyList())
 
         val body = stayBody(request.stay, request.rateType) + ("hotelIds" to hotelIds)
-        return post("rates", body, request.timeout) { root, requestedAt -> parseRates(root, request, requestedAt) }
+        return post("rates", body, request.timeout) { root, requestedAt -> parseRates(root, request, hotelIds.toSet(), requestedAt) }
     }
 
     override fun priceCheck(request: PriceCheckRequest): AdapterResult<PriceCheck> {
@@ -90,6 +90,12 @@ class DialectAAdapter(
         if (ref == null) {
             unmapped.increment()
             return AdapterResult.Failed(FailureKind.OTHER, "공급사 쪽 ID로 바꾸지 못함: ${request.optionId.value}")
+        }
+        require(mapping.toSupplier(supplierId, request.propertyId) == ref.propertyId) {
+            "propertyId가 optionId와 맞지 않음: ${request.propertyId.value}, ${request.optionId.value}"
+        }
+        require(mapping.toServiceOption(supplierId, ref)?.first == request.roomTypeId) {
+            "roomTypeId가 optionId와 맞지 않음: ${request.roomTypeId.value}, ${request.optionId.value}"
         }
         val body = stayBody(request.stay, request.rateType) +
             mapOf("hotelId" to ref.propertyId, "roomId" to ref.roomId, "rateId" to ref.rateId)
@@ -123,7 +129,10 @@ class DialectAAdapter(
                 .build()
             val response = http.send(httpRequest, HttpResponse.BodyHandlers.ofString())
             when (val status = response.statusCode()) {
-                200 -> parse(mapper.readTree(response.body()), requestedAt)
+                200 -> {
+                    val root = mapper.readTree(response.body())
+                    if (root == null || root.isMissingNode || root.isNull) malformed("본문이 비어 있다") else parse(root, requestedAt)
+                }
                 429 -> AdapterResult.Throttled(null)
                 401 -> AdapterResult.Failed(FailureKind.AUTH, "401")
                 in 500..599 -> AdapterResult.Failed(FailureKind.SERVER_ERROR, "status=$status")
@@ -159,7 +168,7 @@ class DialectAAdapter(
         val currency: String?,
     )
 
-    private fun parseRates(root: JsonNode, request: RateRequest, requestedAt: Instant): AdapterResult<List<Observation>> {
+    private fun parseRates(root: JsonNode, request: RateRequest, requested: Set<String>, requestedAt: Instant): AdapterResult<List<Observation>> {
         val results = root.get("results")
         if (results == null || !results.isArray) return malformed("results가 배열이 아니다")
         val items = mutableListOf<RateItem>()
@@ -173,6 +182,8 @@ class DialectAAdapter(
                 unmapped.increment(hotelItems.size.toDouble())
                 return@mapNotNull null
             }
+            // 매핑은 되지만 이번 요청의 숙소가 아니면 버린다. 매핑 실패가 아니므로 세지 않는다.
+            if (hotelId !in requested) return@mapNotNull null
             observationOf(request, propertyId, hotelItems, requestedAt)
         }
         return AdapterResult.Ok(observations)
@@ -211,7 +222,7 @@ class DialectAAdapter(
             roomId = node.text("roomId") ?: return null,
             rateId = node.text("rateId") ?: return null,
             total = node.long("total")?.takeIf { it >= 0 } ?: return null,
-            currency = node.text("currency") ?: return null,
+            currency = node.text("currency")?.takeIf { it == CURRENCY } ?: return null,
         )
     }
 
@@ -223,7 +234,7 @@ class DialectAAdapter(
             return AdapterResult.Ok(PriceCheck(StockState.SOLD_OUT, null, null, version, validUntil, requestedAt))
         }
         val total = root.long("total")?.takeIf { it >= 0 } ?: return malformed("total")
-        val currency = root.text("currency") ?: return malformed("currency")
+        val currency = root.text("currency")?.takeIf { it == CURRENCY } ?: return malformed("currency")
         return AdapterResult.Ok(PriceCheck(StockState.AVAILABLE, total, currency, version, validUntil, requestedAt))
     }
 
@@ -232,4 +243,9 @@ class DialectAAdapter(
     private fun JsonNode.text(field: String): String? = get(field)?.takeIf { it.isString }?.stringValue()
 
     private fun JsonNode.long(field: String): Long? = get(field)?.takeIf { it.isIntegralNumber && it.canConvertToLong() }?.longValue()
+
+    private companion object {
+        /** 1단계는 KRW만(01 문서) */
+        const val CURRENCY = "KRW"
+    }
 }
