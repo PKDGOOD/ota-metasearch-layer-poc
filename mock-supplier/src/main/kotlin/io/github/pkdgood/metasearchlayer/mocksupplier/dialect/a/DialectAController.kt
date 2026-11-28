@@ -6,6 +6,8 @@ import io.github.pkdgood.metasearchlayer.core.model.StayQuery
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
 import io.github.pkdgood.metasearchlayer.core.seed.SeedCatalog
 import io.github.pkdgood.metasearchlayer.mocksupplier.engine.PriceEngine
+import io.github.pkdgood.metasearchlayer.mocksupplier.SupplierRuntime
+import io.github.pkdgood.metasearchlayer.mocksupplier.SupplierRuntimes
 import io.github.pkdgood.metasearchlayer.mocksupplier.profile.SupplierProfile
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -17,41 +19,70 @@ import org.springframework.web.bind.annotation.RestController
 import tools.jackson.databind.json.JsonMapper
 import java.time.Clock
 import java.time.LocalDate
+import java.util.random.RandomGenerator
 
 @RestController
 class DialectAController(
-    profiles: List<SupplierProfile>,
+    private val runtimes: SupplierRuntimes,
     private val catalog: SeedCatalog,
     private val engine: PriceEngine,
     private val clock: Clock,
     private val mapper: JsonMapper,
+    private val random: RandomGenerator,
 ) {
-    private val profiles: Map<String, SupplierProfile> = profiles.filter { it.dialect == "a" }.associateBy { it.id }
-
     @PostMapping("/a/{sid}/rates", produces = [MediaType.APPLICATION_JSON_VALUE])
-    fun rates(@PathVariable sid: String, @RequestBody(required = false) body: String?): ResponseEntity<Any> {
-        val profile = profiles[sid] ?: return json(HttpStatus.NOT_FOUND, ErrorResponse("NOT_FOUND"))
-        val request = parse(body, RatesRequest::class.java)
-        val hotelIds = request?.hotelIds
-        val stay = request?.let { stayOf(it.checkIn, it.nights, it.adults, it.children) }
-        val rateType = request?.rateType?.takeIf { it in profile.rateTypes }
-        if (hotelIds.isNullOrEmpty() || stay == null || rateType == null) return badRequest()
-
-        val supplierId = SupplierId(profile.id)
-        val now = clock.millis()
-        val results = hotelIds.distinct().mapNotNull { hotelId ->
-            val propertyId = catalog.toService(supplierId, hotelId) ?: return@mapNotNull null
-            val quote = engine.propertyQuote(supplierId, propertyId, RateType(rateType), stay, now)
-            if (quote.sellable.isEmpty()) {
-                listOf(RateItem(hotelId, available = false, version = quote.version))
-            } else {
-                quote.sellable.map { q ->
-                    val ref = catalog.toSupplierOption(supplierId, q.option.optionId)!!
-                    RateItem(hotelId, ref.roomId, ref.rateId, q.total, "KRW", true, q.version)
+    fun rates(@PathVariable sid: String, @RequestBody(required = false) body: String?): ResponseEntity<Any> =
+        serve(sid, body, ::parseRates) { profile, (hotelIds, stay, rateType) ->
+            val supplierId = SupplierId(profile.id)
+            val now = clock.millis()
+            val results = hotelIds.distinct().flatMap { hotelId ->
+                val propertyId = catalog.toService(supplierId, hotelId) ?: return@flatMap emptyList()
+                val quote = engine.propertyQuote(supplierId, propertyId, rateType, stay, now)
+                if (quote.sellable.isEmpty()) {
+                    listOf(RateItem(hotelId, available = false, version = quote.version))
+                } else {
+                    quote.sellable.map { q ->
+                        val ref = catalog.toSupplierOption(supplierId, q.option.optionId)!!
+                        RateItem(hotelId, ref.roomId, ref.rateId, q.total, "KRW", true, q.version)
+                    }
                 }
             }
-        }.flatten()
-        return json(HttpStatus.OK, RatesResponse(results))
+            json(HttpStatus.OK, RatesResponse(results))
+        }
+
+    /**
+     * 요청 하나의 처리 순서: 공급사 확인(404) -> 본문 검사(400) -> 오류율(503) -> 지연 -> 응답.
+     * 한도(429)와 인증(401)은 본문 검사 앞에 온다.
+     */
+    private fun <T : Any> serve(
+        sid: String,
+        body: String?,
+        parse: (SupplierProfile, String?) -> T?,
+        respond: (SupplierProfile, T) -> ResponseEntity<Any>,
+    ): ResponseEntity<Any> {
+        val runtime = runtimes[sid] ?: return json(HttpStatus.NOT_FOUND, ErrorResponse("NOT_FOUND"))
+        val profile = runtime.profile
+        val parsed = parse(profile, body) ?: return badRequest()
+        val chaos = runtime.chaos
+        if (random.nextDouble() < chaos.errorRate) return json(HttpStatus.SERVICE_UNAVAILABLE, ErrorResponse("UNAVAILABLE"))
+        delay(runtime)
+        return respond(profile, parsed)
+    }
+
+    private fun delay(runtime: SupplierRuntime) {
+        val ms = runtime.latency.sampleMs(random, runtime.chaos.latencyMultiplier)
+        if (ms > 0) Thread.sleep(ms)
+    }
+
+    private data class RatesQuery(val hotelIds: List<String>, val stay: StayQuery, val rateType: RateType)
+
+    private fun parseRates(profile: SupplierProfile, body: String?): RatesQuery? {
+        val request = parse(body, RatesRequest::class.java) ?: return null
+        val hotelIds = request.hotelIds
+        if (hotelIds.isNullOrEmpty() || hotelIds.size > profile.batchSize) return null
+        val stay = stayOf(request.checkIn, request.nights, request.adults, request.children) ?: return null
+        val rateType = request.rateType?.takeIf { it in profile.rateTypes } ?: return null
+        return RatesQuery(hotelIds, stay, RateType(rateType))
     }
 
     private fun stayOf(checkIn: String?, nights: Int?, adults: Int?, children: Int?): StayQuery? {

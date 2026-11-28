@@ -1,0 +1,12 @@
+id: S3
+dialect: a
+share: 1.0
+batchSize: 5
+rateTypes: [A]
+limit: { kind: rate, permits: 1000, per: 60s, windowAligned: true }
+priceCheckValidity: 60s
+latency: { p50: 1ms, p99: 3ms }
+errorRate: 1.0
+changeRatePerHour: 0.05
+auth: { key: "test-key-s3", secret: "test-secret-s3" }
+baseUrl: "http://localhost:8081"

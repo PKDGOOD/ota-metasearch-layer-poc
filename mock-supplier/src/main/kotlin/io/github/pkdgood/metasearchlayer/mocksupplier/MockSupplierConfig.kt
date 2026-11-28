@@ -14,6 +14,8 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import java.time.Clock
+import java.util.concurrent.ThreadLocalRandom
+import java.util.random.RandomGenerator
 
 /** 접두사 `metasearchlayer.mocksupplier`. 시드 설정은 `app`과 같은 값을 써야 같은 카탈로그가 나온다. */
 @ConfigurationProperties("metasearchlayer.mocksupplier")
@@ -39,6 +41,12 @@ class MockSupplierConfig {
     fun supplierProfiles(props: MockSupplierProperties): List<SupplierProfile> = ProfileLoader.loadDirectory(props.suppliersDir)
 
     @Bean
+    fun supplierRuntimes(profiles: List<SupplierProfile>) = SupplierRuntimes(profiles)
+
+    @Bean
+    fun randomGenerator(): RandomGenerator = ThreadLocalRandomGenerator
+
+    @Bean
     fun seedCatalog(props: MockSupplierProperties, profiles: List<SupplierProfile>): SeedCatalog {
         val suppliers = profiles.map { SupplierSeed(SupplierId(it.id), it.share) }
         val base = SeedConfig(
@@ -54,4 +62,13 @@ class MockSupplierConfig {
     @Bean
     fun priceEngine(catalog: SeedCatalog, pricing: SeedPricing, clock: Clock) =
         PriceEngine(catalog, pricing, InitialUnitValues(pricing, clock.millis()))
+}
+
+/** 스레드마다 따로 난수를 뽑아 여러 요청 스레드가 함께 써도 된다. */
+private object ThreadLocalRandomGenerator : RandomGenerator {
+    override fun nextLong(): Long = ThreadLocalRandom.current().nextLong()
+
+    override fun nextDouble(): Double = ThreadLocalRandom.current().nextDouble()
+
+    override fun nextGaussian(): Double = ThreadLocalRandom.current().nextGaussian()
 }
