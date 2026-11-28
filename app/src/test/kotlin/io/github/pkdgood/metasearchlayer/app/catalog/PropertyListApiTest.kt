@@ -1,33 +1,19 @@
 package io.github.pkdgood.metasearchlayer.app.catalog
 
 import io.github.pkdgood.metasearchlayer.app.gateway.BrowseMarker
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
-import org.springframework.test.web.servlet.MockMvc
-import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
-import org.springframework.test.web.servlet.setup.MockMvcBuilders
-import java.time.Clock
-import java.time.Instant
-import java.time.ZoneOffset
 
 class PropertyListApiTest {
-    private val clock = Clock.fixed(Instant.parse("2026-12-01T03:00:00Z"), ZoneOffset.UTC)
-    private val seenStays = RecordingSeenStays()
-    private val meters = SimpleMeterRegistry()
+    private val fixture = ListFixture(listOf(property(0)))
+    private val seenStays = fixture.seenStays
+    private val meters = fixture.meters
 
-    private val mvc: MockMvc = MockMvcBuilders
-        .standaloneSetup(
-            PropertyListController(FakeCatalog(listOf(property(0))), ListService(), seenStays, clock, meters),
-        )
-        .addFilters<org.springframework.test.web.servlet.setup.StandaloneMockMvcBuilder>(BrowseMarkerFilter())
-        .build()
+    private fun list(query: String) = fixture.list(query)
 
-    private fun list(query: String) = mvc.perform(get("/api/properties?$query"))
-
-    private val valid = "region=rg001&checkin=2026-12-10&nights=2&adults=2"
+    private val valid = ListFixture.VALID_QUERY
 
     @Test
     fun `올바른 요청은 200과 빈 목록, null 커서를 돌려준다`() {

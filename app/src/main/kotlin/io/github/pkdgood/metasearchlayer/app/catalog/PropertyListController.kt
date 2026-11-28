@@ -5,6 +5,7 @@ import io.github.pkdgood.metasearchlayer.core.model.Catalog
 import io.github.pkdgood.metasearchlayer.core.model.Occupancy
 import io.github.pkdgood.metasearchlayer.core.model.RegionId
 import io.github.pkdgood.metasearchlayer.core.model.StayQuery
+import io.micrometer.core.instrument.DistributionSummary
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
 import org.springframework.http.HttpStatus
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController
 import java.time.Clock
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 /** `GET /api/properties` (06 문서 1절) */
@@ -24,11 +26,14 @@ import java.util.concurrent.TimeUnit
 class PropertyListController(
     private val catalog: Catalog,
     private val listService: ListService,
+    private val auditor: ListAuditor,
     private val seenStays: SeenStays,
     private val clock: Clock,
     meters: MeterRegistry,
 ) {
     private val listTimer = Timer.builder("metasearchlayer.list").publishPercentileHistogram().register(meters)
+    private val scannedSummary = DistributionSummary.builder("metasearchlayer.list.scanned")
+        .publishPercentileHistogram().register(meters)
 
     @GetMapping("/api/properties")
     fun list(
@@ -38,6 +43,8 @@ class PropertyListController(
         @RequestParam(required = false) adults: String?,
         @RequestParam(required = false) children: String?,
         @RequestHeader("X-Debug-Option", required = false) debugOption: String?,
+        @RequestHeader("X-Request-Id", required = false) requestIdHeader: String?,
+        @RequestHeader("X-Client-Id", required = false) clientIdHeader: String?,
     ): ListResponse {
         val started = System.nanoTime()
         try {
@@ -49,6 +56,10 @@ class PropertyListController(
 
             seenStays.touch(regionId, stay)
             val page = listService.list(regionId, stay)
+            scannedSummary.record(page.scanned.toDouble())
+
+            val requestId = requestIdHeader?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+            auditor.record(requestId, clientIdHeader?.takeIf { it.isNotBlank() } ?: "anonymous", regionId, stay, page)
 
             val debug = debugOption.equals("true", ignoreCase = true)
             return ListResponse(page.items.map { toItem(it, debug) }, page.nextCursor)
