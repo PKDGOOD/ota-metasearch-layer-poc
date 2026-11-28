@@ -191,3 +191,7 @@ POST /admin/reset        상태를 비우고 시드부터 다시 시작
 | `mocksupplier_response_seconds` | histogram | `sid`, `endpoint` |
 
 `mocksupplier_window_requests_max`가 `permits`를 넘지 않았는지가 한도 준수(I2) 판정의 근거다. `app`이 스스로 센 값이 아니라 공급사 쪽에서 센 값으로 판정한다.
+
+## 알려진 한계 (2단계에서 다룸)
+
+- `SeedConfig.days`(시드 기간) 밖의 날짜를 요금 조회와 정답 API가 어떻게 다룰지 정하지 않았다. 1단계는 리스트 API가 체크인을 오늘부터 180일 안으로 막아 영향이 없다.
