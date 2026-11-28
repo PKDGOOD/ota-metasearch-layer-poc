@@ -10,11 +10,24 @@ local version = ARGV[3]
 local stateField = 's:' .. rateType
 
 -- 음수가 아닌 정수 문자열의 a >= b. 자릿수, 그다음 사전순으로 비교해 2^53을 넘는 Long도 정확하다.
-local function atLeast(a, b)
+local function unsignedAtLeast(a, b)
   if #a ~= #b then
     return #a > #b
   end
   return a >= b
+end
+
+-- 부호 있는 정수 문자열의 a >= b. 음수는 절댓값 비교를 뒤집는다.
+local function atLeast(a, b)
+  local negA = string.sub(a, 1, 1) == '-'
+  local negB = string.sub(b, 1, 1) == '-'
+  if negA ~= negB then
+    return not negA
+  end
+  if negA then
+    return unsignedAtLeast(string.sub(b, 2), string.sub(a, 2))
+  end
+  return unsignedAtLeast(a, b)
 end
 
 local current = redis.call('HGET', key, stateField)

@@ -86,6 +86,21 @@ class RedisPriceStoreTest(
     }
 
     @Test
+    fun `음수 버전도 부호를 고려해 비교한다`() {
+        writer.put(obs(-2))
+        assertThat(writer.put(obs(0))).isTrue()
+
+        val other = PropertyId("p-${UUID.randomUUID()}")
+        writer.put(obs(-10, property = other))
+        assertThat(writer.put(obs(-9, property = other))).isTrue()
+        assertThat(writer.put(obs(-10, property = other))).isFalse()
+
+        val same = PropertyId("p-${UUID.randomUUID()}")
+        writer.put(obs(-1, property = same))
+        assertThat(writer.put(obs(-1, property = same))).isFalse()
+    }
+
+    @Test
     fun `S2 같은 버전을 두 번 쓰면 두 번째는 건너뛴다`() {
         val first = writer.put(obs(5))
         val second = writer.put(obs(5))
