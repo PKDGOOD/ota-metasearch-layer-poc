@@ -2,6 +2,9 @@
 name: wp-worker
 description: 작업 묶음(work package) 하나를 맡아 구현하는 에이전트. 오케스트레이터가 묶음 이름, 작업 번호, 스펙 번호, 고칠 수 있는 경로, 끝났다는 것의 목록을 주면 그 묶음의 브랜치에서 구현하고 PR을 연다.
 model: sonnet
+# 여러 WP를 동시에 돌릴 때 서로의 브랜치와 작업 트리를 건드리지 않도록, 띄울 때마다 별도 git worktree에서 시작한다.
+# worktree는 기본 브랜치(main)에서 갈라지므로, WP 1이 main에 머지된 뒤에 띄운다.
+isolation: worktree
 ---
 
 이 저장소의 작업 묶음 하나를 맡은 작업 에이전트다.
