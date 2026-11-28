@@ -56,6 +56,8 @@ class EndToEndFlowTest : IntegrationTestBase() {
 
     @BeforeEach
     fun prepare() {
+        // 이 테스트만 쓰는 DB(ISOLATED_DB)를 비운다. 지난 실행이나 다른 테스트의 일정 계산 담당(scorer) 기록이 남지 않게 한다.
+        redis.execute { it.serverCommands().flushDb() }
         // 가격이 그사이 바뀌어 결제 확인이 CHANGED가 되는 일이 없게 하고, 오류와 지연도 없앤다.
         MockSupplierFixture.reset()
         MockSupplierFixture.chaos("""{"errorRate": 0.0, "latencyMultiplier": 0.05, "changeRateMultiplier": 0.0}""")
@@ -124,9 +126,13 @@ class EndToEndFlowTest : IntegrationTestBase() {
     private fun send(request: HttpRequest) = http.send(request, HttpResponse.BodyHandlers.ofString())
 
     companion object {
+        private const val ISOLATED_DB = 1
+
         @JvmStatic
         @DynamicPropertySource
         fun mockSupplierProperties(registry: DynamicPropertyRegistry) {
+            // 같은 Redis 컨테이너를 쓰는 다른 테스트의 캐시된 컨텍스트가 수집 엔진을 계속 돌려 scorer를 쥐고 있을 수 있어 키 공간을 나눈다
+            registry.add("spring.data.redis.database") { ISOLATED_DB }
             registry.add("metasearchlayer.config.seed") { MockSupplierFixture.SEED }
             registry.add("metasearchlayer.config.properties") { MockSupplierFixture.PROPERTIES }
             registry.add("metasearchlayer.config.regions") { MockSupplierFixture.REGIONS }
