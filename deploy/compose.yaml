@@ -1,5 +1,6 @@
 # 로컬과 실험용 인프라. 이미지 태그는 docs/specs/00-conventions.md의 규칙으로 골라 고정했다(2026-11-29 확인).
-# app과 mock-supplier는 묶음 H가 이 파일에 더한다.
+# app과 mock-supplier는 저장소 루트를 컨텍스트로 이미지를 빌드한다(deploy/*.Dockerfile). lab run이 넘기는
+# SEED, DATA_*, SUPPLIERS, SYNC_*를 두 앱의 설정으로 잇는다(진입점은 deploy/entrypoint.sh).
 name: metasearch-layer
 
 services:
@@ -48,3 +49,55 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  mock-supplier:
+    build:
+      context: ..
+      dockerfile: deploy/mock-supplier.Dockerfile
+    ports:
+      - "8081:8081"
+    volumes:
+      - ./suppliers:/etc/suppliers:ro
+    environment:
+      SUPPLIERS: ${SUPPLIERS:-}
+      METASEARCHLAYER_MOCKSUPPLIER_SEED: ${SEED:-}
+      METASEARCHLAYER_MOCKSUPPLIER_PROPERTIES: ${DATA_PROPERTIES:-}
+      METASEARCHLAYER_MOCKSUPPLIER_REGIONS: ${DATA_REGIONS:-}
+      METASEARCHLAYER_MOCKSUPPLIER_DAYS: ${DATA_DAYS:-}
+      METASEARCHLAYER_MOCKSUPPLIER_LOS_RULE_RATIO: ${DATA_LOS_RULE_RATIO:-}
+    healthcheck:
+      test: ["CMD", "/opt/healthcheck.sh", "8081"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/app.Dockerfile
+    ports:
+      - "8080:8080"
+    depends_on:
+      redis: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      mock-supplier: { condition: service_healthy }
+    volumes:
+      - ./suppliers:/etc/suppliers:ro
+    environment:
+      SUPPLIERS: ${SUPPLIERS:-}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+      METASEARCHLAYER_CONFIG_SEED: ${SEED:-}
+      METASEARCHLAYER_CONFIG_PROPERTIES: ${DATA_PROPERTIES:-}
+      METASEARCHLAYER_CONFIG_REGIONS: ${DATA_REGIONS:-}
+      METASEARCHLAYER_CONFIG_DAYS: ${DATA_DAYS:-}
+      METASEARCHLAYER_CONFIG_LOS_RULE_RATIO: ${DATA_LOS_RULE_RATIO:-}
+      METASEARCHLAYER_SYNC_POLICY: ${SYNC_POLICY:-}
+      METASEARCHLAYER_SYNC_PACKING: ${SYNC_PACKING:-}
+    healthcheck:
+      test: ["CMD", "/opt/healthcheck.sh", "8080"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s

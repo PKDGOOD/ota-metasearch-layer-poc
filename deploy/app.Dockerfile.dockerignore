@@ -1,0 +1,8 @@
+**/build
+**/.gradle
+.git
+.claude
+.idea
+docs
+load
+scenarios

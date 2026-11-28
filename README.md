@@ -17,3 +17,24 @@
 ```sh
 git config core.hooksPath .githooks
 ```
+
+## 실행 방법
+
+Docker가 있으면 Compose로 인프라와 두 앱을 한 번에 띄운다. 이미지는 저장소 루트를 컨텍스트로 빌드한다(처음에는 몇 분 걸린다).
+
+```sh
+docker compose -f deploy/compose.yaml up -d --build
+curl localhost:8080/actuator/health   # app
+curl localhost:8081/actuator/health   # mock-supplier
+docker compose -f deploy/compose.yaml down -v
+```
+
+`lab run`이 넘기는 환경 변수로 시드와 규모를 바꾼다. 두 앱이 같은 값을 받아야 같은 카탈로그가 나온다.
+
+| 환경 변수 | app | mock-supplier |
+| --- | --- | --- |
+| `SEED`, `DATA_PROPERTIES`, `DATA_REGIONS`, `DATA_DAYS`, `DATA_LOS_RULE_RATIO` | `metasearchlayer.config.{seed,properties,regions,days,los-rule-ratio}` | `metasearchlayer.mocksupplier.{seed,properties,regions,days,los-rule-ratio}` |
+| `SUPPLIERS` (예: `S1,S2`) | `deploy/suppliers/<ID>.yaml`만 쓴다 | 같음 |
+| `SYNC_POLICY`, `SYNC_PACKING` | `metasearchlayer.sync.{policy,packing}` | - |
+
+값을 주지 않으면 앱의 기본값이 쓰인다. 컨테이너 안의 힙은 `JAVA_OPTS`(기본 `-Xms256m -Xmx768m`)로 바꾼다.
