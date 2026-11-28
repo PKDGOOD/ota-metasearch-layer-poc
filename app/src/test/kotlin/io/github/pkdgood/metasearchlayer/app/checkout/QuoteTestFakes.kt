@@ -3,6 +3,7 @@ package io.github.pkdgood.metasearchlayer.app.checkout
 import io.github.pkdgood.metasearchlayer.app.audit.AuditRecorder
 import io.github.pkdgood.metasearchlayer.app.gateway.GatewayResult
 import io.github.pkdgood.metasearchlayer.app.gateway.SupplierGateway
+import io.github.pkdgood.metasearchlayer.app.projector.ObservationPublisher
 import io.github.pkdgood.metasearchlayer.core.event.CoverageSnapshot
 import io.github.pkdgood.metasearchlayer.core.event.ListSample
 import io.github.pkdgood.metasearchlayer.core.event.QuoteRecord
@@ -43,6 +44,15 @@ class FakeGateway(var onPriceCheck: (PriceCheckRequest) -> GatewayResult<PriceCh
     }
 
     override fun capabilities(supplierId: SupplierId): Capabilities = error("쓰지 않는다")
+}
+
+class RecordingPublisher(var behavior: (List<Observation>) -> Boolean = { true }) : ObservationPublisher {
+    val published = CopyOnWriteArrayList<Observation>()
+
+    override fun publish(observations: List<Observation>): Boolean {
+        published.addAll(observations)
+        return behavior(observations)
+    }
 }
 
 class RecordingAudit : AuditRecorder {

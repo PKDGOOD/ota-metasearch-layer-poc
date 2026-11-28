@@ -16,11 +16,13 @@ class QuoteServiceTest {
     private val clock = Clock.fixed(Instant.ofEpochMilli(1_795_889_124_000), ZoneOffset.UTC)
     private val meters = SimpleMeterRegistry()
     private val audit = RecordingAudit()
+    private val publisher = RecordingPublisher()
 
     private fun service(gateway: FakeGateway) = DefaultQuoteService(
         gateway = gateway,
         catalog = OnePropertyCatalog(QuoteFixtures.property),
         audit = audit,
+        publisher = publisher,
         properties = CheckoutProperties(),
         meters = meters,
         clock = clock,
@@ -63,6 +65,102 @@ class QuoteServiceTest {
 
         assertThat(response.result).isEqualTo("SOLD_OUT")
         assertThat(response.totalMinor).isNull()
+    }
+
+    @Test
+    fun `Q3 품절이면 그 요금 유형의 SOLD_OUT 관측을 CHECKOUT 출처로 발행한다`() {
+        val svc = service(gatewayReturning(GatewayResult.Ok(QuoteFixtures.soldOut())))
+
+        svc.quote(QuoteFixtures.input(), QuoteFixtures.context)
+
+        val observation = publisher.published.single()
+        assertThat(observation.state).isEqualTo(io.github.pkdgood.metasearchlayer.core.model.StockState.SOLD_OUT)
+        assertThat(observation.source).isEqualTo(io.github.pkdgood.metasearchlayer.core.model.ObservationSource.CHECKOUT)
+        assertThat(observation.options).isEmpty()
+        assertThat(observation.rateType.value).isEqualTo("A")
+        assertThat(observation.propertyId.value).isEqualTo("p000123")
+        assertThat(observation.stay.key).isEqualTo("2027-01-10:2:2-0")
+        assertThat(observation.version).isEqualTo(78)
+        assertThat(observation.requestedAt).isEqualTo(Instant.ofEpochMilli(1_795_889_123_456))
+    }
+
+    @Test
+    fun `1단계에서는 금액이 바뀌거나 같은 결과와 확인 불가는 발행하지 않는다`() {
+        service(gatewayReturning(GatewayResult.Ok(QuoteFixtures.available(190_000)))).quote(QuoteFixtures.input(), QuoteFixtures.context)
+        service(gatewayReturning(GatewayResult.Ok(QuoteFixtures.available(184_000)))).quote(QuoteFixtures.input(), QuoteFixtures.context)
+        service(gatewayReturning(GatewayResult.NoBudget)).quote(QuoteFixtures.input(), QuoteFixtures.context)
+
+        assertThat(publisher.published).isEmpty()
+    }
+
+    @Test
+    fun `Q7 발행이 실패하거나 예외를 던져도 응답은 정상이다`() {
+        val svc = service(gatewayReturning(GatewayResult.Ok(QuoteFixtures.soldOut())))
+
+        publisher.behavior = { false }
+        assertThat(verified(svc.quote(QuoteFixtures.input(), QuoteFixtures.context)).result).isEqualTo("SOLD_OUT")
+        publisher.behavior = { error("broker 장애") }
+        assertThat(verified(svc.quote(QuoteFixtures.input(), QuoteFixtures.context)).result).isEqualTo("SOLD_OUT")
+        assertThat(audit.quotes).hasSize(2)
+    }
+
+    @Test
+    fun `Q6 같은 대상에 동시 요청 100개가 오면 게이트웨이 호출은 1회이고 결과는 모두 같다`() {
+        val threads = 100
+        val started = java.util.concurrent.CountDownLatch(threads)
+        val gateway = FakeGateway {
+            started.await()
+            Thread.sleep(300) // 나머지 스레드가 진행 중인 확인에 합류할 시간. 공급사의 응답 지연을 흉내 낸다
+            GatewayResult.Ok(QuoteFixtures.soldOut())
+        }
+        val svc = service(gateway)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(threads)
+
+        val futures = (1..threads).map { i ->
+            pool.submit<QuoteOutcome> {
+                started.countDown()
+                svc.quote(QuoteFixtures.input(), RequestContext("req-$i", "client-$i"))
+            }
+        }
+        val outcomes = futures.map { it.get() }
+        pool.shutdown()
+
+        assertThat(gateway.priceCheckCalls.get()).isEqualTo(1)
+        assertThat(outcomes).hasSize(threads)
+        assertThat(outcomes.toSet()).hasSize(1)
+        assertThat(publisher.published).hasSize(1)
+        assertThat(audit.quotes).hasSize(threads)
+    }
+
+    @Test
+    fun `표시 금액이 다른 동시 요청도 공급사 호출은 1회이고 판정은 요청마다 다르다`() {
+        val started = java.util.concurrent.CountDownLatch(2)
+        val gateway = FakeGateway {
+            started.await()
+            Thread.sleep(200)
+            GatewayResult.Ok(QuoteFixtures.available(184_000))
+        }
+        val svc = service(gateway)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+
+        val same = pool.submit<QuoteOutcome> { started.countDown(); svc.quote(QuoteFixtures.input(184_000), QuoteFixtures.context) }
+        val other = pool.submit<QuoteOutcome> { started.countDown(); svc.quote(QuoteFixtures.input(100_000), QuoteFixtures.context) }
+        val results = listOf(verified(same.get()).result, verified(other.get()).result)
+        pool.shutdown()
+
+        assertThat(gateway.priceCheckCalls.get()).isEqualTo(1)
+        assertThat(results).containsExactlyInAnyOrder("MATCH", "CHANGED")
+    }
+
+    @Test
+    fun `확인이 끝난 뒤의 요청은 앞선 결과를 재사용하지 않고 공급사에 다시 묻는다`() {
+        val gateway = gatewayReturning(GatewayResult.Ok(QuoteFixtures.available(184_000)))
+        val svc = service(gateway)
+
+        svc.quote(QuoteFixtures.input(), QuoteFixtures.context)
+        svc.quote(QuoteFixtures.input(), QuoteFixtures.context)
+
+        assertThat(gateway.priceCheckCalls.get()).isEqualTo(2)
     }
 
     @Test
@@ -159,7 +257,7 @@ class QuoteServiceTest {
         }
         val svc = DefaultQuoteService(
             gatewayReturning(GatewayResult.Ok(QuoteFixtures.available(184_000))),
-            OnePropertyCatalog(QuoteFixtures.property), failing, CheckoutProperties(), meters, clock,
+            OnePropertyCatalog(QuoteFixtures.property), failing, publisher, CheckoutProperties(), meters, clock,
         )
 
         val response = verified(svc.quote(QuoteFixtures.input(), QuoteFixtures.context))
