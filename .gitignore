@@ -1,0 +1,21 @@
+# 개인 작업 메모 (공개 대상 아님)
+기획서.md
+
+# 시크릿, 로컬 설정
+.env
+*.env
+*.pem
+*.tfvars
+*.tfstate
+*.tfstate.*
+.terraform/
+
+# 빌드, IDE
+build/
+.gradle/
+.idea/
+*.iml
+.DS_Store
+
+# 실험 결과 원본 (요약만 커밋)
+results/
