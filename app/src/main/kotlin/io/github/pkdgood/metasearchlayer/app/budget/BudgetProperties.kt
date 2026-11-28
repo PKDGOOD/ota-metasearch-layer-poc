@@ -13,5 +13,12 @@ data class BudgetProperties(
     /** 공급사 ID별로 기본값을 덮어쓴다 */
     val checkoutFloorBySupplier: Map<String, Int> = emptyMap(),
 ) {
+    init {
+        require(checkoutFloor >= 0) { "metasearchlayer.budget.checkout-floor는 0 이상이어야 한다: $checkoutFloor" }
+        checkoutFloorBySupplier.forEach { (sid, floor) ->
+            require(floor >= 0) { "metasearchlayer.budget.checkout-floor-by-supplier.${sid}는 0 이상이어야 한다: $floor" }
+        }
+    }
+
     fun checkoutFloorOf(supplierId: SupplierId): Int = checkoutFloorBySupplier[supplierId.value] ?: checkoutFloor
 }
