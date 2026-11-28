@@ -15,6 +15,7 @@ class BudgetParamsTest {
 
         assertThat(params.burst).isEqualTo(10)
         assertThat(params.ratePerSec).isEqualTo(10.0)
+        assertThat(params.alignedWindowMs).isNull()
         assertThat(params.checkoutFloor).isEqualTo(2)
     }
 
@@ -26,6 +27,7 @@ class BudgetParamsTest {
 
         assertThat(params.burst).isEqualTo(10)
         assertThat(params.ratePerSec).isCloseTo(9.83, within(0.01))
+        assertThat(params.alignedWindowMs).isEqualTo(60_000L)
     }
 
     @Test
