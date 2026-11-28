@@ -11,7 +11,7 @@ COPY lab lab
 RUN ./gradlew --no-daemon :mock-supplier:bootJar
 
 FROM eclipse-temurin:25.0.5_8-jre-noble
-COPY --from=build /src/mock-supplier/build/libs/mock-supplier-*.jar /opt/app.jar
+COPY --from=build /src/mock-supplier/build/libs/mock-supplier.jar /opt/app.jar
 COPY deploy/entrypoint.sh deploy/healthcheck.sh /opt/
 # 힙은 컨테이너 메모리(호스트 8GB 남짓)에 맞춰 제한한다. 바꾸려면 JAVA_OPTS를 덮어쓴다.
 ENV JAVA_OPTS="-Xms256m -Xmx768m"
