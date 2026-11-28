@@ -102,14 +102,15 @@ class UniformScheduler(
         return result
     }
 
-    /** R = ratePerSec(04 문서 1절) × batchSize ÷ 요금 유형 수 × budget-share */
+    /** R = ratePerSec(04 문서 1절) × 실효 묶음 크기 ÷ 요금 유형 수 × budget-share. 묶음 채우기를 끄면 실효 묶음 크기는 1 */
     private fun observationsPerSec(sid: SupplierId): Double {
         val caps = gateway.capabilities(sid)
         val limit = caps.limit as? LimitSpec.Rate ?: return 0.0
         val perSec = limit.per.toMillis() / 1000.0
         val burst = max(1.0, limit.permits / perSec)
         val ratePerSec = if (limit.windowAligned) (limit.permits - burst) / perSec else limit.permits / perSec
-        return ratePerSec * caps.batchSize / caps.rateTypes.size * props.budgetShare
+        val effectiveBatch = if (props.packing) caps.batchSize else 1
+        return ratePerSec * effectiveBatch / caps.rateTypes.size * props.budgetShare
     }
 
     private fun removeSeen(expired: List<Pair<RegionId, StayQuery>>) {

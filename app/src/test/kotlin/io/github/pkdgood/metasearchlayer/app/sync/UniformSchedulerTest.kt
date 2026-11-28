@@ -106,6 +106,26 @@ class UniformSchedulerTest(
     }
 
     @Test
+    fun `Y12 묶음 채우기를 끄면 R은 켬일 때의 묶음 크기 분의 1이다`() {
+        gateway.caps = capabilities(batchSize = 250, limit = LimitSpec.Rate(60, Duration.ofSeconds(60), windowAligned = false))
+        val confirmed = now.minusSeconds(100_000)
+        val store = FakePriceStore(mapOf(PropertyId("p00000") to confirmed))
+        val on = SyncProperties(packing = true, budgetShare = 1.0, minPeriodMs = 1)
+        val off = on.copy(packing = false)
+
+        scheduler(propertyCount = 500, store = store, props = on).runOnce(sid)
+        val periodOn = items().getValue(PropertyId("p00000")) - confirmed.toEpochMilli()
+        redis.delete(SyncKeys.items(sid, STAY.key))
+        scheduler(propertyCount = 500, store = store, props = off).runOnce(sid)
+        val periodOff = items().getValue(PropertyId("p00000")) - confirmed.toEpochMilli()
+
+        // 켬: R = 1 x 250 = 250/s, period 2s. 끔: R = 1/s, period 500s
+        assertThat(periodOn).isEqualTo(2_000)
+        assertThat(periodOff).isEqualTo(500_000)
+        assertThat(periodOff).isEqualTo(periodOn * 250)
+    }
+
+    @Test
     fun `새 마감이 더 늦으면 이미 있는 마감을 그대로 둔다`() {
         val props = SyncProperties(minPeriodMs = 60_000)
         val first = FakePriceStore(mapOf(PropertyId("p00000") to now.minusSeconds(100)))
@@ -120,14 +140,28 @@ class UniformSchedulerTest(
     }
 
     @Test
-    fun `새 마감이 더 이르면 마감을 앞당긴다`() {
+    fun `새 마감이 더 이르더라도 이미 있는 마감은 앞당기지 않는다`() {
         val props = SyncProperties(minPeriodMs = 60_000)
-        scheduler(propertyCount = 1, store = FakePriceStore(mapOf(PropertyId("p00000") to now)), props = props).runOnce(sid)
+        val first = FakePriceStore(mapOf(PropertyId("p00000") to now))
+        scheduler(propertyCount = 1, store = first, props = props).runOnce(sid)
+        val before = items().getValue(PropertyId("p00000"))
 
         scheduler(propertyCount = 1, store = FakePriceStore(), props = props).runOnce(sid)
 
-        assertThat(items().getValue(PropertyId("p00000"))).isEqualTo(now.toEpochMilli())
-        assertThat(cellScore()).isEqualTo(now.toEpochMilli())
+        assertThat(items().getValue(PropertyId("p00000"))).isEqualTo(before)
+        assertThat(cellScore()).isEqualTo(before)
+    }
+
+    @Test
+    fun `Y13 되돌리기로 넣은 재시도 마감은 직후의 일정 계산이 앞당기지 않는다`() {
+        val props = SyncProperties(retryDelayMs = 5000)
+        val retryAt = now.toEpochMilli() + props.retryDelayMs
+        queue.requeue(sid, STAY.key, listOf(PropertyId("p00000")), retryAt)
+
+        scheduler(propertyCount = 3, props = props).runOnce(sid)
+
+        assertThat(items().getValue(PropertyId("p00000"))).isEqualTo(retryAt)
+        assertThat(items().getValue(PropertyId("p00001"))).isEqualTo(now.toEpochMilli())
     }
 
     @Test

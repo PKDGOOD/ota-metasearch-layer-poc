@@ -19,7 +19,7 @@ object SyncKeys {
 class SyncQueue(private val redis: StringRedisTemplate) {
     private val scheduleScript = script("lua/sync_schedule.lua")
 
-    /** 조합의 숙소를 마감과 함께 넣고 `cells`를 맞춘다. 이미 있는 숙소는 마감이 더 이를 때만 옮긴다. */
+    /** 조합의 숙소를 마감과 함께 넣고 `cells`를 맞춘다. 이미 있는 숙소는 마감을 바꾸지 않는다. */
     fun schedule(sid: SupplierId, stayKey: String, deadlinesMs: Map<PropertyId, Long>) {
         if (deadlinesMs.isEmpty()) return
         val args = buildList<String> {
@@ -48,7 +48,7 @@ class SyncQueue(private val redis: StringRedisTemplate) {
         return popped.orEmpty().map { PropertyId(it.toString()) }
     }
 
-    /** 꺼낸 숙소를 [dueMs] 마감으로 다시 넣는다. 이미 더 이른 마감으로 들어와 있으면 그대로 둔다. */
+    /** 꺼낸 숙소를 [dueMs] 마감으로 다시 넣는다. 이미 들어와 있으면 그대로 둔다. */
     fun requeue(sid: SupplierId, stayKey: String, propertyIds: List<PropertyId>, dueMs: Long) =
         schedule(sid, stayKey, propertyIds.associateWith { dueMs })
 
