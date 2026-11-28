@@ -1,0 +1,12 @@
+id: S4
+dialect: a
+share: 1.0
+batchSize: 5
+rateTypes: [A]
+limit: { kind: rate, permits: 1000, per: 60s, windowAligned: true }
+priceCheckValidity: 60s
+latency: { p50: 200ms, p99: 200ms }
+errorRate: 0.0
+changeRatePerHour: 0.05
+auth: { key: "test-key-s4", secret: "test-secret-s4" }
+baseUrl: "http://localhost:8081"

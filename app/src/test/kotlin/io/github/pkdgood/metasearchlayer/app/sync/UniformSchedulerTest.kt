@@ -1,0 +1,203 @@
+package io.github.pkdgood.metasearchlayer.app.sync
+
+import io.github.pkdgood.metasearchlayer.app.support.IntegrationTestBase
+import io.github.pkdgood.metasearchlayer.core.model.PropertyId
+import io.github.pkdgood.metasearchlayer.core.model.RegionId
+import io.github.pkdgood.metasearchlayer.core.model.StayQuery
+import io.github.pkdgood.metasearchlayer.core.model.SupplierId
+import io.github.pkdgood.metasearchlayer.core.supplier.LimitSpec
+import org.assertj.core.api.Assertions.assertThat
+import org.awaitility.Awaitility.await
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.test.context.TestPropertySource
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.util.UUID
+
+class MutableClock(var now: Instant) : Clock() {
+    override fun getZone(): ZoneId = ZoneOffset.UTC
+
+    override fun withZone(zone: ZoneId): Clock = this
+
+    override fun instant(): Instant = now
+}
+
+@TestPropertySource(properties = ["metasearchlayer.sync.enabled=false"])
+class UniformSchedulerTest(
+    @Autowired private val redis: StringRedisTemplate,
+) : IntegrationTestBase() {
+    private val now = Instant.parse("2027-01-01T00:00:00Z")
+    private val clock = MutableClock(now)
+    private val sid = SupplierId("S-${UUID.randomUUID()}")
+    private val region = RegionId("rg-${UUID.randomUUID()}")
+    private val gateway = FakeGateway()
+    private val queue = SyncQueue(redis)
+
+    private fun scheduler(
+        seen: SeenStays = FakeSeenStays(listOf(region to STAY)),
+        propertyCount: Int = 600,
+        store: FakePriceStore = FakePriceStore(),
+        props: SyncProperties = SyncProperties(),
+        instanceId: String = "i-1",
+        scorerTtl: Duration = UniformScheduler.SCORER_TTL,
+        catalog: FakeCatalog = FakeCatalog(mapOf(region to properties(region, propertyCount, listOf(sid)))),
+    ) = UniformScheduler(redis, queue, seen, catalog, store, gateway, props, clock, instanceId, scorerTtl)
+
+    private fun items(stay: StayQuery = STAY) =
+        redis.opsForZSet().rangeWithScores(SyncKeys.items(sid, stay.key), 0, -1).orEmpty()
+            .associate { PropertyId(it.value!!) to it.score!!.toLong() }
+
+    private fun cellScore(stay: StayQuery = STAY) = redis.opsForZSet().score(SyncKeys.cells(sid), stay.key)?.toLong()
+
+    @Test
+    fun `Y1 저장소가 비어 있으면 조합의 숙소 전부가 지금 마감으로 items에 들어간다`() {
+        scheduler().runOnce(sid)
+
+        val items = items()
+        assertThat(items).hasSize(600)
+        assertThat(items.values).containsOnly(now.toEpochMilli())
+        assertThat(cellScore()).isEqualTo(now.toEpochMilli())
+    }
+
+    @Test
+    fun `조회되지 않은 조합과 이 공급사가 팔지 않는 숙소는 대상이 아니다`() {
+        val other = StayQuery.parse("2027-02-01:1:2-0")
+        val otherSid = SupplierId("S-other")
+        val catalog = FakeCatalog(
+            mapOf(region to properties(region, 3, listOf(sid), "a") + properties(region, 2, listOf(otherSid), "b")),
+        )
+
+        scheduler(catalog = catalog).runOnce(sid)
+
+        assertThat(items().keys.map { it.value }).containsExactlyInAnyOrder("a00000", "a00001", "a00002")
+        assertThat(items(other)).isEmpty()
+        assertThat(cellScore(other)).isNull()
+    }
+
+    @Test
+    fun `Y10 저장소에 값이 있으면 마감은 confirmedAt에 period를 더한 시각이다`() {
+        val confirmed = now.minusSeconds(10)
+        val store = FakePriceStore(mapOf(PropertyId("p00000") to confirmed))
+        val props = SyncProperties(minPeriodMs = 60_000)
+
+        scheduler(propertyCount = 2, store = store, props = props).runOnce(sid)
+
+        assertThat(items()).containsEntry(PropertyId("p00000"), confirmed.toEpochMilli() + 60_000)
+        assertThat(items()).containsEntry(PropertyId("p00001"), now.toEpochMilli())
+        assertThat(cellScore()).isEqualTo(now.toEpochMilli())
+    }
+
+    @Test
+    fun `period는 대상 수를 초당 관측 수로 나눈 값이다`() {
+        // 분당 60회, 정렬 없음, 묶음 1, 유형 1, 몫 1.0이면 R은 초당 1이다
+        gateway.caps = capabilities(batchSize = 1, limit = LimitSpec.Rate(60, Duration.ofSeconds(60), windowAligned = false))
+        val confirmed = now.minusSeconds(1000)
+        val store = FakePriceStore(mapOf(PropertyId("p00000") to confirmed))
+        val props = SyncProperties(budgetShare = 1.0, minPeriodMs = 1000)
+
+        scheduler(propertyCount = 300, store = store, props = props).runOnce(sid)
+
+        assertThat(items()).containsEntry(PropertyId("p00000"), confirmed.toEpochMilli() + 300_000)
+    }
+
+    @Test
+    fun `새 마감이 더 늦으면 이미 있는 마감을 그대로 둔다`() {
+        val props = SyncProperties(minPeriodMs = 60_000)
+        val first = FakePriceStore(mapOf(PropertyId("p00000") to now.minusSeconds(100)))
+        scheduler(propertyCount = 1, store = first, props = props).runOnce(sid)
+        val before = items().getValue(PropertyId("p00000"))
+
+        val later = FakePriceStore(mapOf(PropertyId("p00000") to now))
+        scheduler(propertyCount = 1, store = later, props = props).runOnce(sid)
+
+        assertThat(before).isEqualTo(now.minusSeconds(40).toEpochMilli())
+        assertThat(items().getValue(PropertyId("p00000"))).isEqualTo(before)
+    }
+
+    @Test
+    fun `새 마감이 더 이르면 마감을 앞당긴다`() {
+        val props = SyncProperties(minPeriodMs = 60_000)
+        scheduler(propertyCount = 1, store = FakePriceStore(mapOf(PropertyId("p00000") to now)), props = props).runOnce(sid)
+
+        scheduler(propertyCount = 1, store = FakePriceStore(), props = props).runOnce(sid)
+
+        assertThat(items().getValue(PropertyId("p00000"))).isEqualTo(now.toEpochMilli())
+        assertThat(cellScore()).isEqualTo(now.toEpochMilli())
+    }
+
+    @Test
+    fun `Y9 담당 인스턴스가 사라지면 TTL 뒤 다른 인스턴스가 담당을 잡고 계산한다`() {
+        val a = scheduler(instanceId = "a")
+        val b = scheduler(instanceId = "b")
+        assertThat(a.runOnce(sid)).isTrue()
+        assertThat(b.runOnce(sid)).isFalse()
+        redis.delete(SyncKeys.items(sid, STAY.key))
+
+        redis.expire(SyncKeys.scorer(sid), Duration.ofMillis(100))
+
+        await().atMost(Duration.ofSeconds(3)).until { b.runOnce(sid) }
+        assertThat(items()).hasSize(600)
+        assertThat(a.runOnce(sid)).isFalse()
+    }
+
+    @Test
+    fun `담당 인스턴스는 계산할 때마다 TTL을 늘린다`() {
+        val a = scheduler(instanceId = "a", scorerTtl = Duration.ofSeconds(30))
+        a.runOnce(sid)
+        redis.expire(SyncKeys.scorer(sid), Duration.ofSeconds(2))
+
+        a.runOnce(sid)
+
+        assertThat(redis.getExpire(SyncKeys.scorer(sid))).isGreaterThan(20)
+    }
+
+    @Test
+    fun `다른 인스턴스가 scorer를 잡은 뒤에는 연장이 실패하고 남의 TTL을 늘리지 않는다`() {
+        val a = scheduler(instanceId = "a", scorerTtl = Duration.ofSeconds(30))
+        a.runOnce(sid)
+        redis.opsForValue().set(SyncKeys.scorer(sid), "b", Duration.ofSeconds(2))
+        redis.delete(SyncKeys.items(sid, STAY.key))
+        redis.delete(SyncKeys.cells(sid))
+
+        val ran = a.runOnce(sid)
+
+        assertThat(ran).isFalse()
+        assertThat(redis.opsForValue().get(SyncKeys.scorer(sid))).isEqualTo("b")
+        assertThat(redis.getExpire(SyncKeys.scorer(sid))).isLessThanOrEqualTo(2)
+        assertThat(items()).isEmpty()
+    }
+
+    @Test
+    fun `Y11체크인이 지난 조합은 seen stays, items, cells에서 사라진다`() {
+        val seen = RedisSeenStays(redis, clock)
+        val soon = StayQuery.parse("2027-01-05:1:2-0")
+        seen.touch(region, soon)
+        seen.touch(region, STAY)
+        val sched = scheduler(seen = seen, propertyCount = 3)
+        sched.runOnce(sid)
+        assertThat(items(soon)).hasSize(3)
+
+        clock.now = Instant.parse("2027-01-06T00:00:00Z")
+        sched.runOnce(sid)
+
+        assertThat(seen.all()).doesNotContain(region to soon)
+        assertThat(seen.all()).contains(region to STAY)
+        assertThat(items(soon)).isEmpty()
+        assertThat(cellScore(soon)).isNull()
+        assertThat(items()).hasSize(3)
+    }
+
+    @Test
+    fun `체크인이 오늘인 조합은 아직 대상이다`() {
+        clock.now = Instant.parse("2027-01-10T12:00:00Z")
+
+        scheduler(propertyCount = 2).runOnce(sid)
+
+        assertThat(items()).hasSize(2)
+    }
+}

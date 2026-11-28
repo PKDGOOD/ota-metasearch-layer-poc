@@ -125,7 +125,7 @@
 | 경로 | `app/src/main/kotlin/.../store/**`, `.../projector/**` (인터페이스 파일 제외), `app/src/main/resources/lua/store_*.lua`, 같은 패키지의 테스트 |
 | 기대는 것 | 묶음 1의 타입과 변환 함수, 묶음 0의 Redis·Kafka 테스트 베이스 |
 | 끝났다는 것 | 05 문서의 S1 ~ S6, P1 ~ P4 통과. 반영기 지표가 올라감 |
-| 주의 | `PriceStoreWriter`의 구현은 `app.projector`만 쓴다. 발행기는 실패해도 예외를 던지지 않는다 |
+| 주의 | `PriceStoreWriter`의 구현은 `app.store`에 두고, 그것을 쓰는 것은 `app.projector`뿐이다. 발행기는 실패해도 예외를 던지지 않는다 |
 
 ## 묶음 E: 리스트 API
 
@@ -136,7 +136,7 @@
 | 경로 | `app/src/main/kotlin/.../catalog/**`, 같은 패키지의 테스트 |
 | 기대는 것 | `Catalog`, `PriceStore`, `SeenStays`, `AuditRecorder`, `BrowseMarker`. 테스트에서는 모두 가짜로 |
 | 끝났다는 것 | 06 문서의 A1 ~ A8 통과. 리스트 지표 둘이 올라감. 요청 필터가 탐색 스레드 표시를 달고 뗌 |
-| 주의 | 게이트웨이, 어댑터, 예산을 참조하지 않는다. `X-Debug-Option` 헤더가 있을 때만 옵션 ID를 응답에 더한다(08 문서 3절) |
+| 주의 | 게이트웨이, 어댑터, 예산을 참조하지 않는다. 예외는 `BrowseMarker`뿐이다. `X-Debug-Option` 헤더가 있을 때만 옵션 ID를 응답에 더한다(08 문서 3절) |
 
 ## 묶음 Q: 결제 확인
 
