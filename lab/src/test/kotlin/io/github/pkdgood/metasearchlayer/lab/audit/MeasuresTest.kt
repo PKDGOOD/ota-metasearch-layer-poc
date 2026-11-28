@@ -12,8 +12,8 @@ class MeasuresTest {
 
     private fun item(option: String, total: Long) = ListSampleItem("p1", "S1", "rm", option, "A", total, 0)
 
-    private fun sample(atMs: Long, vararg items: ListSampleItem, region: String = "r01", stayKey: String = stay) =
-        ListSample("req-$atMs", atMs, "c", region, stayKey, items.toList())
+    private fun sample(atMs: Long, vararg items: ListSampleItem, region: String = "r01", stayKey: String = stay, firstPage: Boolean = true) =
+        ListSample("req-$atMs", atMs, "c", region, stayKey, firstPage, items.toList())
 
     private fun snapshot(atMs: Long, vararg listable: String, region: String = "r01", stayKey: String = stay) =
         CoverageSnapshot("req-$atMs", atMs, region, stayKey, listable.toList())
@@ -81,6 +81,17 @@ class MeasuresTest {
             sample(1, region = "r01"),
             sample(2, region = "r02"),
             sample(3, item("o1", 1), region = "r01"),
+        )
+
+        assertThat(Measures.emptyListWithBookable(samples, truth)).isEqualTo(1)
+    }
+
+    @Test
+    fun `뒤쪽 페이지의 빈 응답은 팔 수 있는 숙소가 있어도 세지 않는다`() {
+        val truth = FakeGroundTruth(bookable = mapOf(("r01" to stay) to setOf("p1")))
+        val samples = listOf(
+            sample(1, region = "r01", firstPage = false),
+            sample(2, region = "r01", firstPage = true),
         )
 
         assertThat(Measures.emptyListWithBookable(samples, truth)).isEqualTo(1)

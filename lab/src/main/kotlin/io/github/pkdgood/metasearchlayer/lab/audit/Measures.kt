@@ -63,9 +63,9 @@ object Measures {
         return listInclusion(cells.filter { (it.regionId to it.stayKey) in top })
     }
 
-    /** 항목이 없는 `ListSample` 중 그 시각 `bookable`이 비어 있지 않은 건수. */
+    /** 항목이 없는 첫 페이지 `ListSample` 중 그 시각 `bookable`이 비어 있지 않은 건수. 뒤쪽 페이지의 빈 응답은 세지 않는다. */
     fun emptyListWithBookable(samples: List<ListSample>, truth: GroundTruth): Int =
-        samples.count { it.items.isEmpty() && truth.bookable(it.regionId, it.stayKey, it.atMs).isNotEmpty() }
+        samples.count { it.firstPage && it.items.isEmpty() && truth.bookable(it.regionId, it.stayKey, it.atMs).isNotEmpty() }
 
     fun quoteCounts(quotes: List<QuoteRecord>): QuoteCounts = QuoteCounts(
         match = quotes.count { it.result == "MATCH" },

@@ -30,6 +30,24 @@ class ListAuditorTest {
     }
 
     @Test
+    fun `커서 없이 부른 요청은 firstPage true, 커서를 단 요청은 false로 남긴다`() {
+        val f = ListFixture((0 until 50).map { property(it) }, listSampleRate = 1.0)
+        (0 until 50).forEach { f.store.put(pid(it), available(S1, option(pid(it), 100_000L + it))) }
+
+        f.list(ListFixture.VALID_QUERY, "X-Request-Id" to "req-first")
+        f.list(ListFixture.VALID_QUERY + "&cursor=" + nextCursor(f), "X-Request-Id" to "req-next")
+
+        assertThat(f.recorder.listSamples.associate { it.requestId to it.firstPage })
+            .containsEntry("req-first", true).containsEntry("req-next", false)
+    }
+
+    private fun nextCursor(f: ListFixture): String {
+        val body = f.list().andReturn().response.contentAsString
+        return Regex("\"nextCursor\":\"([^\"]*)\"").find(body)?.groupValues?.get(1)
+            ?: error("다음 커서가 없다: $body")
+    }
+
+    @Test
     fun `X-Client-Id가 없으면 anonymous로 남기고 requestId는 만든다`() {
         val f = fixture(listRate = 1.0, coverageRate = 0.0)
 
@@ -102,7 +120,7 @@ class ListAuditorTest {
         val auditor = ListAuditor(f.recorder, service, clock, java.util.concurrent.Executor { queued += it }, 0.0, 1.0)
         val stay = io.github.pkdgood.metasearchlayer.core.model.StayQuery.parse("2026-12-10:2:2-0")
 
-        auditor.record("r1", "c", REGION, stay, ListPage(emptyList(), null, 0))
+        auditor.record("r1", "c", REGION, stay, true, ListPage(emptyList(), null, 0))
         now.set(5_000)
         queued.single().run()
 

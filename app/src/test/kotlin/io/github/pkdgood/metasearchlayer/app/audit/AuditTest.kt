@@ -43,7 +43,7 @@ class AuditTest {
 
     @Test
     fun `리스트 표본과 커버리지 스냅샷도 각자의 type을 단다`() {
-        val sample = ListSample("r", 1, "c", "r01", "2027-01-10:2:2-0", listOf(ListSampleItem("p1", "S1", "rm", "o", "A", 100, 5)))
+        val sample = ListSample("r", 1, "c", "r01", "2027-01-10:2:2-0", true, listOf(ListSampleItem("p1", "S1", "rm", "o", "A", 100, 5)))
         val snapshot = CoverageSnapshot("r", 1, "r01", "2027-01-10:2:2-0", listOf("p1", "p2"))
 
         assertThat(AuditJson.encode(sample)).startsWith("""{"type":"LIST_SAMPLE"""")

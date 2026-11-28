@@ -12,6 +12,8 @@ data class AuditLog(
     val listSamples: List<ListSample> = emptyList(),
     val coverageSnapshots: List<CoverageSnapshot> = emptyList(),
     val quotes: List<QuoteRecord> = emptyList(),
+    /** `firstPage`가 없는 예전 `LIST_SAMPLE` 건수. `listSamples`에는 `firstPage=false`로 들어 있어 `emptyListWithBookable`에서 빠진다. */
+    val listSamplesWithoutFirstPage: Int = 0,
 ) {
     companion object {
         /** `atMs`가 `[fromMs, toMs]`인 줄만 남긴다. `atMs`를 읽지 못하는 줄은 오류로 끝낸다. */
@@ -31,16 +33,24 @@ data class AuditLog(
             val lists = mutableListOf<ListSample>()
             val coverages = mutableListOf<CoverageSnapshot>()
             val quotes = mutableListOf<QuoteRecord>()
+            var withoutFirstPage = 0
             lines.filter { it.isNotBlank() }.forEach { line ->
                 val node = mapper.readTree(line)
                 when (val type = node.get("type")?.asString()) {
-                    "LIST_SAMPLE" -> lists += mapper.treeToValue(node, ListSample::class.java)
+                    "LIST_SAMPLE" -> {
+                        // 예전 기록에는 firstPage가 없다. false로 읽어 emptyListWithBookable에서 빼고 건수만 남긴다
+                        if (node.get("firstPage") == null) {
+                            withoutFirstPage++
+                            (node as tools.jackson.databind.node.ObjectNode).put("firstPage", false)
+                        }
+                        lists += mapper.treeToValue(node, ListSample::class.java)
+                    }
                     "COVERAGE_SNAPSHOT" -> coverages += mapper.treeToValue(node, CoverageSnapshot::class.java)
                     "QUOTE" -> quotes += mapper.treeToValue(node, QuoteRecord::class.java)
                     else -> throw IllegalArgumentException("모르는 대조용 기록 type: $type")
                 }
             }
-            return AuditLog(lists, coverages, quotes)
+            return AuditLog(lists, coverages, quotes, withoutFirstPage)
         }
     }
 }
