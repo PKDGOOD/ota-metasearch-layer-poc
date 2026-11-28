@@ -11,7 +11,7 @@ import org.springframework.web.filter.OncePerRequestFilter
 @Component
 class BrowseMarkerFilter : OncePerRequestFilter() {
     override fun shouldNotFilter(request: HttpServletRequest): Boolean =
-        request.requestURI != LIST_PATH
+        request.requestURI.removePrefix(request.contextPath.orEmpty()) != LIST_PATH
 
     override fun doFilterInternal(request: HttpServletRequest, response: HttpServletResponse, chain: FilterChain) {
         BrowseMarker.during("list") { chain.doFilter(request, response) }
