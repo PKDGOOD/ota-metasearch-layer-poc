@@ -64,6 +64,34 @@ class RedisSeenStaysTest(
     }
 
     @Test
+    fun `쓰기가 실패한 뒤 바로 다음 touch가 다시 쓰기를 시도한다`() {
+        val flaky = FlakyTemplate(redis)
+        val s = RedisSeenStays(flaky, clock)
+        flaky.fail = true
+        s.touch(region, STAY)
+        assertThat(seen.all()).doesNotContain(region to STAY)
+
+        // 시계를 움직이지 않아 1초 안이다
+        flaky.fail = false
+        s.touch(region, STAY)
+
+        assertThat(seen.all()).contains(region to STAY)
+    }
+
+    private class FlakyTemplate(real: StringRedisTemplate) : StringRedisTemplate(real.connectionFactory!!) {
+        var fail = false
+
+        init {
+            afterPropertiesSet()
+        }
+
+        override fun opsForZSet(): org.springframework.data.redis.core.ZSetOperations<String, String> {
+            if (fail) throw IllegalStateException("redis down")
+            return super.opsForZSet()
+        }
+    }
+
+    @Test
     fun `읽을 수 없는 항목은 건너뛴다`() {
         redis.opsForZSet().add(RedisSeenStays.KEY, "깨진-${UUID.randomUUID()}", 1.0)
         seen.touch(region, STAY)

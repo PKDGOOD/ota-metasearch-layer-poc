@@ -36,7 +36,13 @@ class RedisSeenStays(
                 }
             }
             if (write) {
-                redis.opsForZSet().add(KEY, member, now.toDouble())
+                try {
+                    redis.opsForZSet().add(KEY, member, now.toDouble())
+                } catch (e: Exception) {
+                    // 쓰지 못했으면 다음 touch가 다시 시도하도록 기록을 되돌린다.
+                    lastWritten.remove(member, now)
+                    throw e
+                }
             }
         } catch (e: Exception) {
             log.warn("[sync] 조회된 조합 기록 실패: region={} stay={} error={}", regionId.value, stay.key, e.toString())
