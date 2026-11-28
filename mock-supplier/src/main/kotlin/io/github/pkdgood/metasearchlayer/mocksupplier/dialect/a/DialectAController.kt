@@ -9,6 +9,7 @@ import io.github.pkdgood.metasearchlayer.mocksupplier.engine.PriceEngine
 import io.github.pkdgood.metasearchlayer.mocksupplier.SupplierRuntime
 import io.github.pkdgood.metasearchlayer.mocksupplier.SupplierRuntimes
 import io.github.pkdgood.metasearchlayer.mocksupplier.profile.SupplierProfile
+import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
@@ -29,10 +30,11 @@ class DialectAController(
     private val clock: Clock,
     private val mapper: JsonMapper,
     private val random: RandomGenerator,
+    private val signatures: SignatureVerifier,
 ) {
     @PostMapping("/a/{sid}/rates", produces = [MediaType.APPLICATION_JSON_VALUE])
-    fun rates(@PathVariable sid: String, @RequestBody(required = false) body: String?): ResponseEntity<Any> =
-        serve(sid, body, ::parseRates) { profile, (hotelIds, stay, rateType) ->
+    fun rates(@PathVariable sid: String, request: HttpServletRequest, @RequestBody(required = false) body: String?): ResponseEntity<Any> =
+        serve(sid, request, body, ::parseRates) { profile, (hotelIds, stay, rateType) ->
             val supplierId = SupplierId(profile.id)
             val now = clock.millis()
             val results = hotelIds.distinct().flatMap { hotelId ->
@@ -52,16 +54,18 @@ class DialectAController(
 
     /**
      * 요청 하나의 처리 순서: 공급사 확인(404) -> 본문 검사(400) -> 오류율(503) -> 지연 -> 응답.
-     * 한도(429)와 인증(401)은 본문 검사 앞에 온다.
+     * 인증(401)은 본문 검사 앞에 온다.
      */
     private fun <T : Any> serve(
         sid: String,
+        request: HttpServletRequest,
         body: String?,
         parse: (SupplierProfile, String?) -> T?,
         respond: (SupplierProfile, T) -> ResponseEntity<Any>,
     ): ResponseEntity<Any> {
         val runtime = runtimes[sid] ?: return json(HttpStatus.NOT_FOUND, ErrorResponse("NOT_FOUND"))
         val profile = runtime.profile
+        if (!signatures.verify(profile.auth.secret, request)) return json(HttpStatus.UNAUTHORIZED, ErrorResponse("UNAUTHORIZED"))
         val parsed = parse(profile, body) ?: return badRequest()
         val chaos = runtime.chaos
         if (random.nextDouble() < chaos.errorRate) return json(HttpStatus.SERVICE_UNAVAILABLE, ErrorResponse("UNAVAILABLE"))
