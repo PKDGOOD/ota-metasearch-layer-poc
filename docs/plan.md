@@ -20,7 +20,7 @@
 | 0-4 | gitleaks: pre-commit 훅과 CI 작업 | 가짜 키를 넣은 커밋이 거부됨 | 0-3 |
 | 0-5 | `deploy/compose.yaml`: Redis, Kafka(KRaft 1노드), Prometheus | 세 서비스 정상 기동 | - |
 | 0-6 | Testcontainers Redis, Kafka 기반 통합 테스트 베이스 | Redis 왕복, Kafka 발행·소비 테스트 통과 | 0-2 |
-| 0-7 | 가설 기록: 실험 전 예상을 `docs/hypotheses.md`에 작성 (작성자가 직접) | 파일이 1-42 이전 커밋에 있음 | - |
+| 0-7 | 가설 기록: 실험 전 예상을 `docs/hypotheses.md`에 작성 (오케스트레이터가 쓰고 작성자를 문서에 밝힘) | 파일이 1-42 이전 커밋에 있음 | - |
 
 ## 1단계: 얇은 경로
 
