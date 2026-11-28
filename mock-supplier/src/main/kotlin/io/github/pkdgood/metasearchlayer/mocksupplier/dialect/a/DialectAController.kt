@@ -9,6 +9,7 @@ import io.github.pkdgood.metasearchlayer.core.model.SupplierId
 import io.github.pkdgood.metasearchlayer.core.seed.SeedCatalog
 import io.github.pkdgood.metasearchlayer.core.supplier.SupplierOptionRef
 import io.github.pkdgood.metasearchlayer.mocksupplier.engine.PriceEngine
+import io.github.pkdgood.metasearchlayer.mocksupplier.MockMetrics
 import io.github.pkdgood.metasearchlayer.mocksupplier.SupplierRuntime
 import io.github.pkdgood.metasearchlayer.mocksupplier.SupplierRuntimes
 import io.github.pkdgood.metasearchlayer.mocksupplier.profile.SupplierProfile
@@ -34,10 +35,11 @@ class DialectAController(
     private val mapper: JsonMapper,
     private val random: RandomGenerator,
     private val signatures: SignatureVerifier,
+    private val metrics: MockMetrics,
 ) {
     @PostMapping("/a/{sid}/rates", produces = [MediaType.APPLICATION_JSON_VALUE])
     fun rates(@PathVariable sid: String, request: HttpServletRequest, @RequestBody(required = false) body: String?): ResponseEntity<Any> =
-        serve(sid, request, body, ::parseRates) { profile, (hotelIds, stay, rateType) ->
+        serve(sid, "rates", request, body, ::parseRates) { profile, (hotelIds, stay, rateType) ->
             val supplierId = SupplierId(profile.id)
             val now = clock.millis()
             val results = hotelIds.distinct().flatMap { hotelId ->
@@ -57,7 +59,7 @@ class DialectAController(
 
     @PostMapping("/a/{sid}/price-check", produces = [MediaType.APPLICATION_JSON_VALUE])
     fun priceCheck(@PathVariable sid: String, request: HttpServletRequest, @RequestBody(required = false) body: String?): ResponseEntity<Any> =
-        serve(sid, request, body, ::parsePriceCheck) { profile, query ->
+        serve(sid, "price_check", request, body, ::parsePriceCheck) { profile, query ->
             val runtime = runtimes[sid]!!
             val now = clock.millis()
             val key = "${query.hotelId}|${query.roomId}|${query.rateId}|${query.rateType.value}|${query.stay.key}"
@@ -81,6 +83,20 @@ class DialectAController(
      * 한도에서는 거부한 요청도 차감한다.
      */
     private fun <T : Any> serve(
+        sid: String,
+        endpoint: String,
+        request: HttpServletRequest,
+        body: String?,
+        parse: (SupplierProfile, String?) -> T?,
+        respond: (SupplierProfile, T) -> ResponseEntity<Any>,
+    ): ResponseEntity<Any> {
+        val start = System.nanoTime()
+        val response = process(sid, request, body, parse, respond)
+        if (runtimes[sid] != null) metrics.record(sid, endpoint, response.statusCode.value(), System.nanoTime() - start)
+        return response
+    }
+
+    private fun <T : Any> process(
         sid: String,
         request: HttpServletRequest,
         body: String?,
