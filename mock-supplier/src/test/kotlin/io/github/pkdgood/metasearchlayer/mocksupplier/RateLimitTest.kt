@@ -121,4 +121,23 @@ class RateLimitTest : MockSupplierTestBase() {
         assertThat(limiter.hit(9_999, 1, 10_000)).isFalse()
         assertThat(limiter.hit(10_000, 1, 10_000)).isTrue()
     }
+
+    @Test
+    fun `1초보다 짧은 구간도 밀리초로 잘라 센다`() {
+        val limiter = FixedWindowLimiter()
+
+        assertThat(limiter.hit(1_000, 1, 500)).isTrue()
+        assertThat(limiter.hit(1_499, 1, 500)).isFalse()
+        assertThat(limiter.hit(1_500, 1, 500)).isTrue()
+    }
+
+    @Test
+    fun `1점5초 구간은 epoch 밀리초를 1500으로 나눈 몫으로 자른다`() {
+        val limiter = FixedWindowLimiter()
+
+        assertThat(limiter.hit(3_000, 2, 1_500)).isTrue()
+        assertThat(limiter.hit(4_499, 2, 1_500)).isTrue()
+        assertThat(limiter.hit(4_499, 2, 1_500)).isFalse()
+        assertThat(limiter.hit(4_500, 2, 1_500)).isTrue()
+    }
 }
