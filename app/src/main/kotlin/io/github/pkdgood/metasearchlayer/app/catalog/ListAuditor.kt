@@ -27,7 +27,8 @@ class ListAuditor(
 
     fun record(requestId: String, clientId: String, regionId: RegionId, stay: StayQuery, page: ListPage) {
         if (sampled(requestId, "list", listSampleRate)) {
-            recorder.listSample(
+            safely("리스트 표본", requestId) {
+                recorder.listSample(
                 ListSample(
                     requestId = requestId,
                     atMs = clock.millis(),
@@ -46,18 +47,27 @@ class ListAuditor(
                         )
                     },
                 ),
-            )
+                )
+            }
         }
         if (sampled(requestId, "coverage", coverageSampleRate)) {
-            val atMs = clock.millis()
             coverageExecutor.execute {
-                try {
+                safely("커버리지 표본", requestId) {
+                    // 큐에서 기다린 시간이 아니라 저장소를 읽는 시각을 찍는다
+                    val atMs = clock.millis()
                     val ids = listService.listable(regionId, stay).map { it.value }
                     recorder.coverageSnapshot(CoverageSnapshot(requestId, atMs, regionId.value, stay.key, ids))
-                } catch (e: Exception) {
-                    log.warn("[catalog] 커버리지 표본 실패: requestId={} error={}", requestId, e.toString())
                 }
             }
+        }
+    }
+
+    /** 기록 발행은 응답을 실패시키지 않는다. 실패 지표는 기록기가 센다. */
+    private fun safely(what: String, requestId: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            log.warn("[catalog] {} 실패: requestId={} error={}", what, requestId, e.toString())
         }
     }
 

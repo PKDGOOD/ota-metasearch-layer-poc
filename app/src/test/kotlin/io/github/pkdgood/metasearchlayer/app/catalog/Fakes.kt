@@ -102,12 +102,15 @@ class RecordingSeenStays : SeenStays {
 class RecordingAuditRecorder : AuditRecorder {
     val listSamples = CopyOnWriteArrayList<ListSample>()
     val coverageSnapshots = CopyOnWriteArrayList<CoverageSnapshot>()
+    var failure: RuntimeException? = null
 
     override fun listSample(record: ListSample) {
+        failure?.let { throw it }
         listSamples += record
     }
 
     override fun coverageSnapshot(record: CoverageSnapshot) {
+        failure?.let { throw it }
         coverageSnapshots += record
     }
 

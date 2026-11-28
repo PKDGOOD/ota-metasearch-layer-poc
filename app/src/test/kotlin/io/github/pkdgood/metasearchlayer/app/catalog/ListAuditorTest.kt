@@ -79,4 +79,43 @@ class ListAuditorTest {
         assertThat(snapshot.regionId).isEqualTo("rg001")
         assertThat(snapshot.stayKey).isEqualTo("2026-12-10:2:2-0")
     }
+
+    @Test
+    fun `기록기가 던져도 리스트 응답은 200이다`() {
+        val f = fixture(listRate = 1.0, coverageRate = 1.0)
+        f.recorder.failure = IllegalStateException("kafka down")
+
+        f.list().andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk)
+    }
+
+    @Test
+    fun `커버리지 표본의 시각은 큐에 넣은 시각이 아니라 실행기가 읽는 시각이다`() {
+        val f = fixture(listRate = 0.0, coverageRate = 0.0)
+        val now = java.util.concurrent.atomic.AtomicLong(1_000)
+        val clock = object : java.time.Clock() {
+            override fun getZone() = java.time.ZoneOffset.UTC
+            override fun withZone(zone: java.time.ZoneId) = this
+            override fun instant() = java.time.Instant.ofEpochMilli(now.get())
+        }
+        val queued = mutableListOf<Runnable>()
+        val service = ListService(FakeCatalog((0 until 3).map { property(it) }), f.store)
+        val auditor = ListAuditor(f.recorder, service, clock, java.util.concurrent.Executor { queued += it }, 0.0, 1.0)
+        val stay = io.github.pkdgood.metasearchlayer.core.model.StayQuery.parse("2026-12-10:2:2-0")
+
+        auditor.record("r1", "c", REGION, stay, ListPage(emptyList(), null, 0))
+        now.set(5_000)
+        queued.single().run()
+
+        assertThat(f.recorder.coverageSnapshots.single().atMs).isEqualTo(5_000)
+    }
+
+    @Test
+    fun `커버리지 표본 실행 중 기록기가 던져도 예외가 새지 않는다`() {
+        val f = fixture(listRate = 0.0, coverageRate = 1.0)
+        f.recorder.failure = IllegalStateException("kafka down")
+
+        f.list()
+
+        assertThat(f.recorder.coverageSnapshots).isEmpty()
+    }
 }
