@@ -12,7 +12,7 @@
 import http from 'k6/http';
 import { sleep, check } from 'k6';
 import { Counter } from 'k6/metrics';
-import { buildStayUniverse, zipfCdf, pickIndex, parseDurationSec, regionId } from './lib.js';
+import { arrivalRate, rateUnitSec, buildStayUniverse, zipfCdf, pickIndex, parseDurationSec, regionId } from './lib.js';
 
 const env = (name, fallback) => (__ENV[name] !== undefined && __ENV[name] !== '' ? __ENV[name] : fallback);
 
@@ -40,8 +40,8 @@ const quoteResults = new Counter('browse_quote_results');
 // 기본 도착 수로 시작해(전체의 1/4 또는 최대 30초) <도달 초> 동안 배수까지 올리고 <유지 초> 동안 유지한 뒤
 // <도달 초> 동안 내려와 남은 시간을 기본 도착 수로 보낸다.
 function buildScenario() {
-  const unit = 100; // 소수 도착 수를 위해 100초 단위로 센다
-  const rate = (rps) => Math.max(1, Math.round(rps * unit));
+  const unit = rateUnitSec(LIST_RPS); // 소수 도착 수를 정수 rate로 담으려고 timeUnit을 늘린다
+  const rate = (rps) => arrivalRate(rps, unit);
   const base = {
     timeUnit: `${unit}s`,
     preAllocatedVUs: Math.ceil(LIST_RPS * 10) + 10,

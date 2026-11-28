@@ -56,9 +56,21 @@ export function pickIndex(cdf, u = Math.random()) {
 }
 
 export function parseDurationSec(text) {
-  const m = String(text).match(/^(\d+)(s|m|h)$/);
+  const m = String(text).match(/^(\d+)(ms|s|m|h)$/);
   if (!m) throw new Error(`DURATION 형식이 아님: ${text}`);
-  return parseInt(m[1], 10) * { s: 1, m: 60, h: 3600 }[m[2]];
+  return parseInt(m[1], 10) * { ms: 0.001, s: 1, m: 60, h: 3600 }[m[2]];
+}
+
+// k6의 rate는 timeUnit당 정수 도착 수다. 도착률이 낮아도 반올림 오차가 5% 안이 되도록(rate >= 10)
+// timeUnit(초)을 늘린다. 기본 100초.
+export function rateUnitSec(minRps) {
+  let unit = 100;
+  while (minRps * unit < 10 && unit < 1e9) unit *= 10;
+  return unit;
+}
+
+export function arrivalRate(rps, unit) {
+  return Math.max(1, Math.round(rps * unit));
 }
 
 // 지역 ID의 표기. WP A의 SeedCatalog(`"rg%03d"`)와 01 문서 예시("rg017")에 맞춘다. 1000번 이상이면 자릿수가 늘어난다.
