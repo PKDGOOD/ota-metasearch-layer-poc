@@ -9,6 +9,7 @@ data class ListSample(
     val clientId: String,
     val regionId: String,
     val stayKey: String,
+    val firstPage: Boolean, // 커서 없이 부른 요청이면 true
     val items: List<ListSampleItem>,
 )
 

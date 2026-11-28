@@ -25,6 +25,16 @@ class AuditLogAndHttpTest {
     }
 
     @Test
+    fun `firstPage를 읽고, 없는 예전 기록은 false로 두되 건수를 센다`() {
+        fun line(first: String) = """{"type":"LIST_SAMPLE","requestId":"r","atMs":1,"clientId":"c","regionId":"r01","stayKey":"k",$first"items":[]}"""
+
+        val log = AuditLog.parse(sequenceOf(line("\"firstPage\":true,"), line("\"firstPage\":false,"), line("")))
+
+        assertThat(log.listSamples.map { it.firstPage }).containsExactly(true, false, false)
+        assertThat(log.listSamplesWithoutFirstPage).isEqualTo(1)
+    }
+
+    @Test
     fun `관리용 API 응답을 HTTP로 읽는다`() {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         fun reply(path: String, body: String) = server.createContext(path) {

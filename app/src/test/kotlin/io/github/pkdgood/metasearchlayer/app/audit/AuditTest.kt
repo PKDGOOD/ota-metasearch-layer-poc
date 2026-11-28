@@ -43,7 +43,7 @@ class AuditTest {
 
     @Test
     fun `리스트 표본과 커버리지 스냅샷도 각자의 type을 단다`() {
-        val sample = ListSample("r", 1, "c", "r01", "2027-01-10:2:2-0", listOf(ListSampleItem("p1", "S1", "rm", "o", "A", 100, 5)))
+        val sample = ListSample("r", 1, "c", "r01", "2027-01-10:2:2-0", true, listOf(ListSampleItem("p1", "S1", "rm", "o", "A", 100, 5)))
         val snapshot = CoverageSnapshot("r", 1, "r01", "2027-01-10:2:2-0", listOf("p1", "p2"))
 
         assertThat(AuditJson.encode(sample)).startsWith("""{"type":"LIST_SAMPLE"""")
@@ -73,6 +73,15 @@ class AuditTest {
 
         assertThat(registry.counter("metasearchlayer_audit_publish_failed_total", "type", "COVERAGE_SNAPSHOT").count())
             .isEqualTo(1.0)
+    }
+
+    @Test
+    fun `커버리지 표본율 기본값은 0점01이다`() {
+        assertThat(AuditProperties().coverageSampleRate).isEqualTo(0.01)
+        val value = io.github.pkdgood.metasearchlayer.app.catalog.ListAuditor::class.java.constructors.single()
+            .parameters.mapNotNull { it.getAnnotation(org.springframework.beans.factory.annotation.Value::class.java) }
+            .single { "coverage-sample-rate" in it.value }
+        assertThat(value.value).endsWith(":0.01}")
     }
 
     @Test

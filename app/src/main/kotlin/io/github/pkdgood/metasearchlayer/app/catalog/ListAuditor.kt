@@ -21,11 +21,11 @@ class ListAuditor(
     private val clock: Clock,
     @Qualifier(COVERAGE_EXECUTOR) private val coverageExecutor: Executor,
     @Value("\${metasearchlayer.audit.list-sample-rate:0.02}") private val listSampleRate: Double,
-    @Value("\${metasearchlayer.audit.coverage-sample-rate:0.002}") private val coverageSampleRate: Double,
+    @Value("\${metasearchlayer.audit.coverage-sample-rate:0.01}") private val coverageSampleRate: Double,
 ) {
     private val log = LoggerFactory.getLogger(ListAuditor::class.java)
 
-    fun record(requestId: String, clientId: String, regionId: RegionId, stay: StayQuery, page: ListPage) {
+    fun record(requestId: String, clientId: String, regionId: RegionId, stay: StayQuery, firstPage: Boolean, page: ListPage) {
         if (sampled(requestId, "list", listSampleRate)) {
             safely("리스트 표본", requestId) {
                 recorder.listSample(
@@ -35,6 +35,7 @@ class ListAuditor(
                     clientId = clientId,
                     regionId = regionId.value,
                     stayKey = stay.key,
+                    firstPage = firstPage,
                     items = page.items.map {
                         ListSampleItem(
                             propertyId = it.property.id.value,

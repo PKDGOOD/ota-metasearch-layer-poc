@@ -91,7 +91,7 @@ object Judge {
             "I1" to { i1(metrics, config.outages) },
             "I2" to { i2(metrics, config.limits) },
             "I4" to { QuoteAudit.verdict(QuoteAudit.verify(log.quotes, truth, config.checkoutTimeoutMs)) },
-            "Q1" to { q1(measured, config.minCoverageSnapshots) },
+            "Q1" to { q1(measured, config.minCoverageSnapshots, log.listSamplesWithoutFirstPage) },
             "Q2" to { q2(counts) },
             "Q3" to { q3(metrics, config.storeMemoryCapMb) },
         )
@@ -161,12 +161,13 @@ object Judge {
         }
     }
 
-    fun q1(measured: Measured, minSnapshots: Int): Verdict {
+    fun q1(measured: Measured, minSnapshots: Int, listSamplesWithoutFirstPage: Int = 0): Verdict {
         val snapshots = measured.samples.getValue("coverageSnapshot")
         if (snapshots < minSnapshots) return Verdict(null, "커버리지 스냅샷 ${snapshots}건(최소 ${minSnapshots}건 필요)")
         val top80 = measured.listInclusionTop80 ?: return Verdict(null, "상위 80% 조건에 팔 수 있는 숙소가 있는 스냅샷이 없음")
         val ok = top80 >= 0.95 && measured.emptyListWithBookable == 0
-        return Verdict(ok, "listInclusionTop80=$top80(0.95 이상), emptyListWithBookable=${measured.emptyListWithBookable}(0)")
+        return Verdict(ok, "listInclusionTop80=$top80(0.95 이상), emptyListWithBookable=${measured.emptyListWithBookable}(0)" +
+            if (listSamplesWithoutFirstPage > 0) ", firstPage가 없어 emptyListWithBookable에서 뺀 ListSample ${listSamplesWithoutFirstPage}건" else "")
     }
 
     fun q2(counts: QuoteCounts): Verdict {

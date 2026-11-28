@@ -63,7 +63,7 @@ class PropertyListController(
             scannedSummary.record(page.scanned.toDouble())
 
             val requestId = requestIdHeader?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
-            auditor.record(requestId, clientIdHeader?.takeIf { it.isNotBlank() } ?: "anonymous", regionId, stay, page)
+            auditor.record(requestId, clientIdHeader?.takeIf { it.isNotBlank() } ?: "anonymous", regionId, stay, cursor == null, page)
 
             val debug = debugOption.equals("true", ignoreCase = true)
             return ListResponse(page.items.map { toItem(it, debug) }, page.nextCursor)

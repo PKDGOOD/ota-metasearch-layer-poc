@@ -136,6 +136,14 @@ class JudgeTest {
     }
 
     @Test
+    fun `firstPage가 없는 예전 기록이 있으면 Q1 detail에 개수를 남긴다`() {
+        val verdict = Judge.q1(measured(1.0, 0, 30), 30, listSamplesWithoutFirstPage = 3)
+
+        assertThat(verdict.pass).isTrue()
+        assertThat(verdict.detail).contains("firstPage가 없어").contains("3건")
+    }
+
+    @Test
     fun `표본이 모자라면 Q1은 통과도 실패도 아닌 null이다`() {
         val verdict = Judge.q1(measured(1.0, 0, 29), 30)
 
@@ -169,7 +177,7 @@ class JudgeTest {
             changes = TruthChanges(units = 100, changes = 600),
         )
         val log = AuditLog(
-            listSamples = listOf(ListSample("a", 1_000, "c", "r01", stay, listOf(ListSampleItem("p1", "S1", "rm", "o1", "A", 100, 0)))),
+            listSamples = listOf(ListSample("a", 1_000, "c", "r01", stay, true, listOf(ListSampleItem("p1", "S1", "rm", "o1", "A", 100, 0)))),
             coverageSnapshots = listOf(CoverageSnapshot("b", 1_000, "r01", stay, listOf("p1"))),
             quotes = listOf(QuoteRecord("q", 2_000, "c", "S1", "p1", "rm", "o1", "A", stay, 100, "SOLD_OUT", null, null, null)),
         )
