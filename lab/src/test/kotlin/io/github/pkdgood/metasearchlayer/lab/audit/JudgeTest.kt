@@ -102,6 +102,19 @@ class JudgeTest {
     }
 
     @Test
+    fun `기준 구간이 온전하지 않은 중단은 판정 불가이고 실패한 중단이 있으면 실패다`() {
+        val m = metrics(listP95 = mapOf("all" to 1.0, "duringOutage0" to 100.0, "beforeOutage1" to 100.0, "duringOutage1" to 100.0))
+            .copy(outageBaselineIncomplete = setOf(0))
+
+        val verdict = Judge.i1(m, outages = 2)
+
+        assertThat(verdict.pass).isNull()
+        assertThat(verdict.detail).contains("기준 구간")
+        val bad = m.copy(listP95Ms = m.listP95Ms + ("duringOutage1" to 200.0))
+        assertThat(Judge.i1(bad, outages = 2).pass).isFalse()
+    }
+
+    @Test
     fun `Q2는 NO_BUDGET 사유가 하나라도 있으면 실패하고 Q3는 메모리 상한을 본다`() {
         assertThat(Judge.q2(QuoteCounts(1, 0, 0, mapOf("NO_BUDGET" to 1))).pass).isFalse()
         assertThat(Judge.q2(QuoteCounts(1, 0, 0, mapOf("TIMEOUT" to 4))).pass).isTrue()

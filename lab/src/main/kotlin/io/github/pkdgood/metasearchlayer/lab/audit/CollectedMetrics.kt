@@ -20,4 +20,6 @@ data class CollectedMetrics(
     val storeMemoryMaxBytes: Double?,
     /** 기록 종류(`LIST_SAMPLE`, `COVERAGE_SNAPSHOT`, `QUOTE`) -> 실행 구간의 `metasearchlayer_audit_publish_failed_total` 증가분 */
     val auditPublishFailed: Map<String, Double> = emptyMap(),
+    /** 직전 같은 길이의 기준 구간이 부하 구간 안에 온전히 없는 중단의 번호. 그 중단의 I1 p95 비교는 판정 불가다. */
+    val outageBaselineIncomplete: Set<Int> = emptySet(),
 )

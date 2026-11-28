@@ -53,10 +53,11 @@ class MetricsCollector(private val api: PrometheusApi) {
         val range = "[${runSec}s]${offset(lag)}"
 
         val listP95 = linkedMapOf<String, Double?>("all" to p95("metasearchlayer_list_seconds", startMs, endMs, evalAtMs))
+        val incomplete = mutableSetOf<Int>()
         outages.forEachIndexed { i, o ->
             val len = o.last - o.first
-            val beforeFrom = maxOf(startMs, o.first - len)
-            listP95["beforeOutage$i"] = p95("metasearchlayer_list_seconds", beforeFrom, o.first, evalAtMs)
+            if (o.first - len < startMs) incomplete += i
+            else listP95["beforeOutage$i"] = p95("metasearchlayer_list_seconds", o.first - len, o.first, evalAtMs)
             listP95["duringOutage$i"] = p95("metasearchlayer_list_seconds", o.first, o.last, evalAtMs)
         }
         return CollectedMetrics(
@@ -70,8 +71,12 @@ class MetricsCollector(private val api: PrometheusApi) {
             listP95Ms = listP95,
             quoteP95Ms = p95("metasearchlayer_quote_seconds", startMs, endMs, evalAtMs),
             storeMemoryMaxBytes = scalar("max_over_time(metasearchlayer_store_memory_bytes$range)"),
-            auditPublishFailed = api.query("sum by (type) (increase(metasearchlayer_audit_publish_failed_total$range))", evalAtMs)
-                .associate { (it.labels["type"] ?: "") to it.value },
+            // 발행 실패는 Kafka 콜백이 완료 시점에 세므로, 부하 시작부터 수집 시점까지로 읽는다(부하 구간이 끝난 뒤 확인된 실패 포함)
+            auditPublishFailed = api.query(
+                "sum by (type) (increase(metasearchlayer_audit_publish_failed_total[${((evalAtMs - startMs) / 1000).coerceAtLeast(1)}s]))",
+                evalAtMs,
+            ).associate { (it.labels["type"] ?: "") to it.value },
+            outageBaselineIncomplete = incomplete,
         )
     }
 

@@ -89,7 +89,7 @@ class PrometheusTest {
         assertThat(asked).anyMatch { it.contains("increase(mocksupplier_requests_total[600s] offset 30s)") }
         assertThat(asked).anyMatch { it.contains("increase(mocksupplier_requests_total{outcome=\"rate_limited\"}[600s] offset 30s)") }
         assertThat(asked).anyMatch { it.contains("max_over_time(mocksupplier_window_requests_max[600s] offset 30s)") }
-        assertThat(asked).anyMatch { it.contains("increase(metasearchlayer_audit_publish_failed_total[600s] offset 30s)") }
+        assertThat(asked).anyMatch { it.contains("increase(metasearchlayer_audit_publish_failed_total[630s])") }
         assertThat(api.asked.map { it.second }.toSet()).containsOnly(630_000L)
     }
 
@@ -103,5 +103,16 @@ class PrometheusTest {
         val asked = api.asked.map { it.first }
         assertThat(asked).anyMatch { it.contains("list_seconds_bucket[60s]") }
         assertThat(asked.count { it.contains("list_seconds_bucket[120s]") }).isEqualTo(2)
+    }
+
+    @Test
+    fun `직전 기준 구간이 부하 구간 안에 온전히 없는 중단은 기준 p95를 구하지 않고 표시한다`() {
+        val api = FakePrometheus(emptyList())
+
+        val m = MetricsCollector(api).collect(0, 600_000, listOf(0L..60_000L, 30_000L..90_000L, 120_000L..180_000L))
+
+        assertThat(m.outageBaselineIncomplete).containsExactlyInAnyOrder(0, 1)
+        assertThat(m.listP95Ms.keys).contains("duringOutage0", "duringOutage1", "beforeOutage2")
+        assertThat(m.listP95Ms.keys).doesNotContain("beforeOutage0", "beforeOutage1")
     }
 }

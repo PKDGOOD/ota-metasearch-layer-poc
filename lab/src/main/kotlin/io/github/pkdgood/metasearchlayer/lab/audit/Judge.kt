@@ -129,7 +129,10 @@ object Judge {
         for (i in 0 until outages) {
             val before = metrics.listP95Ms["beforeOutage$i"]
             val during = metrics.listP95Ms["duringOutage$i"]
-            if (before == null || during == null) {
+            if (i in metrics.outageBaselineIncomplete) {
+                unknown = true
+                details += "중단 #$i: 직전 같은 길이의 기준 구간이 부하 구간 안에 없어 비교 불가"
+            } else if (before == null || during == null) {
                 unknown = true
                 details += "중단 #$i: p95를 구하지 못함(before=$before, during=$during)"
             } else {
