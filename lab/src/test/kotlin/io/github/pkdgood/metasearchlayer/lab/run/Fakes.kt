@@ -21,6 +21,7 @@ class FakeCommands(
 ) : CommandRunner {
     val ran = mutableListOf<Pair<List<String>, Map<String, String>>>()
     val started = mutableListOf<List<String>>()
+    var destroyed = 0
 
     override fun run(command: List<String>, env: Map<String, String>): CommandResult {
         ran += command to env
@@ -31,7 +32,11 @@ class FakeCommands(
         started += command
         val endAt = pause.nowMs() + processMs
         return object : RunningProcess {
-            override fun isAlive() = pause.nowMs() < endAt
+            override fun isAlive() = pause.nowMs() < endAt && destroyed == 0
+
+            override fun destroy() {
+                destroyed++
+            }
 
             override fun waitFor() = processExit
         }
@@ -42,12 +47,14 @@ class FakeAdmin : AdminApi {
     val calls = mutableListOf<String>()
     val times = mutableListOf<Pair<Long, String>>()
     var clock: (() -> Long)? = null
+    var failOn: ((String) -> Boolean)? = null
 
     override fun reset() {
         calls += "reset"
     }
 
     override fun chaos(sid: String, body: Map<String, Any>) {
+        if (failOn?.invoke("chaos $sid $body") == true) throw LabRunException("admin 실패")
         calls += "chaos $sid $body"
         clock?.let { times += it() to "chaos $sid $body" }
     }

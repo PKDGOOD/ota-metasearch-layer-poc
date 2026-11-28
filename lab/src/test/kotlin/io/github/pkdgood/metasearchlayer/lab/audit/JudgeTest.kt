@@ -30,10 +30,10 @@ class JudgeTest {
         storeMemoryMaxBytes = memory,
     )
 
-    private fun config(asserts: List<String> = listOf("I1", "I2", "I4", "Q1", "Q2", "Q3"), hasOutage: Boolean = false) = JudgeConfig(
+    private fun config(asserts: List<String> = listOf("I1", "I2", "I4", "Q1", "Q2", "Q3"), outages: Int = 0) = JudgeConfig(
         name = "t", seed = 1, startedAtMs = 0, durationSec = 600.0, asserts = asserts,
         limits = mapOf("S1" to limit), shares = mapOf("S1" to 1.0), legacyModel = LegacyModel(2.0, 0.7),
-        storeMemoryCapMb = 512, propertiesPerRegion = 500.0, avgNights = 2.0, hasOutage = hasOutage,
+        storeMemoryCapMb = 512, propertiesPerRegion = 500.0, avgNights = 2.0, outages = outages,
     )
 
     @Test
@@ -53,17 +53,27 @@ class JudgeTest {
 
     @Test
     fun `M6 탐색 스레드에서 게이트웨이 호출이 1건이면 I1은 실패한다`() {
-        assertThat(Judge.i1(metrics(browse = 1.0), hasOutage = false).pass).isFalse()
-        assertThat(Judge.i1(metrics(browse = 0.0), hasOutage = false).pass).isTrue()
+        assertThat(Judge.i1(metrics(browse = 1.0), outages = 0).pass).isFalse()
+        assertThat(Judge.i1(metrics(browse = 0.0), outages = 0).pass).isTrue()
     }
 
     @Test
     fun `중단이 있으면 중단 구간의 리스트 p95가 그 전의 110퍼센트 이하여야 한다`() {
-        fun m(before: Double?, during: Double?) = metrics(listP95 = mapOf("all" to 1.0, "beforeOutage" to before, "duringOutage" to during))
+        fun m(before: Double?, during: Double?) = metrics(listP95 = mapOf("all" to 1.0, "beforeOutage0" to before, "duringOutage0" to during))
 
-        assertThat(Judge.i1(m(100.0, 110.0), hasOutage = true).pass).isTrue()
-        assertThat(Judge.i1(m(100.0, 111.0), hasOutage = true).pass).isFalse()
-        assertThat(Judge.i1(m(100.0, null), hasOutage = true).pass).isNull()
+        assertThat(Judge.i1(m(100.0, 110.0), outages = 1).pass).isTrue()
+        assertThat(Judge.i1(m(100.0, 111.0), outages = 1).pass).isFalse()
+        assertThat(Judge.i1(m(100.0, null), outages = 1).pass).isNull()
+    }
+
+    @Test
+    fun `중단이 여럿이면 모든 구간을 보고 하나라도 넘으면 실패한다`() {
+        fun m(d1: Double) = metrics(
+            listP95 = mapOf("all" to 1.0, "beforeOutage0" to 100.0, "duringOutage0" to 100.0, "beforeOutage1" to 100.0, "duringOutage1" to d1),
+        )
+
+        assertThat(Judge.i1(m(105.0), outages = 2).pass).isTrue()
+        assertThat(Judge.i1(m(150.0), outages = 2).pass).isFalse()
     }
 
     @Test

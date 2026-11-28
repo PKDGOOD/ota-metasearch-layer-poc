@@ -40,38 +40,48 @@ class HttpPrometheus(
 /** 지표 수집(5절 7단계). 질의는 [PrometheusApi]에 위임한다. */
 class MetricsCollector(private val api: PrometheusApi) {
     /**
-     * @param startMs 부하 시작 시각, @param endMs 수집 시각
-     * @param outage 중단 구간. 있으면 그 전과 그 구간의 리스트 p95를 따로 구한다.
+     * 모든 증가량과 백분위는 부하 구간 `[startMs, endMs]`로 센다. 스크레이프가 늦게 닿는 것을 기다린
+     * 시간(`evalAtMs - endMs`)은 `offset`으로 흡수해, 구간이 부하 구간과 어긋나지 않게 한다.
+     * 앱 카운터도 누적값이 아니라 이 구간의 증가량이라 `--keep`으로 스택을 재사용해도 이전 실행이 섞이지 않는다.
+     * @param outages 중단 구간들(절대 시각). 구간마다 직전 같은 길이 구간과 비교할 리스트 p95를 따로 구한다.
      */
-    fun collect(startMs: Long, endMs: Long, outage: LongRange?): CollectedMetrics {
-        fun scalar(promql: String) = api.query(promql, endMs).firstOrNull()?.value?.takeUnless { it.isNaN() }
-        fun bySid(promql: String) = api.query(promql, endMs).associate { (it.labels["sid"] ?: "") to it.value }
+    fun collect(startMs: Long, endMs: Long, outages: List<LongRange>, evalAtMs: Long = endMs): CollectedMetrics {
+        val lag = lagSec(endMs, evalAtMs)
+        fun scalar(promql: String) = api.query(promql, evalAtMs).firstOrNull()?.value?.takeUnless { it.isNaN() }
+        fun bySid(promql: String) = api.query(promql, evalAtMs).associate { (it.labels["sid"] ?: "") to it.value }
         val runSec = ((endMs - startMs) / 1000).coerceAtLeast(1)
+        val range = "[${runSec}s]${offset(lag)}"
 
-        val listP95 = mutableMapOf<String, Double?>("all" to histogramP95Ms("metasearchlayer_list_seconds", startMs, endMs))
-        if (outage != null) {
-            listP95["beforeOutage"] = histogramP95Ms("metasearchlayer_list_seconds", startMs, outage.first)
-            listP95["duringOutage"] = histogramP95Ms("metasearchlayer_list_seconds", outage.first, outage.last)
+        val listP95 = linkedMapOf<String, Double?>("all" to p95("metasearchlayer_list_seconds", startMs, endMs, evalAtMs))
+        outages.forEachIndexed { i, o ->
+            val len = o.last - o.first
+            val beforeFrom = maxOf(startMs, o.first - len)
+            listP95["beforeOutage$i"] = p95("metasearchlayer_list_seconds", beforeFrom, o.first, evalAtMs)
+            listP95["duringOutage$i"] = p95("metasearchlayer_list_seconds", o.first, o.last, evalAtMs)
         }
         return CollectedMetrics(
-            gatewayCallsOnBrowse = scalar("sum(metasearchlayer_gateway_calls_on_browse_total)") ?: 0.0,
+            gatewayCallsOnBrowse = scalar("sum(increase(metasearchlayer_gateway_calls_on_browse_total$range))") ?: 0.0,
             rateLimited = bySid("sum by (sid) (mocksupplier_requests_total{outcome=\"rate_limited\"})"),
             windowRequestsMax = bySid("max by (sid) (mocksupplier_window_requests_max)"),
-            supplierRequestsInRun = bySid("sum by (sid) (increase(mocksupplier_requests_total[${runSec}s]))"),
-            projectorAppliedInRun = scalar("sum(increase(metasearchlayer_projector_applied_total{result=\"applied\"}[${runSec}s]))") ?: 0.0,
-            listRequests = scalar("sum(metasearchlayer_list_seconds_count)") ?: 0.0,
-            quoteRequests = scalar("sum(metasearchlayer_quote_total)") ?: 0.0,
+            supplierRequestsInRun = bySid("sum by (sid) (increase(mocksupplier_requests_total$range))"),
+            projectorAppliedInRun = scalar("sum(increase(metasearchlayer_projector_applied_total{result=\"applied\"}$range))") ?: 0.0,
+            listRequests = scalar("sum(increase(metasearchlayer_list_seconds_count$range))") ?: 0.0,
+            quoteRequests = scalar("sum(increase(metasearchlayer_quote_total$range))") ?: 0.0,
             listP95Ms = listP95,
-            quoteP95Ms = histogramP95Ms("metasearchlayer_quote_seconds", startMs, endMs),
-            storeMemoryMaxBytes = scalar("max_over_time(metasearchlayer_store_memory_bytes[${runSec}s])"),
+            quoteP95Ms = p95("metasearchlayer_quote_seconds", startMs, endMs, evalAtMs),
+            storeMemoryMaxBytes = scalar("max_over_time(metasearchlayer_store_memory_bytes$range)"),
         )
     }
 
-    /** `[fromMs, toMs]` 구간의 히스토그램 95번째 백분위(ms). */
-    fun histogramP95Ms(metric: String, fromMs: Long, toMs: Long): Double? {
+    private fun lagSec(endMs: Long, evalAtMs: Long) = ((evalAtMs - endMs) / 1000).coerceAtLeast(0)
+
+    private fun offset(lagSec: Long) = if (lagSec > 0) " offset ${lagSec}s" else ""
+
+    /** `[fromMs, toMs]` 구간의 히스토그램 95번째 백분위(ms). `evalAtMs`는 질의 시각이고, 구간은 그만큼 `offset`으로 당긴다. */
+    fun p95(metric: String, fromMs: Long, toMs: Long, evalAtMs: Long = toMs): Double? {
         val sec = ((toMs - fromMs) / 1000).coerceAtLeast(1)
-        val promql = "histogram_quantile(0.95, sum by (le) (increase(${metric}_bucket[${sec}s])))"
-        val v = api.query(promql, toMs).firstOrNull()?.value ?: return null
+        val promql = "histogram_quantile(0.95, sum by (le) (increase(${metric}_bucket[${sec}s]${offset(lagSec(toMs, evalAtMs))})))"
+        val v = api.query(promql, evalAtMs).firstOrNull()?.value ?: return null
         return if (v.isNaN()) null else v * 1000
     }
 }

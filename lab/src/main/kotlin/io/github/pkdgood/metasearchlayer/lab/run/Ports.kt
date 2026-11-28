@@ -24,6 +24,9 @@ data class CommandResult(val exitCode: Int, val output: String)
 interface RunningProcess {
     fun isAlive(): Boolean
 
+    /** 강제로 끝낸다 */
+    fun destroy()
+
     /** 끝날 때까지 기다려 종료 코드를 돌려준다 */
     fun waitFor(): Int
 }
@@ -72,6 +75,10 @@ class SystemCommandRunner(private val workDir: Path) : CommandRunner {
         val p = builder(command, env).redirectOutput(ProcessBuilder.Redirect.INHERIT).start()
         return object : RunningProcess {
             override fun isAlive() = p.isAlive
+
+            override fun destroy() {
+                p.destroyForcibly()
+            }
 
             override fun waitFor() = p.waitFor()
         }

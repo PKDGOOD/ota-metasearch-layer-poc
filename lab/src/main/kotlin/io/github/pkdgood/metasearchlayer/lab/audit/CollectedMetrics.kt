@@ -14,7 +14,7 @@ data class CollectedMetrics(
     val supplierRequestsInRun: Map<String, Double>,
     val listRequests: Double,
     val quoteRequests: Double,
-    /** 구간 이름("all", "beforeOutage", "duringOutage") -> 리스트 응답 시간 p95(ms). 데이터가 없으면 null */
+    /** 구간 이름("all", 중단마다 "beforeOutage<i>", "duringOutage<i>") -> 리스트 응답 시간 p95(ms). 데이터가 없으면 null */
     val listP95Ms: Map<String, Double?>,
     val quoteP95Ms: Double?,
     val storeMemoryMaxBytes: Double?,

@@ -114,13 +114,19 @@ class LabSteps(
         val start = pause.nowMs()
         val process = commands.start(command)
         val pending = s.faults.sortedBy { it.atMs }.toMutableList()
-        while (process.isAlive()) {
-            val elapsed = pause.nowMs() - start
-            while (pending.isNotEmpty() && pending.first().atMs <= elapsed) {
-                val f = pending.removeFirst()
-                admin.chaos(f.supplier, f.set)
+        try {
+            while (process.isAlive()) {
+                val elapsed = pause.nowMs() - start
+                while (pending.isNotEmpty() && pending.first().atMs <= elapsed) {
+                    val f = pending.removeFirst()
+                    admin.chaos(f.supplier, f.set)
+                }
+                pause.sleep(1_000)
             }
-            pause.sleep(1_000)
+        } catch (e: Exception) {
+            // 장애 주입이 실패하면 k6를 남겨 두지 않는다(compose를 내려도 호스트의 k6는 멈추지 않는다)
+            process.destroy()
+            throw e
         }
         val code = process.waitFor()
         if (code != 0) throw LabRunException("k6가 비정상 종료함: $code")
@@ -130,20 +136,18 @@ class LabSteps(
     /** 7단계: 30초 기다린 뒤 지표, 대조용 기록, (k6 요약은 6단계가 이미 파일로 남겼다)을 모은다. */
     fun collect(s: Scenario, window: LoadWindow, settleMs: Long = 30_000): Collected {
         pause.sleep(settleMs)
-        val end = pause.nowMs()
-        val outage = outageRange(s, window)
-        val metrics = MetricsCollector(prometheus).collect(window.startMs, end, outage)
-        return Collected(metrics, auditSource.readAll())
+        val collectedAt = pause.nowMs()
+        val metrics = MetricsCollector(prometheus).collect(window.startMs, window.endMs, outageRanges(s, window), collectedAt)
+        // --keep으로 스택을 재사용하면 토픽에 이전 실행의 기록이 남아 있다. 이번 실행 구간의 기록만 쓴다.
+        return Collected(metrics, AuditLog.inWindow(auditSource.readAll(), window.startMs, collectedAt))
     }
 
-    /** `outage`를 켜고 끄는 `faults`가 있으면 그 구간(절대 시각) */
-    fun outageRange(s: Scenario, window: LoadWindow): LongRange? {
-        val on = s.faults.firstOrNull { it.set["outage"] == true } ?: return null
-        val off = s.faults.firstOrNull { it.supplier == on.supplier && it.set["outage"] == false && it.atMs > on.atMs }
-        val from = window.startMs + on.atMs
-        val to = if (off != null) window.startMs + off.atMs else window.endMs
-        return from..to
-    }
+    /** `outage`를 켠 `faults`마다 그 구간(절대 시각). 같은 공급사의 다음 `outage: false`까지, 없으면 부하 끝까지. */
+    fun outageRanges(s: Scenario, window: LoadWindow): List<LongRange> =
+        s.faults.filter { it.set["outage"] == true }.sortedBy { it.atMs }.map { on ->
+            val off = s.faults.filter { it.supplier == on.supplier && it.set["outage"] == false && it.atMs > on.atMs }.minByOrNull { it.atMs }
+            (window.startMs + on.atMs)..(if (off != null) window.startMs + off.atMs else window.endMs)
+        }
 
     /** 9단계: Compose를 내린다. */
     fun teardown() {

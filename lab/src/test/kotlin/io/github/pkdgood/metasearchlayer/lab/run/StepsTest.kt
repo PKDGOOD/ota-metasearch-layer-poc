@@ -137,12 +137,12 @@ class StepsTest {
     @Test
     fun `7단계는 30초 기다린 뒤 지표와 대조용 기록을 모은다`() {
         val pause = VirtualPause()
-        val steps = steps(pause, FakeCommands(pause), audit = FixedAudit(listOf("a", "b")))
+        val steps = steps(pause, FakeCommands(pause), audit = FixedAudit(listOf("""{"atMs":1800000001000}""", """{"atMs":1800000002000}""")))
 
         val collected = steps.collect(scenario, LoadWindow(pause.now, pause.now + 600_000))
 
         assertThat(pause.sleeps).containsExactly(30_000)
-        assertThat(collected.auditLines).containsExactly("a", "b")
+        assertThat(collected.auditLines).hasSize(2)
         assertThat(collected.metrics.gatewayCallsOnBrowse).isEqualTo(0.0)
     }
 
@@ -153,10 +153,10 @@ class StepsTest {
             faults = listOf(FaultSpec("4m", "S1", mapOf("outage" to true)), FaultSpec("6m", "S1", mapOf("outage" to false))),
         )
 
-        val range = steps(pause, FakeCommands(pause)).outageRange(s, LoadWindow(1_000_000, 1_600_000))
+        val ranges = steps(pause, FakeCommands(pause)).outageRanges(s, LoadWindow(1_000_000, 1_600_000))
 
-        assertThat(range).isEqualTo(1_240_000L..1_360_000L)
-        assertThat(steps(pause, FakeCommands(pause)).outageRange(scenario, LoadWindow(0, 1))).isNull()
+        assertThat(ranges).containsExactly(1_240_000L..1_360_000L)
+        assertThat(steps(pause, FakeCommands(pause)).outageRanges(scenario, LoadWindow(0, 1))).isEmpty()
     }
 
     @Test
@@ -167,5 +167,45 @@ class StepsTest {
         steps(pause, commands).teardown()
 
         assertThat(commands.ran.single().first).containsSequence("down", "-v")
+    }
+
+    @Test
+    fun `중단이 여럿이면 구간을 모두 돌려주고 끄지 않은 중단은 부하 끝까지다`() {
+        val pause = VirtualPause()
+        val s = scenario.copy(
+            faults = listOf(
+                FaultSpec("1m", "S1", mapOf("outage" to true)), FaultSpec("2m", "S1", mapOf("outage" to false)),
+                FaultSpec("5m", "S1", mapOf("outage" to true)),
+            ),
+        )
+
+        val ranges = steps(pause, FakeCommands(pause)).outageRanges(s, LoadWindow(0, 600_000))
+
+        assertThat(ranges).containsExactly(60_000L..120_000L, 300_000L..600_000L)
+    }
+
+    @Test
+    fun `장애 주입이 실패하면 k6를 종료하고 예외를 넘긴다`() {
+        val pause = VirtualPause()
+        val admin = FakeAdmin().also { it.failOn = { c -> c.contains("outage=true") } }
+        val commands = FakeCommands(pause, processMs = 60_000)
+        val s = scenario.copy(duration = "1m", faults = listOf(FaultSpec("2s", "S1", mapOf("outage" to true))))
+
+        assertThatThrownBy { steps(pause, commands, admin).runLoad(s, limits, Path.of("/tmp/r")) }.isInstanceOf(LabRunException::class.java)
+
+        assertThat(commands.destroyed).isEqualTo(1)
+    }
+
+    @Test
+    fun `7단계는 이번 실행 구간의 대조용 기록만 남긴다`() {
+        val pause = VirtualPause(now = 1_000_000)
+        val lines = listOf(
+            """{"type":"QUOTE","atMs":999000}""", """{"type":"QUOTE","atMs":1000500}""", """{"type":"QUOTE","atMs":1030001}""",
+        )
+        val steps = steps(pause, FakeCommands(pause), audit = FixedAudit(lines))
+
+        val collected = steps.collect(scenario, LoadWindow(1_000_000, 1_000_000), settleMs = 30_000)
+
+        assertThat(collected.auditLines).containsExactly(lines[1])
     }
 }

@@ -52,25 +52,51 @@ class PrometheusTest {
             ),
         )
 
-        val m = MetricsCollector(api).collect(startMs = 0, endMs = 600_000, outage = 240_000L..360_000L)
+        val m = MetricsCollector(api).collect(startMs = 0, endMs = 600_000, outages = listOf(240_000L..360_000L))
 
         assertThat(m.rateLimited).isEqualTo(mapOf("S1" to 2.0))
         assertThat(m.windowRequestsMax).isEqualTo(mapOf("S1" to 598.0))
         assertThat(m.supplierRequestsInRun["S1"]).isEqualTo(3000.0)
-        assertThat(m.listP95Ms.keys).containsExactlyInAnyOrder("all", "beforeOutage", "duringOutage")
+        assertThat(m.listP95Ms.keys).containsExactlyInAnyOrder("all", "beforeOutage0", "duringOutage0")
         assertThat(m.listP95Ms["all"]).isEqualTo(200.0)
         assertThat(m.projectorAppliedInRun).isEqualTo(9000.0)
         assertThat(m.quoteP95Ms).isEqualTo(800.0)
         assertThat(m.storeMemoryMaxBytes).isEqualTo(1.0e8)
-        assertThat(api.asked.map { it.first }).anyMatch { it.contains("increase(metasearchlayer_list_seconds_bucket[240s])") }
+        assertThat(api.asked.map { it.first }).anyMatch { it.contains("increase(metasearchlayer_list_seconds_bucket[120s] offset 360s)") }
     }
 
     @Test
     fun `데이터가 없으면 값은 null이거나 0이다`() {
-        val m = MetricsCollector(FakePrometheus(emptyList())).collect(0, 60_000, null)
+        val m = MetricsCollector(FakePrometheus(emptyList())).collect(0, 60_000, emptyList())
 
         assertThat(m.gatewayCallsOnBrowse).isEqualTo(0.0)
         assertThat(m.listP95Ms).isEqualTo(mapOf<String, Double?>("all" to null))
         assertThat(m.storeMemoryMaxBytes).isNull()
+    }
+
+    @Test
+    fun `앱 카운터도 이번 실행 구간의 증가량으로 읽고 기다린 시간은 offset으로 흡수한다`() {
+        val api = FakePrometheus(emptyList())
+
+        MetricsCollector(api).collect(startMs = 0, endMs = 600_000, outages = listOf(240_000L..300_000L), evalAtMs = 630_000)
+
+        val asked = api.asked.map { it.first }
+        assertThat(asked).anyMatch { it == "sum(increase(metasearchlayer_gateway_calls_on_browse_total[600s] offset 30s))" }
+        assertThat(asked).anyMatch { it.contains("increase(metasearchlayer_list_seconds_count[600s] offset 30s)") }
+        assertThat(asked).anyMatch { it.contains("increase(metasearchlayer_quote_total[600s] offset 30s)") }
+        assertThat(asked).anyMatch { it.contains("increase(mocksupplier_requests_total[600s] offset 30s)") }
+        assertThat(api.asked.map { it.second }.toSet()).containsOnly(630_000L)
+    }
+
+    @Test
+    fun `중단마다 직전 같은 길이의 구간과 중단 구간의 p95를 따로 구한다`() {
+        val api = FakePrometheus(emptyList())
+
+        val m = MetricsCollector(api).collect(0, 600_000, listOf(100_000L..160_000L, 300_000L..420_000L))
+
+        assertThat(m.listP95Ms.keys).containsExactly("all", "beforeOutage0", "duringOutage0", "beforeOutage1", "duringOutage1")
+        val asked = api.asked.map { it.first }
+        assertThat(asked).anyMatch { it.contains("list_seconds_bucket[60s]") }
+        assertThat(asked.count { it.contains("list_seconds_bucket[120s]") }).isEqualTo(2)
     }
 }

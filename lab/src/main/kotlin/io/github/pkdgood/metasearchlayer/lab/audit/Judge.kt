@@ -15,7 +15,8 @@ data class JudgeConfig(
     val propertiesPerRegion: Double,
     /** 조합 후보의 평균 박수. 이론 한계의 Δ를 구할 때 대상 하나가 걸치는 단위 수로 쓴다. */
     val avgNights: Double,
-    val hasOutage: Boolean,
+    /** 중단 구간의 수 */
+    val outages: Int,
     val checkoutTimeoutMs: Long = 5_000,
     /** 이보다 적은 커버리지 스냅샷으로는 Q1을 판정하지 않는다(08 문서 7절) */
     val minCoverageSnapshots: Int = 30,
@@ -87,7 +88,7 @@ object Judge {
         )
 
         val all = linkedMapOf<String, () -> Verdict>(
-            "I1" to { i1(metrics, config.hasOutage) },
+            "I1" to { i1(metrics, config.outages) },
             "I2" to { i2(metrics, config.limits) },
             "I4" to { QuoteAudit.verdict(QuoteAudit.verify(log.quotes, truth, config.checkoutTimeoutMs)) },
             "Q1" to { q1(measured, config.minCoverageSnapshots) },
@@ -103,15 +104,26 @@ object Judge {
         return Summary(config.name, config.startedAtMs, config.durationSec, config.seed, measured, verdicts, pass)
     }
 
-    fun i1(metrics: CollectedMetrics, hasOutage: Boolean): Verdict {
+    fun i1(metrics: CollectedMetrics, outages: Int): Verdict {
         val browse = metrics.gatewayCallsOnBrowse
         if (browse > 0) return Verdict(false, "탐색 스레드에서 게이트웨이 호출 ${browse.toLong()}건")
-        if (!hasOutage) return Verdict(true, "탐색 스레드의 게이트웨이 호출 0건")
-        val before = metrics.listP95Ms["beforeOutage"]
-        val during = metrics.listP95Ms["duringOutage"]
-        if (before == null || during == null) return Verdict(null, "중단 전후의 리스트 p95를 구하지 못함(before=$before, during=$during)")
-        val ok = during <= before * 1.1
-        return Verdict(ok, "탐색 스레드의 게이트웨이 호출 0건, 리스트 p95 중단 전 ${before}ms, 중단 중 ${during}ms(허용 ${before * 1.1}ms)")
+        val details = mutableListOf("탐색 스레드의 게이트웨이 호출 0건")
+        var unknown = false
+        var failed = false
+        for (i in 0 until outages) {
+            val before = metrics.listP95Ms["beforeOutage$i"]
+            val during = metrics.listP95Ms["duringOutage$i"]
+            if (before == null || during == null) {
+                unknown = true
+                details += "중단 #$i: p95를 구하지 못함(before=$before, during=$during)"
+            } else {
+                val ok = during <= before * 1.1
+                if (!ok) failed = true
+                details += "중단 #$i: 리스트 p95 전 ${before}ms, 중 ${during}ms(허용 ${before * 1.1}ms)"
+            }
+        }
+        val pass = if (failed) false else if (unknown) null else true
+        return Verdict(pass, details.joinToString("; "))
     }
 
     fun i2(metrics: CollectedMetrics, limits: Map<String, SupplierLimit>): Verdict {

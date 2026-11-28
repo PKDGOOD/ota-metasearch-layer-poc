@@ -14,6 +14,13 @@ data class AuditLog(
     val quotes: List<QuoteRecord> = emptyList(),
 ) {
     companion object {
+        /** `atMs`가 `[fromMs, toMs]`인 줄만 남긴다. `atMs`를 읽지 못하는 줄은 오류로 끝낸다. */
+        fun inWindow(lines: List<String>, fromMs: Long, toMs: Long): List<String> = lines.filter { line ->
+            if (line.isBlank()) return@filter false
+            val at = mapper.readTree(line).get("atMs")?.asLong() ?: throw IllegalArgumentException("atMs가 없는 대조용 기록: $line")
+            at in fromMs..toMs
+        }
+
         private val mapper: JsonMapper = JsonMapper.builder()
             .addModule(kotlinModule())
             .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)

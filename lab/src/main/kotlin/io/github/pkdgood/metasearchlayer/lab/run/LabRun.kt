@@ -91,7 +91,7 @@ class LabRun(
             storeMemoryCapMb = s.storeMemoryCapMb,
             propertiesPerRegion = s.data.properties.toDouble() / s.data.regions,
             avgNights = universe.map { it.nights }.average(),
-            hasOutage = steps.outageRange(s, window) != null,
+            outages = steps.outageRanges(s, window).size,
         )
         return Judge.judge(config, log, collected.metrics, truth)
     }
