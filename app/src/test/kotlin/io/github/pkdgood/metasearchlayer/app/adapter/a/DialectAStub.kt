@@ -17,6 +17,10 @@ import javax.crypto.spec.SecretKeySpec
 class DialectAStub(private val sid: String, private val secret: String) : AutoCloseable {
     class Received(val path: String, val timestamp: String?, val signature: String?, val body: String)
 
+    /** 있으면 200 응답 본문을 이것으로 바꾼다. 깨진 값을 직접 만들 때 쓴다. */
+    @Volatile
+    var rawOk: String? = null
+
     @Volatile
     var situation: Situation = Situation.TWO_PROPERTIES_AVAILABLE
     val requests = mutableListOf<Received>()
@@ -47,7 +51,7 @@ class DialectAStub(private val sid: String, private val secret: String) : AutoCl
                 situation == Situation.SERVER_ERROR -> 503 to """{"error":"UNAVAILABLE"}"""
                 else -> {
                     if (situation == Situation.SLOW) Thread.sleep(1_000)
-                    respond(body)
+                    rawOk?.let { raw -> 200 to raw } ?: respond(body)
                 }
             }
             val bytes = payload.toByteArray(Charsets.UTF_8)

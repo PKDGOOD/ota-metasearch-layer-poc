@@ -85,6 +85,7 @@ class DialectAAdapter(
     }
 
     override fun priceCheck(request: PriceCheckRequest): AdapterResult<PriceCheck> {
+        require(request.rateType in capabilities.rateTypes) { "지원하지 않는 요금 유형: ${request.rateType.value}" }
         val ref = mapping.toSupplierOption(supplierId, request.optionId)
         if (ref == null) {
             unmapped.increment()
@@ -209,7 +210,7 @@ class DialectAAdapter(
             hotelId, true, version,
             roomId = node.text("roomId") ?: return null,
             rateId = node.text("rateId") ?: return null,
-            total = node.long("total") ?: return null,
+            total = node.long("total")?.takeIf { it >= 0 } ?: return null,
             currency = node.text("currency") ?: return null,
         )
     }
@@ -221,7 +222,7 @@ class DialectAAdapter(
         if (!available) {
             return AdapterResult.Ok(PriceCheck(StockState.SOLD_OUT, null, null, version, validUntil, requestedAt))
         }
-        val total = root.long("total") ?: return malformed("total")
+        val total = root.long("total")?.takeIf { it >= 0 } ?: return malformed("total")
         val currency = root.text("currency") ?: return malformed("currency")
         return AdapterResult.Ok(PriceCheck(StockState.AVAILABLE, total, currency, version, validUntil, requestedAt))
     }

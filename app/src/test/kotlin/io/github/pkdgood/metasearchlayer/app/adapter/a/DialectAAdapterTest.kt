@@ -16,6 +16,11 @@ import io.github.pkdgood.metasearchlayer.core.supplier.PriceCheckSupport
 import io.github.pkdgood.metasearchlayer.core.supplier.RateRequest
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import io.github.pkdgood.metasearchlayer.core.model.OptionId
+import io.github.pkdgood.metasearchlayer.core.model.RoomTypeId
+import io.github.pkdgood.metasearchlayer.core.supplier.FailureKind
+import io.github.pkdgood.metasearchlayer.core.supplier.PriceCheckRequest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -164,5 +169,37 @@ class DialectAAdapterTest : AdapterContractTest() {
 
         val soldOut = (result as AdapterResult.Ok).value.single { it.state == StockState.SOLD_OUT }
         assertThat(soldOut.propertyId.value).isEqualTo("p000002")
+    }
+
+    private fun priceCheckRequest() = PriceCheckRequest(
+        PropertyId("p000001"), RoomTypeId("p000001-r02"), OptionId("p000001-r02-o03"), RateType("A"), stay, Duration.ofSeconds(2),
+    )
+
+    private fun assertMalformed(result: AdapterResult<*>) {
+        assertThat(result).isInstanceOf(AdapterResult.Failed::class.java)
+        assertThat((result as AdapterResult.Failed).kind).isEqualTo(FailureKind.MALFORMED)
+    }
+
+    @Test
+    fun `가격 확인의 음수 금액은 MALFORMED다`() {
+        stub.rawOk = """{"available":true,"total":-1,"currency":"KRW","version":1,"validUntil":2}"""
+
+        assertMalformed(adapter.priceCheck(priceCheckRequest()))
+    }
+
+    @Test
+    fun `요금 조회의 음수 금액은 전체를 MALFORMED로 돌려준다`() {
+        stub.rawOk = """{"results":[
+            {"hotelId":"s1-h-1001","roomId":"rm02","rateId":"rt03","total":184000,"currency":"KRW","available":true,"version":1},
+            {"hotelId":"s1-h-1002","roomId":"rm02","rateId":"rt03","total":-5,"currency":"KRW","available":true,"version":1}]}"""
+
+        assertMalformed(adapter.fetchRates(rateRequest("p000001", "p000002")))
+    }
+
+    @Test
+    fun `가격 확인에 지원하지 않는 요금 유형을 주면 보내지 않고 IllegalArgumentException이다`() {
+        assertThatThrownBy { adapter.priceCheck(priceCheckRequest().copy(rateType = RateType("Z"))) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(stub.requests).isEmpty()
     }
 }
