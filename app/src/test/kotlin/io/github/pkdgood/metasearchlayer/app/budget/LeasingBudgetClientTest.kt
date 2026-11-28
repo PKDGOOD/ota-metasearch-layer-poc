@@ -1,0 +1,117 @@
+package io.github.pkdgood.metasearchlayer.app.budget
+
+import io.github.pkdgood.metasearchlayer.core.model.BudgetClass
+import io.github.pkdgood.metasearchlayer.core.model.SupplierId
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+
+class LeasingBudgetClientTest {
+    private val sid = SupplierId("S1")
+    private val params = BudgetParams(ratePerSec = 3.0, burst = 3, checkoutFloor = 1)
+    private val meters = SimpleMeterRegistry()
+    private var nowNanos = 0L
+    private var redisCalls = mutableListOf<Pair<BudgetClass, Int>>()
+    private var redisReplies = ArrayDeque<Int>()
+
+    private val acquirer = BudgetAcquirer { _, budgetClass, want, _ ->
+        redisCalls.add(budgetClass to want)
+        redisReplies.removeFirst()
+    }
+
+    private fun client(ttlMs: Long = 2000, acquirer: BudgetAcquirer = this.acquirer) =
+        LeasingBudgetClient(acquirer, { params }, ttlMs, meters) { nowNanos }
+
+    @Test
+    fun `L1 임대를 받은 뒤 lease-ttl-ms가 지나면 남은 임대를 버리고 Lua를 다시 실행한다`() {
+        redisReplies.addAll(listOf(3, 3))
+        val client = client(ttlMs = 2000)
+        assertThat(client.tryAcquire(sid, BudgetClass.BACKGROUND)).isTrue()
+        assertThat(redisCalls).hasSize(1)
+
+        nowNanos += 2_000_000_000L
+        val result = client.tryAcquire(sid, BudgetClass.BACKGROUND)
+
+        assertThat(result).isTrue()
+        assertThat(redisCalls).hasSize(2)
+    }
+
+    @Test
+    fun `임대가 만료 전이면 Lua를 다시 실행하지 않는다`() {
+        redisReplies.addAll(listOf(3))
+        val client = client(ttlMs = 2000)
+
+        repeat(3) { assertThat(client.tryAcquire(sid, BudgetClass.BACKGROUND)).isTrue() }
+
+        assertThat(redisCalls).hasSize(1)
+        assertThat(redisCalls[0]).isEqualTo(BudgetClass.BACKGROUND to 3)
+    }
+
+    @Test
+    fun `L2 임대를 다 쓰면 다음 호출이 Lua를 다시 실행한다`() {
+        redisReplies.addAll(listOf(2, 2))
+        val client = client()
+
+        val results = (1..3).map { client.tryAcquire(sid, BudgetClass.BACKGROUND) }
+
+        assertThat(results).containsOnly(true)
+        assertThat(redisCalls).hasSize(2)
+    }
+
+    @Test
+    fun `L3 Lua가 0을 돌려주면 false이고 다시 시도하지 않는다`() {
+        redisReplies.addAll(listOf(0))
+        val client = client()
+
+        val result = client.tryAcquire(sid, BudgetClass.BACKGROUND)
+
+        assertThat(result).isFalse()
+        assertThat(redisCalls).hasSize(1)
+    }
+
+    @Test
+    fun `L4 Redis에 닿지 않으면 예외 없이 false이다`() {
+        val failing = BudgetAcquirer { _, _, _, _ -> throw IllegalStateException("connection refused") }
+        val client = client(acquirer = failing)
+
+        val background = client.tryAcquire(sid, BudgetClass.BACKGROUND)
+        val checkout = client.tryAcquire(sid, BudgetClass.CHECKOUT)
+
+        assertThat(background).isFalse()
+        assertThat(checkout).isFalse()
+    }
+
+    @Test
+    fun `CHECKOUT은 부를 때마다 want 1로 Lua를 실행한다`() {
+        redisReplies.addAll(listOf(1, 1))
+        val client = client()
+
+        client.tryAcquire(sid, BudgetClass.CHECKOUT)
+        client.tryAcquire(sid, BudgetClass.CHECKOUT)
+
+        assertThat(redisCalls).containsExactly(BudgetClass.CHECKOUT to 1, BudgetClass.CHECKOUT to 1)
+    }
+
+    @Test
+    fun `받은 토큰 수가 지표로 올라간다`() {
+        redisReplies.addAll(listOf(3, 1))
+        val client = client()
+
+        client.tryAcquire(sid, BudgetClass.BACKGROUND)
+        client.tryAcquire(sid, BudgetClass.CHECKOUT)
+
+        val background = meters.counter("metasearchlayer_budget_granted_total", "sid", "S1", "class", "BACKGROUND")
+        val checkout = meters.counter("metasearchlayer_budget_granted_total", "sid", "S1", "class", "CHECKOUT")
+        assertThat(background.count()).isEqualTo(3.0)
+        assertThat(checkout.count()).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `1단계에서 지원하지 않는 등급은 IllegalArgumentException이다`() {
+        val client = client()
+
+        assertThatThrownBy { client.tryAcquire(sid, BudgetClass.DETAIL) }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { client.tryAcquire(sid, BudgetClass.LIST_WAIT) }.isInstanceOf(IllegalArgumentException::class.java)
+    }
+}

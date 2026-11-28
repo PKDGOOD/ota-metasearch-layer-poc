@@ -1,0 +1,17 @@
+package io.github.pkdgood.metasearchlayer.app.budget
+
+import io.github.pkdgood.metasearchlayer.core.model.SupplierId
+import org.springframework.boot.context.properties.ConfigurationProperties
+
+/** 설정 접두사 `metasearchlayer.budget`(04 문서 1절, 4절). */
+@ConfigurationProperties("metasearchlayer.budget")
+data class BudgetProperties(
+    /** BACKGROUND 임대가 유효한 시간(밀리초) */
+    val leaseTtlMs: Long = 2000,
+    /** 결제 확인을 위해 남겨 두는 토큰 수의 기본값 */
+    val checkoutFloor: Int = 2,
+    /** 공급사 ID별로 기본값을 덮어쓴다 */
+    val checkoutFloorBySupplier: Map<String, Int> = emptyMap(),
+) {
+    fun checkoutFloorOf(supplierId: SupplierId): Int = checkoutFloorBySupplier[supplierId.value] ?: checkoutFloor
+}
