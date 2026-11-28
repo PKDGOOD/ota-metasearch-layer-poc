@@ -15,12 +15,14 @@ class LeasingBudgetClientTest {
     private var redisCalls = mutableListOf<Pair<BudgetClass, Int>>()
     private var redisReplies = ArrayDeque<Int>()
 
+    private var redisNowMs = 0L
+
     private val acquirer = BudgetAcquirer { _, budgetClass, want, _ ->
         redisCalls.add(budgetClass to want)
-        redisReplies.removeFirst()
+        Acquired(redisReplies.removeFirst(), redisNowMs)
     }
 
-    private fun client(ttlMs: Long = 2000, acquirer: BudgetAcquirer = this.acquirer) =
+    private fun client(ttlMs: Long = 2000, acquirer: BudgetAcquirer = this.acquirer, params: BudgetParams = this.params) =
         LeasingBudgetClient(acquirer, { params }, ttlMs, meters) { nowNanos }
 
     @Test
@@ -35,6 +37,53 @@ class LeasingBudgetClientTest {
 
         assertThat(result).isTrue()
         assertThat(redisCalls).hasSize(2)
+    }
+
+    @Test
+    fun `L5 windowAligned에서 구간 경계 직전에 임대를 받으면 경계가 지난 뒤 남은 임대를 버리고 Lua를 다시 실행한다`() {
+        redisReplies.addAll(listOf(3, 3))
+        redisNowMs = 59_000L // 60초 구간의 끝까지 1초
+        val client = client(ttlMs = 2000, params = params.copy(alignedWindowMs = 60_000))
+        assertThat(client.tryAcquire(sid, BudgetClass.BACKGROUND)).isTrue()
+
+        nowNanos += 999_000_000L
+        assertThat(client.tryAcquire(sid, BudgetClass.BACKGROUND)).isTrue()
+        assertThat(redisCalls).hasSize(1)
+
+        nowNanos += 1_000_000L
+        val result = client.tryAcquire(sid, BudgetClass.BACKGROUND)
+
+        assertThat(result).isTrue()
+        assertThat(redisCalls).hasSize(2)
+    }
+
+    @Test
+    fun `windowAligned라도 경계가 lease-ttl-ms보다 멀면 ttl까지 임대를 쓴다`() {
+        redisReplies.addAll(listOf(3, 3))
+        redisNowMs = 10_000L
+        val client = client(ttlMs = 2000, params = params.copy(alignedWindowMs = 60_000))
+        client.tryAcquire(sid, BudgetClass.BACKGROUND)
+
+        nowNanos += 1_999_000_000L
+        client.tryAcquire(sid, BudgetClass.BACKGROUND)
+        assertThat(redisCalls).hasSize(1)
+
+        nowNanos += 1_000_000L
+        client.tryAcquire(sid, BudgetClass.BACKGROUND)
+        assertThat(redisCalls).hasSize(2)
+    }
+
+    @Test
+    fun `windowAligned가 아니면 구간 경계와 상관없이 ttl까지 임대를 쓴다`() {
+        redisReplies.addAll(listOf(3))
+        redisNowMs = 59_900L
+        val client = client(ttlMs = 2000)
+        client.tryAcquire(sid, BudgetClass.BACKGROUND)
+
+        nowNanos += 1_000_000_000L
+        client.tryAcquire(sid, BudgetClass.BACKGROUND)
+
+        assertThat(redisCalls).hasSize(1)
     }
 
     @Test

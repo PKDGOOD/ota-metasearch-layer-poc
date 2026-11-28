@@ -8,6 +8,8 @@ data class BudgetParams(
     val ratePerSec: Double,
     val burst: Int,
     val checkoutFloor: Int,
+    /** windowAligned 한도의 구간 길이(밀리초). 아니면 null. 임대를 구간 경계에서 자르는 데 쓴다(04 문서 4절). */
+    val alignedWindowMs: Long? = null,
 ) {
     companion object {
         /**
@@ -18,7 +20,12 @@ data class BudgetParams(
             val perSec = limit.per.toMillis() / 1000.0
             val burst = max(1, (limit.permits / perSec).toInt())
             val effectivePermits = if (limit.windowAligned) limit.permits - burst else limit.permits
-            return BudgetParams(effectivePermits / perSec, burst, checkoutFloor)
+            return BudgetParams(
+                ratePerSec = effectivePermits / perSec,
+                burst = burst,
+                checkoutFloor = checkoutFloor,
+                alignedWindowMs = if (limit.windowAligned) limit.per.toMillis() else null,
+            )
         }
     }
 }
