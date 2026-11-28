@@ -35,6 +35,7 @@ class RatesApiTest : MockSupplierTestBase() {
 
     @Test
     fun `팔 수 있는 옵션마다 항목 하나가 평면으로 오고 금액이 시드 가격과 같다`() {
+        clock.set(TestClockConfig.START_MS) // 엔진이 시작된 시각. 아직 변경이 없다
         val propertyId = PropertyId("p000004")
         val stay = StayQuery(checkin, 2, Occupancy(2, 0))
 

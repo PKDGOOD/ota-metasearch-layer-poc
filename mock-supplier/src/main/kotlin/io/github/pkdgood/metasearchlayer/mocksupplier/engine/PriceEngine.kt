@@ -57,12 +57,3 @@ class PriceEngine(
         return PropertyQuote(propertyId, quotes.filter { it.available }, quotes.maxOf { it.version })
     }
 }
-
-/** 변경이 없는 단위 값: 처음 값 그대로이고 버전은 시작 시각이다. */
-class InitialUnitValues(private val pricing: SeedPricing, private val startMs: Long) : UnitValues {
-    override fun nightly(supplierId: SupplierId, optionId: OptionId, date: LocalDate, atMs: Long) =
-        Versioned(pricing.nightlyBase(supplierId, optionId, date), startMs)
-
-    override fun stock(supplierId: SupplierId, roomTypeId: RoomTypeId, date: LocalDate, atMs: Long) =
-        Versioned(pricing.initialStock(supplierId, roomTypeId, date), startMs)
-}

@@ -5,7 +5,7 @@ import io.github.pkdgood.metasearchlayer.core.seed.SeedCatalog
 import io.github.pkdgood.metasearchlayer.core.seed.SeedConfig
 import io.github.pkdgood.metasearchlayer.core.seed.SeedPricing
 import io.github.pkdgood.metasearchlayer.core.seed.SupplierSeed
-import io.github.pkdgood.metasearchlayer.mocksupplier.engine.InitialUnitValues
+import io.github.pkdgood.metasearchlayer.mocksupplier.engine.ChangingUnitValues
 import io.github.pkdgood.metasearchlayer.mocksupplier.engine.PriceEngine
 import io.github.pkdgood.metasearchlayer.mocksupplier.profile.ProfileLoader
 import io.github.pkdgood.metasearchlayer.mocksupplier.profile.SupplierProfile
@@ -60,8 +60,16 @@ class MockSupplierConfig {
     fun seedPricing(catalog: SeedCatalog) = SeedPricing(catalog)
 
     @Bean
-    fun priceEngine(catalog: SeedCatalog, pricing: SeedPricing, clock: Clock) =
-        PriceEngine(catalog, pricing, InitialUnitValues(pricing, clock.millis()))
+    fun changingUnitValues(
+        props: MockSupplierProperties,
+        catalog: SeedCatalog,
+        pricing: SeedPricing,
+        profiles: List<SupplierProfile>,
+        clock: Clock,
+    ) = ChangingUnitValues(catalog, pricing, profiles.associate { SupplierId(it.id) to it.changeRatePerHour }, props.changeSkew, clock.millis())
+
+    @Bean
+    fun priceEngine(catalog: SeedCatalog, pricing: SeedPricing, units: ChangingUnitValues) = PriceEngine(catalog, pricing, units)
 }
 
 /** 스레드마다 따로 난수를 뽑아 여러 요청 스레드가 함께 써도 된다. */
