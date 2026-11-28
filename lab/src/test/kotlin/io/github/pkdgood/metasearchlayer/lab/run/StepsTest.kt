@@ -1,0 +1,171 @@
+package io.github.pkdgood.metasearchlayer.lab.run
+
+import io.github.pkdgood.metasearchlayer.lab.audit.SupplierLimit
+import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Test
+import java.nio.file.Files
+import java.nio.file.Path
+
+class StepsTest {
+    private val yaml = Files.readString(Path.of("../scenarios/relaxed.yaml"))
+    private val scenario = Scenario.parse(yaml)
+    private val limits = listOf(SupplierLimit(600, 60.0))
+
+    private class NoMetrics : PrometheusApi {
+        override fun query(promql: String, atMs: Long): List<Sample> = emptyList()
+    }
+
+    private class FixedAudit(private val lines: List<String>) : AuditSource {
+        override fun readAll() = lines
+    }
+
+    private fun steps(
+        pause: VirtualPause,
+        commands: CommandRunner,
+        admin: AdminApi = FakeAdmin(),
+        audit: AuditSource = FixedAudit(emptyList()),
+        health: Map<String, () -> Boolean> = emptyMap(),
+    ) = LabSteps(Path.of("."), commands, pause, admin, NoMetrics(), audit, health)
+
+    @Test
+    fun `2단계는 compose로 다섯 서비스를 띄우고 시드와 규모를 환경 변수로 넘긴다`() {
+        val pause = VirtualPause()
+        val commands = FakeCommands(pause)
+
+        steps(pause, commands).startStack(scenario)
+
+        val (cmd, env) = commands.ran.single()
+        assertThat(cmd).containsSequence("docker", "compose", "-f", "deploy/compose.yaml", "up", "-d")
+        assertThat(cmd).contains("redis", "kafka", "prometheus", "mock-supplier", "app")
+        assertThat(env).containsEntry("SEED", "20261129").containsEntry("DATA_PROPERTIES", "20000").containsEntry("SUPPLIERS", "S1")
+    }
+
+    @Test
+    fun `compose가 실패하면 실행 실패다`() {
+        val pause = VirtualPause()
+        val commands = FakeCommands(pause, answer = { CommandResult(1, "boom") })
+
+        assertThatThrownBy { steps(pause, commands).startStack(scenario) }.isInstanceOf(LabRunException::class.java).hasMessageContaining("boom")
+    }
+
+    @Test
+    fun `3단계는 모두 건강해질 때까지 기다리고 시간이 지나면 어느 것이 안 건강한지 알린다`() {
+        val pause = VirtualPause()
+        var polls = 0
+        val health = mapOf("app" to { ++polls >= 3 }, "redis" to { true })
+        steps(pause, FakeCommands(pause), health = health).awaitHealthy(timeoutMs = 60_000, pollMs = 1_000)
+
+        assertThat(polls).isEqualTo(3)
+        assertThat(pause.sleeps).hasSize(2)
+
+        val never = mapOf("app" to { false }, "redis" to { true })
+        assertThatThrownBy { steps(VirtualPause(), FakeCommands(pause), health = never).awaitHealthy(timeoutMs = 5_000, pollMs = 1_000) }
+            .isInstanceOf(LabRunException::class.java).hasMessageContaining("app")
+    }
+
+    @Test
+    fun `4단계는 reset 뒤에 supplierOverrides를 공급사마다 건다`() {
+        val pause = VirtualPause()
+        val admin = FakeAdmin()
+
+        steps(pause, FakeCommands(pause), admin).resetAndOverride(scenario)
+
+        assertThat(admin.calls).containsExactly("reset", "chaos S1 {latencyMultiplier=1.0, changeRateMultiplier=1.0}")
+    }
+
+    @Test
+    fun `5단계는 warmStays만큼을 seen stays에 넣고 warmup 동안 기다린다`() {
+        val pause = VirtualPause()
+        val commands = FakeCommands(pause)
+
+        steps(pause, commands).warm(scenario)
+
+        val cmd = commands.ran.single().first
+        assertThat(cmd).containsSequence("exec", "-T", "redis", "redis-cli", "ZADD", "seen:stays")
+        val members = cmd.drop(cmd.indexOf("seen:stays") + 1).chunked(2).map { it[1] }
+        assertThat(members).hasSize(20).doesNotHaveDuplicates()
+        assertThat(members.first()).matches("r\\d{2}\\|\\d{4}-\\d{2}-\\d{2}:[1-3]:\\d-\\d")
+        assertThat(pause.sleeps.last()).isEqualTo(120_000)
+    }
+
+    @Test
+    fun `6단계는 k6에 설정을 환경 변수로 넘기고 faults를 정해진 시각에 건다`() {
+        val pause = VirtualPause()
+        val admin = FakeAdmin().also { it.clock = { pause.now } }
+        val commands = FakeCommands(pause, processMs = 10_000)
+        val withFaults = scenario.copy(
+            duration = "10s",
+            faults = listOf(
+                FaultSpec("6s", "S1", mapOf("outage" to false)),
+                FaultSpec("3s", "S1", mapOf("outage" to true)),
+            ),
+        )
+        val start = pause.now
+
+        val window = steps(pause, commands, admin).runLoad(withFaults, limits, Path.of("/tmp/results"))
+
+        val cmd = commands.started.single()
+        assertThat(cmd.take(2)).containsExactly("k6", "run")
+        assertThat(cmd).containsSequence("--summary-export", "/tmp/results/k6-summary.json")
+        assertThat(cmd).contains("BASE_URL=http://localhost:8080", "SHAPE=constant", "DURATION=10s", "REGIONS=40")
+        assertThat(cmd.last()).isEqualTo("load/browse.js")
+        assertThat(admin.times.map { it.second }).containsExactly("chaos S1 {outage=true}", "chaos S1 {outage=false}")
+        assertThat(admin.times[0].first - start).isBetween(3_000, 4_000)
+        assertThat(admin.times[1].first - start).isBetween(6_000, 7_000)
+        assertThat(window.endMs - window.startMs).isBetween(10_000, 11_000)
+    }
+
+    @Test
+    fun `demandToBudget면 계산선의 식으로 listRps를 구해 LIST_RPS로 넘긴다`() {
+        val pause = VirtualPause()
+
+        val env = steps(pause, FakeCommands(pause)).loadEnv(scenario, limits)
+
+        // 예산 10/초의 절반 = 5, 리스트 1건(첫 페이지)당 3 × 2 × 0.3 + 0.01 = 1.81호출
+        assertThat(env.getValue("LIST_RPS").toDouble()).isEqualTo(5.0 / 1.81, org.assertj.core.data.Offset.offset(1e-9))
+    }
+
+    @Test
+    fun `k6가 비정상 종료하면 실행 실패다`() {
+        val pause = VirtualPause()
+        val commands = FakeCommands(pause, processMs = 1_000, processExit = 99)
+
+        assertThatThrownBy { steps(pause, commands).runLoad(scenario, limits, Path.of("/tmp/r")) }.isInstanceOf(LabRunException::class.java)
+    }
+
+    @Test
+    fun `7단계는 30초 기다린 뒤 지표와 대조용 기록을 모은다`() {
+        val pause = VirtualPause()
+        val steps = steps(pause, FakeCommands(pause), audit = FixedAudit(listOf("a", "b")))
+
+        val collected = steps.collect(scenario, LoadWindow(pause.now, pause.now + 600_000))
+
+        assertThat(pause.sleeps).containsExactly(30_000)
+        assertThat(collected.auditLines).containsExactly("a", "b")
+        assertThat(collected.metrics.gatewayCallsOnBrowse).isEqualTo(0.0)
+    }
+
+    @Test
+    fun `중단 구간은 outage를 켠 시각부터 끈 시각까지다`() {
+        val pause = VirtualPause()
+        val s = scenario.copy(
+            faults = listOf(FaultSpec("4m", "S1", mapOf("outage" to true)), FaultSpec("6m", "S1", mapOf("outage" to false))),
+        )
+
+        val range = steps(pause, FakeCommands(pause)).outageRange(s, LoadWindow(1_000_000, 1_600_000))
+
+        assertThat(range).isEqualTo(1_240_000L..1_360_000L)
+        assertThat(steps(pause, FakeCommands(pause)).outageRange(scenario, LoadWindow(0, 1))).isNull()
+    }
+
+    @Test
+    fun `9단계는 compose down을 부른다`() {
+        val pause = VirtualPause()
+        val commands = FakeCommands(pause)
+
+        steps(pause, commands).teardown()
+
+        assertThat(commands.ran.single().first).containsSequence("down", "-v")
+    }
+}

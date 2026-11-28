@@ -42,7 +42,7 @@ class PrometheusTest {
                 "sum(metasearchlayer_gateway_calls_on_browse_total)" to listOf(s(0.0)),
                 "outcome=\"rate_limited\"" to listOf(s(2.0, "sid" to "S1")),
                 "mocksupplier_window_requests_max" to listOf(s(598.0, "sid" to "S1")),
-                "sum by (sid) (mocksupplier_requests_total)" to listOf(s(3000.0, "sid" to "S1")),
+                "increase(mocksupplier_requests_total" to listOf(s(3000.0, "sid" to "S1")),
                 "projector_applied_total" to listOf(s(9000.0)),
                 "metasearchlayer_list_seconds_count" to listOf(s(1200.0)),
                 "metasearchlayer_quote_total" to listOf(s(60.0)),
@@ -56,9 +56,10 @@ class PrometheusTest {
 
         assertThat(m.rateLimited).isEqualTo(mapOf("S1" to 2.0))
         assertThat(m.windowRequestsMax).isEqualTo(mapOf("S1" to 598.0))
-        assertThat(m.supplierRequests["S1"]).isEqualTo(3000.0)
+        assertThat(m.supplierRequestsInRun["S1"]).isEqualTo(3000.0)
         assertThat(m.listP95Ms.keys).containsExactlyInAnyOrder("all", "beforeOutage", "duringOutage")
         assertThat(m.listP95Ms["all"]).isEqualTo(200.0)
+        assertThat(m.projectorAppliedInRun).isEqualTo(9000.0)
         assertThat(m.quoteP95Ms).isEqualTo(800.0)
         assertThat(m.storeMemoryMaxBytes).isEqualTo(1.0e8)
         assertThat(api.asked.map { it.first }).anyMatch { it.contains("increase(metasearchlayer_list_seconds_bucket[240s])") }

@@ -1,5 +1,6 @@
 package io.github.pkdgood.metasearchlayer.lab.run
 
+import io.github.pkdgood.metasearchlayer.lab.audit.CollectedMetrics
 import tools.jackson.databind.json.JsonMapper
 import java.net.URI
 import java.net.URLEncoder
@@ -36,25 +37,6 @@ class HttpPrometheus(
     }
 }
 
-/** `metrics.json`에 쓰는, 실행에서 수집한 지표 원본(08 문서 5절 7단계). */
-data class CollectedMetrics(
-    /** `metasearchlayer_gateway_calls_on_browse_total`의 합 */
-    val gatewayCallsOnBrowse: Double,
-    /** 공급사 -> `mocksupplier_requests_total{outcome="rate_limited"}` */
-    val rateLimited: Map<String, Double>,
-    /** 공급사 -> `mocksupplier_window_requests_max` */
-    val windowRequestsMax: Map<String, Double>,
-    /** 공급사 -> `mocksupplier_requests_total`의 합(모든 endpoint, outcome) */
-    val supplierRequests: Map<String, Double>,
-    val projectorApplied: Double,
-    val listRequests: Double,
-    val quoteRequests: Double,
-    /** 구간 이름("all", "beforeOutage", "duringOutage") -> 리스트 응답 시간 p95(ms). 데이터가 없으면 null */
-    val listP95Ms: Map<String, Double?>,
-    val quoteP95Ms: Double?,
-    val storeMemoryMaxBytes: Double?,
-)
-
 /** 지표 수집(5절 7단계). 질의는 [PrometheusApi]에 위임한다. */
 class MetricsCollector(private val api: PrometheusApi) {
     /**
@@ -75,8 +57,8 @@ class MetricsCollector(private val api: PrometheusApi) {
             gatewayCallsOnBrowse = scalar("sum(metasearchlayer_gateway_calls_on_browse_total)") ?: 0.0,
             rateLimited = bySid("sum by (sid) (mocksupplier_requests_total{outcome=\"rate_limited\"})"),
             windowRequestsMax = bySid("max by (sid) (mocksupplier_window_requests_max)"),
-            supplierRequests = bySid("sum by (sid) (mocksupplier_requests_total)"),
-            projectorApplied = scalar("sum(metasearchlayer_projector_applied_total{result=\"applied\"})") ?: 0.0,
+            supplierRequestsInRun = bySid("sum by (sid) (increase(mocksupplier_requests_total[${runSec}s]))"),
+            projectorAppliedInRun = scalar("sum(increase(metasearchlayer_projector_applied_total{result=\"applied\"}[${runSec}s]))") ?: 0.0,
             listRequests = scalar("sum(metasearchlayer_list_seconds_count)") ?: 0.0,
             quoteRequests = scalar("sum(metasearchlayer_quote_total)") ?: 0.0,
             listP95Ms = listP95,

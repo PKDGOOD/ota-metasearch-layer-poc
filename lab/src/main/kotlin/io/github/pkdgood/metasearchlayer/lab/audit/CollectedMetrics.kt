@@ -1,0 +1,21 @@
+package io.github.pkdgood.metasearchlayer.lab.audit
+
+/** `metrics.json`에 쓰는, 실행에서 수집한 지표 원본(08 문서 5절 7단계). */
+data class CollectedMetrics(
+    /** `metasearchlayer_gateway_calls_on_browse_total`의 합 */
+    val gatewayCallsOnBrowse: Double,
+    /** 공급사 -> `mocksupplier_requests_total{outcome="rate_limited"}` */
+    val rateLimited: Map<String, Double>,
+    /** 공급사 -> `mocksupplier_window_requests_max` */
+    val windowRequestsMax: Map<String, Double>,
+    /** 실행 구간(부하 시작 ~ 수집)에 반영기가 반영한 이벤트 수 */
+    val projectorAppliedInRun: Double,
+    /** 공급사 -> 실행 구간의 `mocksupplier_requests_total` 증가분 */
+    val supplierRequestsInRun: Map<String, Double>,
+    val listRequests: Double,
+    val quoteRequests: Double,
+    /** 구간 이름("all", "beforeOutage", "duringOutage") -> 리스트 응답 시간 p95(ms). 데이터가 없으면 null */
+    val listP95Ms: Map<String, Double?>,
+    val quoteP95Ms: Double?,
+    val storeMemoryMaxBytes: Double?,
+)
