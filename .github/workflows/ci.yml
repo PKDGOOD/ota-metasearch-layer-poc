@@ -1,7 +1,9 @@
 name: CI
 
+# 브랜치 작업은 PR에서 검사한다. push는 main만 보고, 같은 커밋을 두 번 빌드하지 않는다.
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
