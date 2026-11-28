@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap
 class RedisSeenStays(
     private val redis: StringRedisTemplate,
     private val clock: Clock,
+    private val pruneThreshold: Int = PRUNE_THRESHOLD,
 ) : SeenStays {
     private val log = LoggerFactory.getLogger(RedisSeenStays::class.java)
     private val lastWritten = ConcurrentHashMap<String, Long>()
@@ -21,6 +22,10 @@ class RedisSeenStays(
         try {
             val member = member(regionId, stay)
             val now = clock.millis()
+            if (lastWritten.size > pruneThreshold) {
+                // 1초가 지난 항목은 있어도 없어도 같으므로 지운다. 안 지우면 조합이 바뀔 때마다 쌓인다.
+                lastWritten.values.removeIf { now - it >= WRITE_INTERVAL_MS }
+            }
             var write = false
             lastWritten.compute(member) { _, last ->
                 if (last != null && now - last < WRITE_INTERVAL_MS) {
@@ -37,6 +42,8 @@ class RedisSeenStays(
             log.warn("[sync] 조회된 조합 기록 실패: region={} stay={} error={}", regionId.value, stay.key, e.toString())
         }
     }
+
+    internal fun trackedSize(): Int = lastWritten.size
 
     override fun all(): List<Pair<RegionId, StayQuery>> =
         redis.opsForZSet().range(KEY, 0, -1).orEmpty().mapNotNull { parse(it) }
@@ -55,6 +62,7 @@ class RedisSeenStays(
     companion object {
         const val KEY = "seen:stays"
         const val WRITE_INTERVAL_MS = 1000L
+        const val PRUNE_THRESHOLD = 10_000
 
         fun member(regionId: RegionId, stay: StayQuery) = "${regionId.value}|${stay.key}"
     }

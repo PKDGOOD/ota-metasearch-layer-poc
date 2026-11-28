@@ -2,6 +2,7 @@ package io.github.pkdgood.metasearchlayer.app.sync
 
 import io.github.pkdgood.metasearchlayer.app.support.IntegrationTestBase
 import io.github.pkdgood.metasearchlayer.core.model.RegionId
+import io.github.pkdgood.metasearchlayer.core.model.StayQuery
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -43,6 +44,23 @@ class RedisSeenStaysTest(
 
         assertThat(within).isEqualTo(first)
         assertThat(after).isEqualTo(first!! + 1000)
+    }
+
+    @Test
+    fun `기준 크기를 넘으면 1초 지난 항목을 정리하고 1초 안의 항목은 남겨 쓰기 제한을 지킨다`() {
+        val small = RedisSeenStays(redis, clock, pruneThreshold = 2)
+        val stays = (1..3).map { StayQuery.parse("2027-02-0$it:1:2-0") }
+        stays.forEach { small.touch(region, it) }
+        assertThat(small.trackedSize()).isEqualTo(3)
+
+        clock.now = clock.now.plusMillis(1000)
+        small.touch(region, STAY)
+        val fresh = redis.opsForZSet().score(RedisSeenStays.KEY, RedisSeenStays.member(region, STAY))
+        clock.now = clock.now.plusMillis(500)
+        small.touch(region, STAY)
+
+        assertThat(small.trackedSize()).isEqualTo(1)
+        assertThat(redis.opsForZSet().score(RedisSeenStays.KEY, RedisSeenStays.member(region, STAY))).isEqualTo(fresh)
     }
 
     @Test
