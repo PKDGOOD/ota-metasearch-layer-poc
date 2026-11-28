@@ -1,0 +1,12 @@
+id: S1
+dialect: a
+share: 1.0
+batchSize: 250
+rateTypes: [A, B]
+limit: { kind: rate, permits: 600, per: 60s, windowAligned: true }
+priceCheckValidity: 60s
+latency: { p50: 400ms, p99: 3s }      # 로그 정규 분포로 맞춘다
+errorRate: 0.005                       # 503으로 답하는 비율
+changeRatePerHour: 0.05                # 단위당 기본 변경률
+auth: { key: "test-key-s1", secret: "test-secret-s1" }   # 시험용 값
+baseUrl: "http://mock-supplier:8081"
