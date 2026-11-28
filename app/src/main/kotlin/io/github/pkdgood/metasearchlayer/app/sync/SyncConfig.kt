@@ -6,8 +6,6 @@ import io.github.pkdgood.metasearchlayer.app.projector.ObservationPublisher
 import io.github.pkdgood.metasearchlayer.app.store.PriceStore
 import io.github.pkdgood.metasearchlayer.core.model.Catalog
 import io.micrometer.core.instrument.MeterRegistry
-import org.slf4j.LoggerFactory
-import org.springframework.beans.factory.ObjectProvider
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.SmartLifecycle
@@ -17,65 +15,55 @@ import org.springframework.data.redis.core.StringRedisTemplate
 import java.time.Clock
 import java.time.Duration
 
-/** `metasearchlayer.sync.enabled=false`면 이 설정이 통째로 빠져 일정 계산도 워커도 돌지 않는다. */
+/**
+ * `metasearchlayer.sync.enabled=false`면 이 설정이 통째로 빠져 일정 계산도 워커도 돌지 않는다.
+ * 필요한 빈이 하나라도 없으면 기동이 실패한다.
+ */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "metasearchlayer.sync", name = ["enabled"], havingValue = "true", matchIfMissing = true)
 class SyncConfig {
     @Bean
-    fun syncRunner(
+    fun syncEngine(
         props: SyncProperties,
         redis: StringRedisTemplate,
         seen: SeenStays,
         clock: Clock,
         meters: MeterRegistry,
-        registry: ObjectProvider<AdapterRegistry>,
-        gateway: ObjectProvider<SupplierGateway>,
-        publisher: ObjectProvider<ObservationPublisher>,
-        store: ObjectProvider<PriceStore>,
-        catalog: ObjectProvider<Catalog>,
+        registry: AdapterRegistry,
+        gateway: SupplierGateway,
+        publisher: ObservationPublisher,
+        store: PriceStore,
+        catalog: Catalog,
         @Value("\${metasearchlayer.gateway.timeout-ms:5000}") timeoutMs: Long,
-    ): SyncRunner = SyncRunner {
-        val deps = listOf(registry, gateway, publisher, store, catalog)
-        if (deps.any { it.getIfAvailable() == null }) {
-            null
-        } else {
-            val queue = SyncQueue(redis)
-            val supplierGateway = gateway.getObject()
-            val fetcher = CellFetcher(supplierGateway, publisher.getObject(), meters, Duration.ofMillis(timeoutMs))
-            SyncEngine(
-                registry.getObject().supplierIds(),
-                UniformScheduler(redis, queue, seen, catalog.getObject(), store.getObject(), supplierGateway, props, clock),
-                SyncWorker(queue, fetcher, supplierGateway, props, clock),
-                props,
-            )
-        }
+    ): SyncEngine {
+        val queue = SyncQueue(redis)
+        val fetcher = CellFetcher(gateway, publisher, meters, Duration.ofMillis(timeoutMs))
+        return SyncEngine(
+            registry.supplierIds(),
+            UniformScheduler(redis, queue, seen, catalog, store, gateway, props, clock),
+            SyncWorker(queue, fetcher, gateway, props, clock),
+            props,
+        )
     }
+
+    @Bean
+    fun syncRunner(engine: SyncEngine): SyncRunner = SyncRunner(engine)
 }
 
-/**
- * 앱이 뜰 때 수집 엔진을 시작하고 내려갈 때 멈춘다.
- * 필요한 빈(어댑터 등록, 게이트웨이, 발행기, 가격 저장소, 카탈로그) 중 없는 것이 있으면 시작하지 않는다.
- */
-class SyncRunner(private val engineFactory: () -> SyncEngine?) : SmartLifecycle {
-    private val log = LoggerFactory.getLogger(SyncRunner::class.java)
-
+/** 앱이 뜰 때 수집 엔진을 시작하고 내려갈 때 멈춘다. */
+class SyncRunner(private val engine: SyncEngine) : SmartLifecycle {
     @Volatile
-    private var engine: SyncEngine? = null
+    private var running = false
 
     override fun start() {
-        val created = engineFactory()
-        if (created == null) {
-            log.warn("[sync] 필요한 빈이 없어 수집을 시작하지 않음")
-            return
-        }
-        created.start()
-        engine = created
+        engine.start()
+        running = true
     }
 
     override fun stop() {
-        engine?.stop()
-        engine = null
+        engine.stop()
+        running = false
     }
 
-    override fun isRunning(): Boolean = engine != null
+    override fun isRunning(): Boolean = running
 }

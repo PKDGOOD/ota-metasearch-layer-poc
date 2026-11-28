@@ -74,10 +74,9 @@ class SyncConfigTest {
     }
 
     @Test
-    fun `enabled가 true여도 필요한 빈이 없으면 아무것도 시작하지 않는다`() {
+    fun `enabled가 true인데 필요한 빈이 없으면 기동이 실패한다`() {
         runner.withPropertyValues("metasearchlayer.sync.enabled=true").run { context ->
-            assertThat(context).hasSingleBean(SyncRunner::class.java)
-            assertThat(context.getBean(SyncRunner::class.java).isRunning).isFalse()
+            assertThat(context).hasFailed()
         }
     }
 
