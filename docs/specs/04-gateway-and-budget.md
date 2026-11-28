@@ -12,7 +12,7 @@
 | --- | --- |
 | `burst` | `max(1, permits / per초)` (1초 분량) |
 | `ratePerSec` | `windowAligned`가 true면 `(permits − burst) / per초`, 아니면 `permits / per초` |
-| `checkoutFloor` | 결제 확인을 위해 남겨 두는 토큰 수. 설정 `otalayer.budget.checkout-floor`(공급사별, 기본 2) |
+| `checkoutFloor` | 결제 확인을 위해 남겨 두는 토큰 수. 설정 `metasearchlayer.budget.checkout-floor`(공급사별, 기본 2) |
 
 `windowAligned`일 때 `burst`만큼 빼는 이유: 버킷이 가득 찬 상태에서 구간이 시작되면 그 구간에 `ratePerSec × per + burst`까지 나갈 수 있다. 그 합이 `permits`를 넘지 않게 한다.
 
@@ -61,7 +61,7 @@ interface BudgetClient {
 ```
 
 - `CHECKOUT`: 부를 때마다 Lua를 `want = 1`로 실행한다.
-- `BACKGROUND`: 로컬에 임대를 둔다. 임대가 없거나 다 썼거나 만료됐으면 Lua를 `want = ceil(ratePerSec × 1초)`로 실행해 받은 만큼을 임대로 둔다. 임대는 받은 시각부터 `otalayer.budget.lease-ttl-ms`(기본 2000) 동안만 유효하고, 만료되면 남은 것을 버린다.
+- `BACKGROUND`: 로컬에 임대를 둔다. 임대가 없거나 다 썼거나 만료됐으면 Lua를 `want = ceil(ratePerSec × 1초)`로 실행해 받은 만큼을 임대로 둔다. 임대는 받은 시각부터 `metasearchlayer.budget.lease-ttl-ms`(기본 2000) 동안만 유효하고, 만료되면 남은 것을 버린다.
 - 받은 양이 0이면 false를 돌려준다. 기다리거나 다시 시도하지 않는다. 다시 시도는 부르는 쪽의 일이다.
 - 임대의 만료는 로컬의 단조 시계(`System.nanoTime`)로 잰다.
 - 1단계의 `DETAIL`, `LIST_WAIT`는 `IllegalArgumentException`.
@@ -102,11 +102,11 @@ object BrowseMarker {
 }
 ```
 
-게이트웨이는 호출될 때 `BrowseMarker.current()`가 null이 아니면 `otalayer_gateway_calls_on_browse_total{endpoint}`를 올린다. 호출을 막지는 않는다. 막는 것은 구조 규칙 R5의 일이고, 이 지표는 새는 곳이 있는지 보는 용도다.
+게이트웨이는 호출될 때 `BrowseMarker.current()`가 null이 아니면 `metasearchlayer_gateway_calls_on_browse_total{endpoint}`를 올린다. 호출을 막지는 않는다. 막는 것은 구조 규칙 R5의 일이고, 이 지표는 새는 곳이 있는지 보는 용도다.
 
 1단계의 게이트웨이는 한도 적응과 격벽을 하지 않는다. `Throttled`를 받으면 지표와 경고 로그만 남긴다. 이것이 0건인지가 판정 대상이다.
 
-기본 타임아웃은 `otalayer.gateway.timeout-ms`(기본 5000)이고, 부르는 쪽이 `RateRequest.timeout`에 넣는다.
+기본 타임아웃은 `metasearchlayer.gateway.timeout-ms`(기본 5000)이고, 부르는 쪽이 `RateRequest.timeout`에 넣는다.
 
 ## 6. 테스트로 확인할 것
 

@@ -47,7 +47,7 @@ interface ObservationPublisher {
 ```
 
 - 프로듀서 설정: `acks=all`, 멱등 프로듀서 켬.
-- `publish`는 기록 확인을 `otalayer.projector.publish-timeout-ms`(기본 3000)까지 기다린다.
+- `publish`는 기록 확인을 `metasearchlayer.projector.publish-timeout-ms`(기본 3000)까지 기다린다.
 - false를 받은 쪽(수집 워커, 결제 확인)은 그 결과를 버린다. 다시 발행하지 않는다. 수집 워커는 그 셀을 일정에 되돌린다(07 문서).
 
 ## 4. 저장소의 Redis 키
@@ -92,7 +92,7 @@ ARGV[6..] = 옵션마다 넷씩: optionId, roomTypeId, totalMinor, currency  (�
 
 - 소비자 그룹 `store-projector`. 자동 커밋을 끄고, 가져온 묶음을 모두 `store_put`한 뒤에 커밋한다.
 - 같은 이벤트를 다시 받아도 `store_put`이 0을 돌려줄 뿐 결과가 같다.
-- 역직렬화에 실패한 메시지는 건너뛰고 지표(`otalayer_projector_skipped_total`)를 올린다. 멈추지 않는다.
+- 역직렬화에 실패한 메시지는 건너뛰고 지표(`metasearchlayer_projector_skipped_total`)를 올린다. 멈추지 않는다.
 - Redis 쓰기가 실패하면 커밋하지 않고 같은 묶음을 다시 시도한다. 1초 간격으로 계속한다.
 
 ```kotlin

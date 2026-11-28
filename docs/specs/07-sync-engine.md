@@ -38,14 +38,14 @@ cells:{<sid>}                   zset    stayKey -> 그 조합의 items에서 가
 
 ## 3. 일정 계산 (`uniform`)
 
-공급사마다 `scorer:{<sid>}`를 잡은 인스턴스 하나가 `otalayer.sync.schedule-interval-ms`(기본 5000)마다 한다. 키는 `SET NX PX`로 잡고, 잡고 있는 동안 주기마다 TTL을 늘린다. 못 잡은 인스턴스는 그 공급사의 일정을 계산하지 않는다.
+공급사마다 `scorer:{<sid>}`를 잡은 인스턴스 하나가 `metasearchlayer.sync.schedule-interval-ms`(기본 5000)마다 한다. 키는 `SET NX PX`로 잡고, 잡고 있는 동안 주기마다 TTL을 늘린다. 못 잡은 인스턴스는 그 공급사의 일정을 계산하지 않는다.
 
 한 번의 계산:
 
 1. `SeenStays.all()`에서 조합을 모은다. 조합마다 그 지역에서 이 공급사가 파는 숙소가 대상이다.
 2. 대상 수 `N`과 초당 관측할 수 있는 수 `R`을 구한다.
-   - `R = ratePerSec(04 문서) × batchSize ÷ rateTypes 수 × otalayer.sync.budget-share`(기본 0.9)
-3. `uniform`의 갱신 주기는 모든 대상이 같다: `period = N ÷ R` 초. 하한은 `otalayer.sync.min-period-ms`(기본 10000)다.
+   - `R = ratePerSec(04 문서) × batchSize ÷ rateTypes 수 × metasearchlayer.sync.budget-share`(기본 0.9)
+3. `uniform`의 갱신 주기는 모든 대상이 같다: `period = N ÷ R` 초. 하한은 `metasearchlayer.sync.min-period-ms`(기본 10000)다.
 4. 대상마다 다음 마감을 정해 `items`에 넣는다.
    - 저장소에 값이 없으면 지금
    - 있으면 `confirmedAt + period`
@@ -57,7 +57,7 @@ cells:{<sid>}                   zset    stayKey -> 그 조합의 items에서 가
 
 ## 4. 워커
 
-`otalayer.sync.workers`(기본 4)개의 워커가 공급사마다 돈다. 워커 한 바퀴:
+`metasearchlayer.sync.workers`(기본 4)개의 워커가 공급사마다 돈다. 워커 한 바퀴:
 
 1. `cells:{<sid>}`에서 마감이 지금 이전인 조합 중 가장 이른 것을 고른다. 없으면 200ms 쉰다.
 2. 그 조합의 `items`에서 숙소를 꺼낸다(`ZPOPMIN`).
@@ -74,7 +74,7 @@ cells:{<sid>}                   zset    stayKey -> 그 조합의 items에서 가
 | `Throttled` | 되돌리기. 2초 쉰다 |
 | `Failed` | 되돌리기 |
 
-**되돌리기**: 꺼낸 숙소를 `items`에 `지금 + otalayer.sync.retry-delay-ms`(기본 5000)의 마감으로 다시 넣고 `cells`를 고친다.
+**되돌리기**: 꺼낸 숙소를 `items`에 `지금 + metasearchlayer.sync.retry-delay-ms`(기본 5000)의 마감으로 다시 넣고 `cells`를 고친다.
 
 `Ok`인 경우 꺼낸 숙소를 `items`에 다시 넣지 않는다. 다음 일정 계산이 새 `confirmedAt`으로 마감을 정해 넣는다. 워커가 3과 5 사이에서 죽어도 다음 일정 계산이 그 숙소를 다시 넣으므로 유실되지 않는다.
 
@@ -93,7 +93,7 @@ ARGV[2] = count
 ## 5. 설정
 
 ```yaml
-otalayer:
+metasearchlayer:
   sync:
     enabled: true
     policy: uniform            # 1단계는 uniform만

@@ -18,7 +18,7 @@
 
 ## 패키지
 
-루트 패키지는 `io.github.pkdgood.otalayer`다. (0-2 작업 전에 바꿀 수 있다. 바꾸면 이 줄을 먼저 고친다.)
+루트 패키지는 `io.github.pkdgood.metasearchlayer`다.
 
 | 패키지 | 내용 | 스펙 |
 | --- | --- | --- |
@@ -58,7 +58,24 @@
 
 ## 기술 선택
 
-- Kotlin, Spring Boot 3, Java 21. 버전은 0-2 작업에서 그 시점의 안정 버전을 확인해 `gradle/libs.versions.toml`에 고정한다. 추측으로 버전을 적지 않는다.
+- 버전은 작업 0-2를 하는 날 기준으로 고르고 `gradle/libs.versions.toml`과 `deploy/compose.yaml`에 정확한 번호로 고정한다. 범위나 `latest`를 쓰지 않는다. 고른 뒤에는 이유 없이 올리지 않는다.
+- 고르는 규칙:
+  - Java는 가장 최신의 LTS.
+  - LTS라는 구분이 없는 것(Spring Boot, Kotlin, Gradle, Kafka, Redis, 라이브러리)은 지원 중인 가장 최신 줄 가운데 패치가 한 번 이상 나온 것. 막 나온 `x.y.0`은 고르지 않는다.
+  - Kotlin과 Gradle은 고른 Spring Boot와 Java를 공식적으로 지원하는 버전이어야 한다.
+  - 번호는 각 프로젝트의 공식 릴리스 페이지에서 확인한다. 기억이나 모음 사이트의 값으로 적지 않는다.
+- 2026-11-29에 조사한 후보는 아래와 같다. 모음 사이트 기준이라 서로 어긋나는 값이 있었고, 0-2에서 공식 페이지로 다시 확인한다.
+
+| 대상 | 후보 | 근거 |
+| --- | --- | --- |
+| Java | 25 | 가장 최신 LTS. 다음 LTS는 29(2027년 9월 예정) |
+| Spring Boot | 4.1.x의 최신 패치 | 4.2.0은 2026-11-19에 나온 첫 판이라 제외. 3.x는 공개 지원이 끝남 |
+| Kotlin | 2.4.x의 최신 패치 | Java 25를 지원(2.3.0부터). Spring Boot 4.1이 관리하는 버전과 맞춘다 |
+| Gradle | 9.x의 최신 | Java 25는 9.1.0부터 지원 |
+| Kafka | 4.3.x의 최신 패치 | 4.4.0은 2026-10에 나온 첫 판이라 제외 |
+| Redis | 8.x 중 패치가 나온 가장 최신 줄 | 8.12.0은 2026-11-22에 나온 첫 판이라 제외 |
+
+- Spring Boot는 3에서 4로 넘어오며 바뀐 것이 있다. 설정 이름, 스타터 구성, 직렬화 라이브러리의 기본 버전은 기억에 기대지 말고 4.1의 공식 문서를 보고 쓴다.
 - Redis 클라이언트는 Lettuce(Spring Data Redis), Kafka는 Spring for Apache Kafka.
 - 공급사 호출은 JDK `HttpClient`. 타임아웃은 호출마다 명시한다.
 - 직렬화는 Jackson + Kotlin 모듈. 날짜는 ISO-8601 문자열, 시각은 epoch 밀리초 정수.
@@ -67,7 +84,7 @@
 
 ## 설정
 
-- `app/src/main/resources/application.yml`은 작업 묶음 0만 고친다. 패키지별 설정은 `@ConfigurationProperties` 클래스와 그 패키지의 기본값으로 두고, 접두사는 `otalayer.<패키지>`다. 예: `otalayer.budget.lease-ttl-ms`.
+- `app/src/main/resources/application.yml`은 작업 묶음 0만 고친다. 패키지별 설정은 `@ConfigurationProperties` 클래스와 그 패키지의 기본값으로 두고, 접두사는 `metasearchlayer.<패키지>`다. 예: `metasearchlayer.budget.lease-ttl-ms`.
 - 공급사 프로필은 `deploy/suppliers/*.yaml`에 둔다. 형식은 03 문서.
 - 비밀 값은 저장소에 넣지 않는다. mock 공급사의 키는 `deploy/suppliers/*.yaml`의 시험용 값이다.
 
@@ -97,7 +114,7 @@ Task: 1-19
 
 ## 지표 이름
 
-Prometheus 지표는 `otalayer_`로 시작한다. 이름과 라벨은 08 문서에 모아 둔다. 새 지표가 필요하면 08 문서에 먼저 더한다.
+Prometheus 지표는 `metasearchlayer_`로 시작한다. 이름과 라벨은 08 문서에 모아 둔다. 새 지표가 필요하면 08 문서에 먼저 더한다.
 
 ## 로그
 
