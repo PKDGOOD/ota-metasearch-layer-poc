@@ -73,6 +73,29 @@ class ArchitectureTest {
     }
 
     @Test
+    fun `R4 - PriceStoreWriter를 참조하는 것은 store와 projector뿐이다`() {
+        noClasses().that().resideOutsideOfPackages("$root.app.store..", "$root.app.projector..")
+            .should().dependOnClassesThat(assignableTo(PriceStoreWriter::class.java))
+            .allowEmptyShould(true)
+            .check(classes)
+    }
+
+    @Test
+    fun `R5 - catalog는 gateway, adapter, budget을 참조하지 않는다 BrowseMarker만 예외`() {
+        val browseMarker = Regex("""\Q$root.app.gateway.BrowseMarker\E(\$.*)?""")
+        val forbidden = DescribedPredicate.and(
+            resideInAnyPackage("$root.app.gateway..", "$root.app.adapter..", "$root.app.budget.."),
+            object : DescribedPredicate<JavaClass>("BrowseMarker가 아닌 것") {
+                override fun test(c: JavaClass): Boolean = !browseMarker.matches(c.name)
+            },
+        )
+        noClasses().that().resideInAPackage("$root.app.catalog..")
+            .should().dependOnClassesThat(forbidden)
+            .allowEmptyShould(true)
+            .check(classes)
+    }
+
+    @Test
     fun `R6 - core는 Spring, Redis, Kafka, HTTP 라이브러리를 참조하지 않는다`() {
         noClasses().that().resideInAPackage("$root.core..")
             .should().dependOnClassesThat().resideInAnyPackage(
