@@ -1,5 +1,6 @@
 package io.github.pkdgood.metasearchlayer.mocksupplier
 
+import org.junit.jupiter.api.BeforeEach
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.TestConfiguration
@@ -47,6 +48,8 @@ class TestClockConfig {
     }
 }
 
+private val sequence = AtomicLong(10)
+
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [
@@ -64,6 +67,12 @@ abstract class MockSupplierTestBase {
     protected lateinit var clock: TestClock
 
     protected val http: HttpClient = HttpClient.newHttpClient()
+
+    /** 컨텍스트를 공유하는 테스트끼리 한도 구간과 가격 확인 고정이 겹치지 않게, 테스트마다 다른 시각에서 시작한다. */
+    @BeforeEach
+    fun moveClockToOwnTime() {
+        clock.set(TestClockConfig.START_MS + sequence.incrementAndGet() * 1_000_000L)
+    }
 
     protected data class Reply(val status: Int, val body: String)
 

@@ -1,10 +1,13 @@
 package io.github.pkdgood.metasearchlayer.mocksupplier.dialect.a
 
 import io.github.pkdgood.metasearchlayer.core.model.Occupancy
+import io.github.pkdgood.metasearchlayer.core.model.OptionId
+import io.github.pkdgood.metasearchlayer.core.model.PropertyId
 import io.github.pkdgood.metasearchlayer.core.model.RateType
 import io.github.pkdgood.metasearchlayer.core.model.StayQuery
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
 import io.github.pkdgood.metasearchlayer.core.seed.SeedCatalog
+import io.github.pkdgood.metasearchlayer.core.supplier.SupplierOptionRef
 import io.github.pkdgood.metasearchlayer.mocksupplier.engine.PriceEngine
 import io.github.pkdgood.metasearchlayer.mocksupplier.SupplierRuntime
 import io.github.pkdgood.metasearchlayer.mocksupplier.SupplierRuntimes
@@ -52,6 +55,27 @@ class DialectAController(
             json(HttpStatus.OK, RatesResponse(results))
         }
 
+    @PostMapping("/a/{sid}/price-check", produces = [MediaType.APPLICATION_JSON_VALUE])
+    fun priceCheck(@PathVariable sid: String, request: HttpServletRequest, @RequestBody(required = false) body: String?): ResponseEntity<Any> =
+        serve(sid, request, body, ::parsePriceCheck) { profile, query ->
+            val runtime = runtimes[sid]!!
+            val now = clock.millis()
+            val key = "${query.hotelId}|${query.roomId}|${query.rateId}|${query.rateType.value}|${query.stay.key}"
+            val record = runtime.priceChecks.pinned(key, now) ?: run {
+                val supplierId = SupplierId(profile.id)
+                val quote = engine.optionQuote(supplierId, catalog.option(query.optionId)!!, query.rateType, query.stay, now)
+                runtime.priceChecks.issue(
+                    key,
+                    PriceCheckRecord(
+                        atMs = now, propertyId = query.propertyId.value, optionId = query.optionId.value,
+                        rateType = query.rateType.value, stayKey = query.stay.key, available = quote.available,
+                        total = quote.total, version = quote.version, validUntil = now + profile.priceCheckValidityMs,
+                    ),
+                )
+            }
+            json(HttpStatus.OK, PriceCheckResponse(record.available, record.total, record.total?.let { "KRW" }, record.version, record.validUntil))
+        }
+
     /**
      * 요청 하나의 처리 순서: 공급사 확인(404) -> 한도(429) -> 인증(401) -> 본문 검사(400) -> 오류율(503) -> 지연 -> 응답.
      * 한도에서는 거부한 요청도 차감한다.
@@ -91,6 +115,27 @@ class DialectAController(
         val stay = stayOf(request.checkIn, request.nights, request.adults, request.children) ?: return null
         val rateType = request.rateType?.takeIf { it in profile.rateTypes } ?: return null
         return RatesQuery(hotelIds, stay, RateType(rateType))
+    }
+
+    private data class PriceCheckQuery(
+        val hotelId: String,
+        val roomId: String,
+        val rateId: String,
+        val propertyId: PropertyId,
+        val optionId: OptionId,
+        val stay: StayQuery,
+        val rateType: RateType,
+    )
+
+    private fun parsePriceCheck(profile: SupplierProfile, body: String?): PriceCheckQuery? {
+        val request = parse(body, PriceCheckRequest::class.java) ?: return null
+        val supplierId = SupplierId(profile.id)
+        val hotelId = request.hotelId ?: return null
+        val ref = SupplierOptionRef(hotelId, request.roomId ?: return null, request.rateId ?: return null)
+        val (_, optionId) = catalog.toServiceOption(supplierId, ref) ?: return null
+        val stay = stayOf(request.checkIn, request.nights, request.adults, request.children) ?: return null
+        val rateType = request.rateType?.takeIf { it in profile.rateTypes } ?: return null
+        return PriceCheckQuery(hotelId, ref.roomId, ref.rateId, catalog.toService(supplierId, hotelId)!!, optionId, stay, RateType(rateType))
     }
 
     private fun stayOf(checkIn: String?, nights: Int?, adults: Int?, children: Int?): StayQuery? {

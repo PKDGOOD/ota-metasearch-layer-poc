@@ -1,6 +1,7 @@
 package io.github.pkdgood.metasearchlayer.mocksupplier
 
 import io.github.pkdgood.metasearchlayer.mocksupplier.dialect.a.FixedWindowLimiter
+import io.github.pkdgood.metasearchlayer.mocksupplier.dialect.a.PriceCheckBook
 import io.github.pkdgood.metasearchlayer.mocksupplier.engine.LatencySampler
 import io.github.pkdgood.metasearchlayer.mocksupplier.profile.SupplierProfile
 
@@ -21,6 +22,7 @@ data class Chaos(
 class SupplierRuntime(val profile: SupplierProfile) {
     val latency = LatencySampler(profile.latency.p50Ms, profile.latency.p99Ms)
     val limiter = FixedWindowLimiter()
+    val priceChecks = PriceCheckBook()
 
     @Volatile
     var chaos: Chaos = Chaos.defaults(profile)
