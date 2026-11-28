@@ -13,7 +13,11 @@ class RedisBudgetAcquirer(private val redis: StringRedisTemplate) : BudgetAcquir
         resultType = List::class.java
     }
 
-    override fun acquire(supplierId: SupplierId, budgetClass: BudgetClass, want: Int, params: BudgetParams): Int {
+    override fun acquire(supplierId: SupplierId, budgetClass: BudgetClass, want: Int, params: BudgetParams): Int =
+        acquireAt(supplierId, budgetClass, want, params).granted
+
+    /** 받은 양과 스크립트가 읽은 Redis 시각(epoch 밀리초). 시각이 필요한 테스트와 지표용. */
+    fun acquireAt(supplierId: SupplierId, budgetClass: BudgetClass, want: Int, params: BudgetParams): Acquired {
         require(want >= 1) { "want는 1 이상이어야 한다: $want" }
         val result = redis.execute(
             script,
@@ -24,8 +28,10 @@ class RedisBudgetAcquirer(private val redis: StringRedisTemplate) : BudgetAcquir
             params.burst.toString(),
             params.checkoutFloor.toString(),
         )
-        return (result!![0] as Number).toInt()
+        return Acquired((result!![0] as Number).toInt(), (result[1] as Number).toLong())
     }
+
+    data class Acquired(val granted: Int, val nowMs: Long)
 
     companion object {
         fun budgetKey(supplierId: SupplierId): String = "budget:{${supplierId.value}}"
