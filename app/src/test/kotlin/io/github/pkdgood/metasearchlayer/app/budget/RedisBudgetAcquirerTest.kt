@@ -7,12 +7,14 @@ import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.within
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.annotation.Import
 import org.springframework.data.redis.core.StringRedisTemplate
 import java.util.UUID
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
+@Import(FakeAdapterRegistryConfig::class)
 class RedisBudgetAcquirerTest(
     @Autowired private val redis: StringRedisTemplate,
 ) : IntegrationTestBase() {

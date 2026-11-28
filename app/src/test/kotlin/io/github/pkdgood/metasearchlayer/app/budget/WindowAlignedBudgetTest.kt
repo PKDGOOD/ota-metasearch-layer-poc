@@ -7,10 +7,12 @@ import io.github.pkdgood.metasearchlayer.core.supplier.LimitSpec
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.annotation.Import
 import org.springframework.data.redis.core.StringRedisTemplate
 import java.time.Duration
 import java.util.UUID
 
+@Import(FakeAdapterRegistryConfig::class)
 class WindowAlignedBudgetTest(
     @Autowired private val redis: StringRedisTemplate,
 ) : IntegrationTestBase() {
