@@ -61,8 +61,7 @@ export function parseDurationSec(text) {
   return parseInt(m[1], 10) * { s: 1, m: 60, h: 3600 }[m[2]];
 }
 
-// 지역 ID의 표기. 03 문서가 정하지 않아 "r" + 0 채운 번호로 둔다(자릿수는 지역 수에 맞춘다, 최소 2). 환경 변수 REGION_PREFIX로 접두사를 바꿀 수 있다.
-export function regionId(index, regions, prefix = 'r') {
-  const width = Math.max(2, String(regions - 1).length);
-  return `${prefix}${String(index).padStart(width, '0')}`;
+// 지역 ID의 표기. WP A의 SeedCatalog(`"rg%03d"`)와 01 문서 예시("rg017")에 맞춘다. 1000번 이상이면 자릿수가 늘어난다.
+export function regionId(index, prefix = 'rg') {
+  return `${prefix}${String(index).padStart(3, '0')}`;
 }

@@ -102,11 +102,11 @@ class ScenarioTest {
 
         val top = StayUniverse.top(universe, regions = 40, regionZipf = 1.0, comboZipf = 1.2, count = 3)
 
-        assertThat(top.map { it.first }).containsExactly("r00", "r01", "r00")
+        assertThat(top.map { it.first }).containsExactly("rg000", "rg001", "rg000")
         assertThat(top[0].second).isEqualTo(universe[0])
         assertThat(top[1].second).isEqualTo(universe[0])
         assertThat(top[2].second).isEqualTo(universe[1])
-        assertThat(StayUniverse.regionId(7, 40)).isEqualTo("r07")
-        assertThat(StayUniverse.regionId(7, 400)).isEqualTo("r007")
+        assertThat(StayUniverse.regionId(7)).isEqualTo("rg007")
+        assertThat(StayUniverse.regionId(1234)).isEqualTo("rg1234")
     }
 }

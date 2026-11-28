@@ -85,7 +85,7 @@ class StepsTest {
         assertThat(cmd).containsSequence("exec", "-T", "redis", "redis-cli", "ZADD", "seen:stays")
         val members = cmd.drop(cmd.indexOf("seen:stays") + 1).chunked(2).map { it[1] }
         assertThat(members).hasSize(20).doesNotHaveDuplicates()
-        assertThat(members.first()).matches("r\\d{2}\\|\\d{4}-\\d{2}-\\d{2}:[1-3]:\\d-\\d")
+        assertThat(members.first()).matches("rg\\d{3}\\|\\d{4}-\\d{2}-\\d{2}:[1-3]:\\d-\\d")
         assertThat(pause.sleeps.last()).isEqualTo(120_000)
     }
 

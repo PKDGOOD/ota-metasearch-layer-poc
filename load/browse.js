@@ -27,7 +27,7 @@ const STAY_UNIVERSE = parseInt(env('STAY_UNIVERSE', '200'), 10);
 const SCROLL_MEAN = parseFloat(env('SCROLL_MEAN', '3'));
 const CHECKOUT_RATIO = parseFloat(env('CHECKOUT_RATIO', '0.01'));
 const DURATION = env('DURATION', '1m');
-const REGION_PREFIX = env('REGION_PREFIX', 'r');
+const REGION_PREFIX = env('REGION_PREFIX', 'rg');
 
 const durationSec = parseDurationSec(DURATION);
 const regionCdf = zipfCdf(REGIONS, REGION_ZIPF);
@@ -99,7 +99,7 @@ function pause(minSec, maxSec) {
 
 export function browse() {
   const clientId = `u${__VU}-${__ITER}`;
-  const region = regionId(pickIndex(regionCdf), REGIONS, REGION_PREFIX);
+  const region = regionId(pickIndex(regionCdf), REGION_PREFIX);
   const stay = universe[pickIndex(comboCdf)];
   const pages = pickPages();
   const seen = [];

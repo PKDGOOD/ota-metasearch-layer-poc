@@ -21,10 +21,9 @@ object StayUniverse {
         }
     }
 
-    /** 지역 ID의 표기(`load/lib.js`의 `regionId`와 같다). 03 문서가 정하지 않아 "r" + 0으로 채운 번호로 둔다. */
-    fun regionId(index: Int, regions: Int, prefix: String = "r"): String {
-        val width = maxOf(2, (regions - 1).toString().length)
-        return prefix + index.toString().padStart(width, '0')
+    /** 지역 ID의 표기(`load/lib.js`의 `regionId`와 같다). WP A의 SeedCatalog(`"rg%03d"`)와 01 문서 예시에 맞춘다. */
+    fun regionId(index: Int, prefix: String = "rg"): String {
+        return prefix + index.toString().padStart(3, '0')
     }
 
     /** 지역 순위와 조합 순위의 편중 가중치 곱이 큰 (지역, 조합) 상위 `count`개. `seen:stays`에 미리 넣을 것. */
@@ -33,7 +32,7 @@ object StayUniverse {
         return (0 until regions).flatMap { r -> universe.indices.map { c -> Triple(r, c, 1.0 / (r + 1).toDouble().pow(regionZipf) / (c + 1).toDouble().pow(comboZipf)) } }
             .sortedWith(compareByDescending<Triple<Int, Int, Double>> { it.third }.thenBy { it.first }.thenBy { it.second })
             .take(count)
-            .map { (r, c, _) -> regionId(r, regions) to universe[c] }
+            .map { (r, c, _) -> regionId(r) to universe[c] }
     }
 }
 
