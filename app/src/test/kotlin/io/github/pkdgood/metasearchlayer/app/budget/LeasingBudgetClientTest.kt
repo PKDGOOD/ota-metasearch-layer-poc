@@ -58,6 +58,26 @@ class LeasingBudgetClientTest {
     }
 
     @Test
+    fun `windowAligned에서 응답이 늦어 받은 시점에 이미 경계를 지났으면 임대를 두지 않고 false이다`() {
+        redisReplies.addAll(listOf(3, 3))
+        redisNowMs = 59_900L
+        val slow = BudgetAcquirer { _, budgetClass, want, _ ->
+            redisCalls.add(budgetClass to want)
+            nowNanos += 150_000_000L // 응답이 150ms 늦게 도착
+            Acquired(redisReplies.removeFirst(), redisNowMs)
+        }
+        val client = client(acquirer = slow, params = params.copy(alignedWindowMs = 60_000))
+
+        val first = client.tryAcquire(sid, BudgetClass.BACKGROUND)
+        redisNowMs = 60_200L
+        val second = client.tryAcquire(sid, BudgetClass.BACKGROUND)
+
+        assertThat(first).isFalse()
+        assertThat(second).isTrue()
+        assertThat(redisCalls).hasSize(2)
+    }
+
+    @Test
     fun `windowAligned라도 경계가 lease-ttl-ms보다 멀면 ttl까지 임대를 쓴다`() {
         redisReplies.addAll(listOf(3, 3))
         redisNowMs = 10_000L

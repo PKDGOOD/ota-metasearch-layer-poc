@@ -44,10 +44,13 @@ class LeasingBudgetClient(
             if (expired) lease.remaining = 0
             if (lease.remaining == 0) {
                 val want = max(1, ceil(params.ratePerSec).toInt())
+                // 만료는 요청을 보내기 직전부터 잰다. 응답이 늦어도 Redis 시각 기준의 경계를 넘기지 않는다.
+                val requestedAtNanos = nanoTime()
                 val acquired = acquireFromRedis(supplierId, BudgetClass.BACKGROUND, want, params)
                 lease.remaining = acquired.granted
-                lease.receivedAtNanos = nanoTime()
+                lease.receivedAtNanos = requestedAtNanos
                 lease.ttlNanos = leaseTtlNanos(params, acquired.nowMs)
+                if (nanoTime() - requestedAtNanos >= lease.ttlNanos) lease.remaining = 0
             }
             if (lease.remaining == 0) return false
             lease.remaining--
