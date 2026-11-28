@@ -53,8 +53,8 @@ class DialectAController(
         }
 
     /**
-     * 요청 하나의 처리 순서: 공급사 확인(404) -> 본문 검사(400) -> 오류율(503) -> 지연 -> 응답.
-     * 인증(401)은 본문 검사 앞에 온다.
+     * 요청 하나의 처리 순서: 공급사 확인(404) -> 한도(429) -> 인증(401) -> 본문 검사(400) -> 오류율(503) -> 지연 -> 응답.
+     * 한도에서는 거부한 요청도 차감한다.
      */
     private fun <T : Any> serve(
         sid: String,
@@ -65,6 +65,10 @@ class DialectAController(
     ): ResponseEntity<Any> {
         val runtime = runtimes[sid] ?: return json(HttpStatus.NOT_FOUND, ErrorResponse("NOT_FOUND"))
         val profile = runtime.profile
+        // 거부한 요청도 한도에서 차감하므로 인증과 본문 검사보다 먼저 센다
+        if (!runtime.limiter.hit(clock.millis(), runtime.chaos.limitPermits, profile.limit.perMs)) {
+            return json(HttpStatus.TOO_MANY_REQUESTS, ErrorResponse("RATE_LIMITED"))
+        }
         if (!signatures.verify(profile.auth.secret, request)) return json(HttpStatus.UNAUTHORIZED, ErrorResponse("UNAUTHORIZED"))
         val parsed = parse(profile, body) ?: return badRequest()
         val chaos = runtime.chaos
