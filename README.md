@@ -9,3 +9,11 @@
 - [구현 명세](docs/specs/): 0단계와 1단계의 계약과 규칙
 - [작업 묶음](docs/specs/work-packages.md): 동시에 진행하는 작업의 나눔과 경로
 - [작업 규칙](CLAUDE.md): 브랜치, 커밋, PR 절차
+
+## 처음 받았을 때
+
+비밀 값이 커밋되지 않도록 gitleaks pre-commit 훅을 켠다. gitleaks가 설치돼 있어야 한다.
+
+```sh
+git config core.hooksPath .githooks
+```
