@@ -32,6 +32,26 @@ class SyncQueue(private val redis: StringRedisTemplate) {
         redis.execute(scheduleScript, listOf(SyncKeys.cells(sid), SyncKeys.items(sid, stayKey)), *args.toTypedArray())
     }
 
+    /** 마감이 [nowMs] 이전인 조합 중 가장 이른 것. 없으면 null. */
+    fun dueCell(sid: SupplierId, nowMs: Long): String? =
+        redis.opsForZSet().rangeByScore(SyncKeys.cells(sid), Double.NEGATIVE_INFINITY, nowMs.toDouble(), 0, 1)
+            ?.firstOrNull()
+
+    /** 조합의 `items`에서 마감이 이른 순으로 [count]개를 꺼낸다. 여러 워커가 불러도 겹치지 않는다. */
+    fun pop(sid: SupplierId, stayKey: String, count: Int): List<PropertyId> {
+        val popped = redis.execute(
+            popScript,
+            listOf(SyncKeys.cells(sid), SyncKeys.items(sid, stayKey)),
+            stayKey,
+            count.toString(),
+        )
+        return popped.orEmpty().map { PropertyId(it.toString()) }
+    }
+
+    /** 꺼낸 숙소를 [dueMs] 마감으로 다시 넣는다. 이미 더 이른 마감으로 들어와 있으면 그대로 둔다. */
+    fun requeue(sid: SupplierId, stayKey: String, propertyIds: List<PropertyId>, dueMs: Long) =
+        schedule(sid, stayKey, propertyIds.associateWith { dueMs })
+
     /** `cells`에 올라 있는 조합 키 */
     fun scheduledStays(sid: SupplierId): Set<String> =
         redis.opsForZSet().range(SyncKeys.cells(sid), 0, -1).orEmpty()
@@ -40,6 +60,12 @@ class SyncQueue(private val redis: StringRedisTemplate) {
     fun drop(sid: SupplierId, stayKey: String) {
         redis.delete(SyncKeys.items(sid, stayKey))
         redis.opsForZSet().remove(SyncKeys.cells(sid), stayKey)
+    }
+
+    private val popScript = DefaultRedisScript<List<*>>().apply {
+        setLocation(ClassPathResource("lua/sync_pop.lua"))
+        @Suppress("UNCHECKED_CAST")
+        setResultType(List::class.java as Class<List<*>>)
     }
 
     private fun script(path: String) = DefaultRedisScript<Long>().apply {
