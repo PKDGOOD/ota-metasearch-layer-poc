@@ -68,10 +68,18 @@ abstract class MockSupplierTestBase {
 
     protected val http: HttpClient = HttpClient.newHttpClient()
 
-    /** 컨텍스트를 공유하는 테스트끼리 한도 구간과 가격 확인 고정이 겹치지 않게, 테스트마다 다른 시각에서 시작한다. */
+    /** 이 테스트가 시작한 시각. 엔진도 이 시각부터 시작해 변경이 아직 없다. */
+    protected var testStartMs: Long = 0
+
+    /**
+     * 컨텍스트를 공유하는 테스트끼리 한도 구간과 가격 확인 고정이 겹치지 않게, 테스트마다 다른 시각에서 시작하고
+     * 관리용 API로 상태를 처음으로 되돌린다.
+     */
     @BeforeEach
-    fun moveClockToOwnTime() {
-        clock.set(TestClockConfig.START_MS + sequence.incrementAndGet() * 1_000_000L)
+    fun startFresh() {
+        testStartMs = TestClockConfig.START_MS + sequence.incrementAndGet() * 1_000_000L
+        clock.set(testStartMs)
+        check(postAdmin("/admin/reset").status == 200)
     }
 
     protected data class Reply(val status: Int, val body: String)

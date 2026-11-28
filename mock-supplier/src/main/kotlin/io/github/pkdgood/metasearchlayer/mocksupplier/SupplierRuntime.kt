@@ -26,6 +26,13 @@ class SupplierRuntime(val profile: SupplierProfile) {
 
     @Volatile
     var chaos: Chaos = Chaos.defaults(profile)
+
+    /** 한도, 가격 확인 장부, 혼란 값을 처음으로 되돌린다. */
+    fun reset() {
+        chaos = Chaos.defaults(profile)
+        limiter.reset()
+        priceChecks.reset()
+    }
 }
 
 class SupplierRuntimes(profiles: List<SupplierProfile>) {

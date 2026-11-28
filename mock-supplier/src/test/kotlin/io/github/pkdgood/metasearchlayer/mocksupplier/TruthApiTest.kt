@@ -71,11 +71,11 @@ class TruthApiTest : MockSupplierTestBase() {
     fun `엔진이 시작하기 전 시각은 처음 값이다`() {
         val item = rates(6).first { it["available"].asBoolean() }
 
-        val reply = get("/admin/truth/option?sid=S1&hotelId=${hotel(6)}&roomId=${item["roomId"].asString()}&rateId=${item["rateId"].asString()}&rateType=A&$stayQuery&at=${TestClockConfig.START_MS - 1000}")
+        val reply = get("/admin/truth/option?sid=S1&hotelId=${hotel(6)}&roomId=${item["roomId"].asString()}&rateId=${item["rateId"].asString()}&rateType=A&$stayQuery&at=${testStartMs - 1000}")
 
         val json = mapper.readTree(reply.body)
         assertThat(json["available"].asBoolean()).isTrue()
-        assertThat(json["version"].asLong()).isEqualTo(TestClockConfig.START_MS)
+        assertThat(json["version"].asLong()).isEqualTo(testStartMs)
     }
 
     @Test
@@ -140,7 +140,7 @@ class TruthApiTest : MockSupplierTestBase() {
     fun `변경 집계는 조회된 단위 수와 구간의 변경 수를 준다`() {
         rates(6)
         rates(7)
-        val from = TestClockConfig.START_MS
+        val from = testStartMs
         val to = clock.millis()
 
         val reply = get("/admin/truth/changes?sid=S1&from=$from&to=$to")
