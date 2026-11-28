@@ -18,6 +18,7 @@ interface AuditRecorder {
 data class ListSample(            // type = "LIST_SAMPLE"
     val requestId: String, val atMs: Long, val clientId: String,
     val regionId: String, val stayKey: String,
+    val firstPage: Boolean,       // 커서 없이 부른 요청이면 true
     val items: List<ListSampleItem>,
 )
 data class ListSampleItem(
@@ -45,7 +46,7 @@ data class QuoteRecord(           // type = "QUOTE"
 규칙:
 
 - `ListSample`은 리스트 응답의 `metasearchlayer.audit.list-sample-rate`(기본 0.02)만 남긴다. 뽑을지는 `requestId`의 해시로 정한다.
-- `CoverageSnapshot`은 `metasearchlayer.audit.coverage-sample-rate`(기본 0.002)의 리스트 요청에서 남긴다. 그 지역의 숙소 전부를 저장소에서 읽어 실릴 수 있는 것을 모은다. 요청의 응답 경로 밖(별도 실행기)에서 한다.
+- `CoverageSnapshot`은 `metasearchlayer.audit.coverage-sample-rate`(기본 0.01)의 리스트 요청에서 남긴다. 그 지역의 숙소 전부를 저장소에서 읽어 실릴 수 있는 것을 모은다. 요청의 응답 경로 밖(별도 실행기)에서 한다.
 - `QuoteRecord`는 모든 결제 확인에서 남긴다.
 - 기록 발행은 응답을 늦추거나 실패시키지 않는다. 발행 실패는 지표로만 센다.
 - `requestId`는 요청 헤더 `X-Request-Id`에서 받고 없으면 만든다. `clientId`는 `X-Client-Id`에서 받고 없으면 `"anonymous"`다.
@@ -179,7 +180,7 @@ results/<name>-<yyyyMMdd-HHmmss>/
 | `realtimeMatchRate` | `ListSample`의 항목마다 `GET /admin/truth/option?...&at=atMs`와 비교. 팔 수 있고 금액이 같으면 일치. 일치 수 ÷ 전체 항목 수 |
 | `listInclusionRate` | `CoverageSnapshot`마다 `GET /admin/truth/bookable?...&at=atMs`와 비교. `\|listable ∩ bookable\| ÷ \|bookable\|`. `bookable`이 비면 그 기록은 뺀다 |
 | `listInclusionTop80` | (지역, 조합)을 `ListSample`에 나온 횟수 순으로 늘어놓고 누적 80%까지의 조건에 속한 `CoverageSnapshot`만으로 계산한 `listInclusionRate` |
-| `emptyListWithBookable` | `ListSample` 중 `items`가 비었고 첫 페이지인데 그 시각 `bookable`이 비어 있지 않은 건수 |
+| `emptyListWithBookable` | `ListSample` 중 `items`가 비었고 `firstPage`가 true인데 그 시각 `bookable`이 비어 있지 않은 건수 |
 | `quoteCounts` | `QuoteRecord`의 `result`별, `reason`별 건수 |
 | `selectionFailureRate` | (`CHANGED` + `SOLD_OUT`) ÷ (`MATCH` + `CHANGED` + `SOLD_OUT`) |
 | `supplierCallsPerSec` | mock 지표 `mocksupplier_requests_total`의 실행 구간 평균. 공급사별 |

@@ -1,0 +1,94 @@
+package io.github.pkdgood.metasearchlayer.lab.run
+
+import io.github.pkdgood.metasearchlayer.lab.audit.CollectedMetrics
+import tools.jackson.databind.json.JsonMapper
+import java.net.URI
+import java.net.URLEncoder
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
+import java.time.Duration
+
+data class Sample(val labels: Map<String, String>, val value: Double)
+
+/** Prometheus 조회 API(`/api/v1/query`)의 즉시 조회. `atMs` 시점의 값을 돌려준다. */
+interface PrometheusApi {
+    fun query(promql: String, atMs: Long): List<Sample>
+}
+
+class HttpPrometheus(
+    private val baseUrl: String,
+    private val client: HttpClient = HttpClient.newHttpClient(),
+) : PrometheusApi {
+    private val mapper = JsonMapper.builder().build()
+
+    override fun query(promql: String, atMs: Long): List<Sample> {
+        val q = URLEncoder.encode(promql, Charsets.UTF_8)
+        val uri = URI.create("${baseUrl.trimEnd('/')}/api/v1/query?query=$q&time=${atMs / 1000.0}")
+        val response = client.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(30)).GET().build(), HttpResponse.BodyHandlers.ofString())
+        check(response.statusCode() == 200) { "Prometheus 조회 실패: ${response.statusCode()} ${response.body()}" }
+        val root = mapper.readTree(response.body())
+        check(root.get("status").asString() == "success") { "Prometheus 조회 실패: ${response.body()}" }
+        return root.get("data").get("result").values().map { r ->
+            val labels = r.get("metric").properties().associate { it.key to it.value.asString() }
+            val raw = r.get("value").get(1).asString()
+            Sample(labels, if (raw == "NaN") Double.NaN else raw.toDouble())
+        }
+    }
+}
+
+/** 지표 수집(5절 7단계). 질의는 [PrometheusApi]에 위임한다. */
+class MetricsCollector(private val api: PrometheusApi) {
+    /**
+     * 모든 증가량과 백분위는 부하 구간 `[startMs, endMs]`로 센다. 스크레이프가 늦게 닿는 것을 기다린
+     * 시간(`evalAtMs - endMs`)은 `offset`으로 흡수해, 구간이 부하 구간과 어긋나지 않게 한다.
+     * 앱 카운터도 누적값이 아니라 이 구간의 증가량이라 `--keep`으로 스택을 재사용해도 이전 실행이 섞이지 않는다.
+     * @param outages 중단 구간들(절대 시각). 구간마다 직전 같은 길이 구간과 비교할 리스트 p95를 따로 구한다.
+     */
+    fun collect(startMs: Long, endMs: Long, outages: List<LongRange>, evalAtMs: Long = endMs): CollectedMetrics {
+        val lag = lagSec(endMs, evalAtMs)
+        fun scalar(promql: String) = api.query(promql, evalAtMs).firstOrNull()?.value?.takeUnless { it.isNaN() }
+        fun bySid(promql: String) = api.query(promql, evalAtMs).associate { (it.labels["sid"] ?: "") to it.value }
+        val runSec = ((endMs - startMs) / 1000).coerceAtLeast(1)
+        val range = "[${runSec}s]${offset(lag)}"
+
+        val listP95 = linkedMapOf<String, Double?>("all" to p95("metasearchlayer_list_seconds", startMs, endMs, evalAtMs))
+        val incomplete = mutableSetOf<Int>()
+        outages.forEachIndexed { i, o ->
+            val len = o.last - o.first
+            if (o.first - len < startMs) incomplete += i
+            else listP95["beforeOutage$i"] = p95("metasearchlayer_list_seconds", o.first - len, o.first, evalAtMs)
+            listP95["duringOutage$i"] = p95("metasearchlayer_list_seconds", o.first, o.last, evalAtMs)
+        }
+        return CollectedMetrics(
+            gatewayCallsOnBrowse = scalar("sum(increase(metasearchlayer_gateway_calls_on_browse_total$range))") ?: 0.0,
+            rateLimited = bySid("sum by (sid) (increase(mocksupplier_requests_total{outcome=\"rate_limited\"}$range))"),
+            windowRequestsMax = bySid("max by (sid) (max_over_time(mocksupplier_window_requests_max$range))"),
+            supplierRequestsInRun = bySid("sum by (sid) (increase(mocksupplier_requests_total$range))"),
+            projectorAppliedInRun = scalar("sum(increase(metasearchlayer_projector_applied_total{result=\"applied\"}$range))") ?: 0.0,
+            listRequests = scalar("sum(increase(metasearchlayer_list_seconds_count$range))") ?: 0.0,
+            quoteRequests = scalar("sum(increase(metasearchlayer_quote_total$range))") ?: 0.0,
+            listP95Ms = listP95,
+            quoteP95Ms = p95("metasearchlayer_quote_seconds", startMs, endMs, evalAtMs),
+            storeMemoryMaxBytes = scalar("max_over_time(metasearchlayer_store_memory_bytes$range)"),
+            // 발행 실패는 Kafka 콜백이 완료 시점에 세므로, 부하 시작부터 수집 시점까지로 읽는다(부하 구간이 끝난 뒤 확인된 실패 포함)
+            auditPublishFailed = api.query(
+                "sum by (type) (increase(metasearchlayer_audit_publish_failed_total[${((evalAtMs - startMs) / 1000).coerceAtLeast(1)}s]))",
+                evalAtMs,
+            ).associate { (it.labels["type"] ?: "") to it.value },
+            outageBaselineIncomplete = incomplete,
+        )
+    }
+
+    private fun lagSec(endMs: Long, evalAtMs: Long) = ((evalAtMs - endMs) / 1000).coerceAtLeast(0)
+
+    private fun offset(lagSec: Long) = if (lagSec > 0) " offset ${lagSec}s" else ""
+
+    /** `[fromMs, toMs]` 구간의 히스토그램 95번째 백분위(ms). `evalAtMs`는 질의 시각이고, 구간은 그만큼 `offset`으로 당긴다. */
+    fun p95(metric: String, fromMs: Long, toMs: Long, evalAtMs: Long = toMs): Double? {
+        val sec = ((toMs - fromMs) / 1000).coerceAtLeast(1)
+        val promql = "histogram_quantile(0.95, sum by (le) (increase(${metric}_bucket[${sec}s]${offset(lagSec(toMs, evalAtMs))})))"
+        val v = api.query(promql, evalAtMs).firstOrNull()?.value ?: return null
+        return if (v.isNaN()) null else v * 1000
+    }
+}

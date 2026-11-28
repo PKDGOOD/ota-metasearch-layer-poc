@@ -1,0 +1,160 @@
+package io.github.pkdgood.metasearchlayer.lab.run
+
+import io.github.pkdgood.metasearchlayer.lab.audit.AuditLog
+import io.github.pkdgood.metasearchlayer.lab.audit.CollectedMetrics
+import io.github.pkdgood.metasearchlayer.lab.audit.LegacyModel
+import io.github.pkdgood.metasearchlayer.lab.audit.SupplierLimit
+import io.github.pkdgood.metasearchlayer.lab.audit.Theory
+import java.nio.file.Path
+import java.time.LocalDate
+import java.time.Instant
+import java.time.ZoneOffset
+
+data class Endpoints(
+    val app: String = "http://localhost:8080",
+    val mock: String = "http://localhost:8081",
+    val prometheus: String = "http://localhost:9090",
+    val kafka: String = "localhost:9092",
+)
+
+/** 부하를 건 시간 구간 */
+data class LoadWindow(val startMs: Long, val endMs: Long)
+
+data class Collected(val metrics: CollectedMetrics, val auditLines: List<String>)
+
+/**
+ * `lab run`의 2 ~ 9단계(08 문서 5절). 단계마다 따로 부를 수 있는 함수다.
+ * 바깥 세계는 생성자로 받는 인터페이스로만 만난다. `mock-supplier`와 `app`의 코드는 쓰지 않는다.
+ */
+class LabSteps(
+    private val repoRoot: Path,
+    private val commands: CommandRunner,
+    private val pause: Pause,
+    private val admin: AdminApi,
+    private val prometheus: PrometheusApi,
+    private val auditSource: AuditSource,
+    /** 이름 -> 건강한지. 3단계가 모두 건강해질 때까지 기다린다 */
+    private val healthChecks: Map<String, () -> Boolean>,
+    private val endpoints: Endpoints = Endpoints(),
+    private val composeFile: String = "deploy/compose.yaml",
+    private val log: (String) -> Unit = { System.err.println(it) },
+) {
+    private fun compose(vararg args: String) = listOf("docker", "compose", "-f", composeFile) + args
+
+    /** 2단계: Redis, Kafka, Prometheus, mock-supplier, app을 띄운다. 시드와 규모는 환경 변수로 넘긴다. */
+    fun startStack(s: Scenario) {
+        val env = mapOf(
+            "SEED" to s.seed.toString(),
+            "DATA_PROPERTIES" to s.data.properties.toString(),
+            "DATA_REGIONS" to s.data.regions.toString(),
+            "DATA_DAYS" to s.data.days.toString(),
+            "DATA_LOS_RULE_RATIO" to s.data.losRuleRatio.toString(),
+            "SUPPLIERS" to s.suppliers.joinToString(","),
+            "SYNC_POLICY" to s.sync.policy,
+            "SYNC_PACKING" to s.sync.packing.toString(),
+        )
+        val r = commands.run(compose("up", "-d", "redis", "kafka", "prometheus", "mock-supplier", "app"), env)
+        if (r.exitCode != 0) throw LabRunException("compose up 실패(${r.exitCode}): ${r.output.takeLast(2000)}")
+    }
+
+    /** 3단계: 모두 건강해질 때까지 기다린다(최대 2분). */
+    fun awaitHealthy(timeoutMs: Long = 120_000, pollMs: Long = 2_000) {
+        val deadline = pause.nowMs() + timeoutMs
+        while (true) {
+            val down = healthChecks.filterValues { !it() }.keys
+            if (down.isEmpty()) return
+            if (pause.nowMs() >= deadline) throw LabRunException("건강해지지 않음: $down")
+            pause.sleep(pollMs)
+        }
+    }
+
+    /** 4단계: mock을 초기 상태로 되돌리고 `supplierOverrides`를 건다. */
+    fun resetAndOverride(s: Scenario) {
+        admin.reset()
+        s.supplierOverrides.forEach { (sid, set) -> admin.chaos(sid, set) }
+    }
+
+    /** `warmStays`만큼 `seen:stays`에 넣을 (지역 ID, 조합) 목록 */
+    fun warmTargets(s: Scenario, today: LocalDate): List<Pair<String, StayCandidate>> {
+        val universe = StayUniverse.build(s.seed, s.traffic.stayUniverse, today)
+        return StayUniverse.top(universe, s.data.regions, s.traffic.regionZipf, s.traffic.comboZipf, s.warmStays)
+    }
+
+    /** 5단계: 상위 조합을 `seen:stays`에 넣고 `warmup` 동안 기다린다. */
+    fun warm(s: Scenario) {
+        val now = pause.nowMs()
+        val today = Instant.ofEpochMilli(now).atZone(ZoneOffset.UTC).toLocalDate()
+        val targets = warmTargets(s, today)
+        if (targets.isNotEmpty()) {
+            val args = targets.flatMap { (region, stay) -> listOf(now.toString(), "$region|${stay.key}") }
+            val r = commands.run(compose("exec", "-T", "redis", "redis-cli", "ZADD", "seen:stays") + args)
+            if (r.exitCode != 0) throw LabRunException("seen:stays에 넣지 못함(${r.exitCode}): ${r.output.takeLast(500)}")
+        }
+        pause.sleep(s.warmupMs)
+    }
+
+    /** k6에 넘길 환경 변수. `demandToBudget`면 계산선의 식으로 `listRps`를 구한다. */
+    fun loadEnv(s: Scenario, limits: Collection<SupplierLimit>): Map<String, String> {
+        val t = s.traffic
+        val model = LegacyModel(s.legacyModel.callsPerListPage, s.legacyModel.cacheHit)
+        val listRps = t.listRps ?: Theory.listRpsFor(t.demandToBudget!!, limits, t.scrollMean, t.checkoutRatio, model)
+        return mapOf(
+            "BASE_URL" to endpoints.app, "SEED" to s.seed.toString(), "PROPERTIES" to s.data.properties.toString(),
+            "REGIONS" to s.data.regions.toString(), "LIST_RPS" to listRps.toString(), "SHAPE" to t.shape,
+            "REGION_ZIPF" to t.regionZipf.toString(), "COMBO_ZIPF" to t.comboZipf.toString(),
+            "STAY_UNIVERSE" to t.stayUniverse.toString(), "SCROLL_MEAN" to t.scrollMean.toString(),
+            "CHECKOUT_RATIO" to t.checkoutRatio.toString(), "DURATION" to s.duration,
+        )
+    }
+
+    /** 6단계: k6를 띄우고, `faults`를 정해진 시각(부하 시작 기준)에 건다. k6가 끝나면 돌아온다. */
+    fun runLoad(s: Scenario, limits: Collection<SupplierLimit>, resultsDir: Path): LoadWindow {
+        val env = loadEnv(s, limits)
+        val command = listOf("k6", "run", "--summary-export", resultsDir.resolve("k6-summary.json").toString()) +
+            env.flatMap { (k, v) -> listOf("-e", "$k=$v") } + "load/browse.js"
+        val start = pause.nowMs()
+        val process = commands.start(command)
+        val pending = s.faults.sortedBy { it.atMs }.toMutableList()
+        try {
+            // 다음 장애 시각까지 기다린다. k6가 먼저 끝나면 남은 장애는 적용하지 않는다.
+            while (pending.isNotEmpty()) {
+                val wait = pending.first().atMs - (pause.nowMs() - start)
+                if (wait > 0 && process.waitFor(wait)) break
+                val f = pending.removeFirst()
+                admin.chaos(f.supplier, f.set)
+            }
+            if (pending.isNotEmpty()) log("[lab] k6가 먼저 끝나 적용하지 못한 장애: ${pending.map { "${it.at} ${it.supplier} ${it.set}" }}")
+        } catch (e: Exception) {
+            // 장애 주입이 실패하면 k6를 남겨 두지 않는다(compose를 내려도 호스트의 k6는 멈추지 않는다)
+            process.destroy()
+            throw e
+        }
+        val code = process.waitFor()
+        if (code != 0) throw LabRunException("k6가 비정상 종료함: $code")
+        return LoadWindow(start, pause.nowMs())
+    }
+
+    /** 7단계: 30초 기다린 뒤 지표, 대조용 기록, (k6 요약은 6단계가 이미 파일로 남겼다)을 모은다. */
+    fun collect(s: Scenario, window: LoadWindow, settleMs: Long = 30_000): Collected {
+        pause.sleep(settleMs)
+        val collectedAt = pause.nowMs()
+        val metrics = MetricsCollector(prometheus).collect(window.startMs, window.endMs, outageRanges(s, window), collectedAt)
+        // --keep으로 스택을 재사용하면 토픽에 이전 실행의 기록이 남아 있다. 이번 실행 구간의 기록만 쓴다.
+        return Collected(metrics, AuditLog.inWindow(auditSource.readAll(), window.startMs, collectedAt))
+    }
+
+    /** `outage`를 켠 `faults`마다 그 구간(절대 시각). 같은 공급사의 다음 `outage: false`까지, 없으면 부하 끝까지. */
+    fun outageRanges(s: Scenario, window: LoadWindow): List<LongRange> =
+        s.faults.filter { it.set["outage"] == true }.sortedBy { it.atMs }.map { on ->
+            val off = s.faults.filter { it.supplier == on.supplier && it.set["outage"] == false && it.atMs > on.atMs }.minByOrNull { it.atMs }
+            (window.startMs + on.atMs)..(if (off != null) window.startMs + off.atMs else window.endMs)
+        }
+
+    /** 9단계: Compose를 내린다. */
+    fun teardown() {
+        val r = commands.run(compose("down", "-v"))
+        if (r.exitCode != 0) throw LabRunException("compose down 실패(${r.exitCode}): ${r.output.takeLast(500)}")
+    }
+
+    fun parseAudit(lines: List<String>): AuditLog = AuditLog.parse(lines.asSequence())
+}

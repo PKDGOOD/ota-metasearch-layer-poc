@@ -96,7 +96,7 @@ ARGV[6..] = 옵션마다 넷씩: optionId, roomTypeId, totalMinor, currency  (�
 - Redis 쓰기가 실패하면 커밋하지 않고 같은 묶음을 다시 시도한다. 1초 간격으로 계속한다.
 
 ```kotlin
-/** app.projector만 참조할 수 있다 (구조 규칙 R4). */
+/** app.store(선언과 구현) 밖에서는 app.projector만 참조할 수 있다 (구조 규칙 R4). */
 interface PriceStoreWriter {
     fun put(observation: Observation): Boolean      // store_put의 반환값
 }

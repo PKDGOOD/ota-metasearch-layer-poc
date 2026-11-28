@@ -44,12 +44,13 @@ cells:{<sid>}                   zset    stayKey -> 그 조합의 items에서 가
 
 1. `SeenStays.all()`에서 조합을 모은다. 조합마다 그 지역에서 이 공급사가 파는 숙소가 대상이다.
 2. 대상 수 `N`과 초당 관측할 수 있는 수 `R`을 구한다.
-   - `R = ratePerSec(04 문서) × batchSize ÷ rateTypes 수 × metasearchlayer.sync.budget-share`(기본 0.9)
+   - `R = ratePerSec(04 문서) × 실효 묶음 크기 ÷ rateTypes 수 × metasearchlayer.sync.budget-share`(기본 0.9)
+   - 실효 묶음 크기는 묶음 채우기를 켜면 `batchSize`, 끄면 1이다(워커가 호출 한 번에 싣는 숙소 수와 같게)
 3. `uniform`의 갱신 주기는 모든 대상이 같다: `period = N ÷ R` 초. 하한은 `metasearchlayer.sync.min-period-ms`(기본 10000)다.
 4. 대상마다 다음 마감을 정해 `items`에 넣는다.
    - 저장소에 값이 없으면 지금
    - 있으면 `confirmedAt + period`
-   - 이미 `items`에 있고 새 마감이 더 늦으면 그대로 둔다 (`ZADD LT`)
+   - 이미 `items`에 있으면 그대로 둔다 (`ZADD NX`). 되돌리기로 넣은 재시도 마감(4절)을 일정 계산이 앞당겨 덮지 않게 하려는 것이다. 이미 있는 항목의 마감은 워커가 꺼낸 뒤 다음 계산에서 새로 정해진다
 5. 조합마다 `items`의 가장 이른 마감을 `cells`에 쓴다.
 6. 더는 대상이 아닌 조합의 `items`와 `cells` 항목을 지운다.
 
@@ -122,3 +123,9 @@ metasearchlayer:
 | Y9 | 담당 인스턴스가 사라짐 | TTL 뒤 다른 인스턴스가 `scorer`를 잡고 계산 |
 | Y10 | 저장소에 값이 있고 `period`가 60초 | 마감이 `confirmedAt + 60초` |
 | Y11 | 체크인이 지난 조합 | `seen:stays`, `items`, `cells`에서 사라짐 |
+| Y12 | 묶음 채우기 끔, `batchSize` 250 | `R`이 묶음 채우기 켬일 때의 1/250 |
+| Y13 | 되돌리기로 마감을 `지금 + retry-delay-ms`로 넣은 직후 일정 계산 | 그 숙소의 마감이 앞당겨지지 않음 |
+
+## 7. 알려진 한계 (뒤 단계에서 다룸)
+
+- 일정 계산 한 번이 `scorer` 임대(10초)보다 길면 다른 인스턴스가 같은 공급사를 동시에 계산할 수 있다. 다중 인스턴스 검증을 하는 3단계에서 계산 중 연장이나 펜싱으로 다룬다.

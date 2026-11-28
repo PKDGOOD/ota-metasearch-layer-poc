@@ -138,6 +138,10 @@ abstract class AdapterContractTest {
     abstract fun adapter(): SupplierAdapter
     /** 스텁이 다음 요청에 아래 상황으로 답하게 한다. */
     abstract fun stub(situation: Situation)
+    /** C2에서 품절을 SOLD_OUT 관측으로 명시하는 방언이면 true, 관측을 빼는 방언이면 false. */
+    abstract val soldOutIsExplicit: Boolean
+    /** 방언에 차단이 없으면 false로 두고, C4를 건너뛴다. */
+    open val supportsBlocked: Boolean = true
 }
 
 enum class Situation {
@@ -150,6 +154,8 @@ enum class Situation {
     MALFORMED_ITEM,               // 항목 하나의 금액 필드가 깨짐
     UNKNOWN_SUPPLIER_ID,          // 매핑에 없는 공급사 쪽 ID가 섞여 있음
     AUTH_REJECTED,                // 인증 거부
+    PRICE_CHECK_AVAILABLE,        // 가격 확인 대상 옵션을 팔 수 있음 (C12)
+    PRICE_CHECK_SOLD_OUT,         // 가격 확인 대상 옵션이 품절 (C13)
 }
 ```
 
@@ -172,7 +178,7 @@ enum class Situation {
 | C13 | 가격 확인, 품절 | `Ok`, `SOLD_OUT`, 금액 null |
 | C14 | 어떤 상황에서도 | 예외가 밖으로 나오지 않음 |
 
-C2에서 방언이 어느 쪽인지는 상속하는 쪽이 `abstract val soldOutIsExplicit: Boolean`으로 알려 준다.
+C2에서 방언이 어느 쪽인지는 상속하는 쪽이 `soldOutIsExplicit`로, C4를 돌릴지는 `supportsBlocked`로 알려 준다.
 
 ## 새 공급사를 붙이는 절차
 

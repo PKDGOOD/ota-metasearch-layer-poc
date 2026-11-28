@@ -12,7 +12,7 @@
 | --- | --- |
 | `burst` | `max(1, permits / per초)` (1초 분량) |
 | `ratePerSec` | `windowAligned`가 true면 `(permits − burst) / per초`, 아니면 `permits / per초` |
-| `checkoutFloor` | 결제 확인을 위해 남겨 두는 토큰 수. 설정 `metasearchlayer.budget.checkout-floor`(공급사별, 기본 2) |
+| `checkoutFloor` | 결제 확인을 위해 남겨 두는 토큰 수. 설정 `metasearchlayer.budget.checkout-floor`(기본 2)와 공급사별 오버라이드 `metasearchlayer.budget.checkout-floor-by-supplier.<sid>`. 음수는 기동 때 거부한다 |
 
 `windowAligned`일 때 `burst`만큼 빼는 이유: 버킷이 가득 찬 상태에서 구간이 시작되면 그 구간에 `ratePerSec × per + burst`까지 나갈 수 있다. 그 합이 `permits`를 넘지 않게 한다.
 
@@ -61,7 +61,7 @@ interface BudgetClient {
 ```
 
 - `CHECKOUT`: 부를 때마다 Lua를 `want = 1`로 실행한다.
-- `BACKGROUND`: 로컬에 임대를 둔다. 임대가 없거나 다 썼거나 만료됐으면 Lua를 `want = ceil(ratePerSec × 1초)`로 실행해 받은 만큼을 임대로 둔다. 임대는 받은 시각부터 `metasearchlayer.budget.lease-ttl-ms`(기본 2000) 동안만 유효하고, 만료되면 남은 것을 버린다.
+- `BACKGROUND`: 로컬에 임대를 둔다. 임대가 없거나 다 썼거나 만료됐으면 Lua를 `want = ceil(ratePerSec × 1초)`로 실행해 받은 만큼을 임대로 둔다. 임대는 받은 시각부터 `metasearchlayer.budget.lease-ttl-ms`(기본 2000) 동안만 유효하고, 만료되면 남은 것을 버린다. `windowAligned`인 한도에서는 임대의 만료를 Lua가 돌려준 `nowMs` 기준 다음 구간 경계(`per`로 나눈 epoch 구간의 끝)로 더 이르게 자른다. 구간 경계 직전에 받은 임대 토큰이 다음 구간에서 쓰여 그 구간의 호출이 `permits`를 넘는 것을 막는다.
 - 받은 양이 0이면 false를 돌려준다. 기다리거나 다시 시도하지 않는다. 다시 시도는 부르는 쪽의 일이다.
 - 임대의 만료는 로컬의 단조 시계(`System.nanoTime`)로 잰다.
 - 1단계의 `DETAIL`, `LIST_WAIT`는 `IllegalArgumentException`.
@@ -127,6 +127,7 @@ object BrowseMarker {
 | # | 상황 | 기대 |
 | --- | --- | --- |
 | L1 | 임대를 받은 뒤 `lease-ttl-ms`가 지남 | 남은 임대가 버려지고 다음 호출이 Lua를 다시 실행 |
+| L5 | `windowAligned`에서 구간 경계 직전에 임대를 받음 | 경계가 지나면 남은 임대가 버려지고 다음 호출이 Lua를 다시 실행 |
 | L2 | 임대를 다 씀 | 다음 호출이 Lua를 다시 실행 |
 | L3 | Lua가 0을 돌려줌 | false. 대기 없음 |
 | L4 | Redis에 닿지 않음 | false. 예외를 밖으로 던지지 않음. 경고 로그 |
@@ -138,3 +139,11 @@ object BrowseMarker {
 | G1 | 예산 없음 | `NoBudget`. 어댑터 호출 0회 |
 | G2 | 어댑터가 `Throttled` | `Throttled`. 지표 증가 |
 | G3 | 어댑터가 `Ok` | `Ok`. 관측이 그대로 전달됨 |
+
+## 7. 알려진 한계 (2단계에서 다룸)
+
+1단계 공급사(S1, 600건/60초)에서는 일어나지 않는다.
+
+- 예산 키의 TTL(1시간)이 버킷이 다시 차는 시간보다 짧은 느린 한도(예: 하루 10건)에서는 상태가 사라져 다음 호출이 가득 찬 버킷으로 시작한다.
+- `checkoutFloor`가 `burst` 이상이면 BACKGROUND가 토큰을 받지 못한다. 설정을 거부할지 줄일지 정한다.
+- `per`가 1초보다 짧은 `windowAligned` 한도에서는 `burst`가 `permits`보다 커져 `ratePerSec`이 음수가 된다.
