@@ -44,8 +44,8 @@ data class QuoteRecord(           // type = "QUOTE"
 
 규칙:
 
-- `ListSample`은 리스트 응답의 `otalayer.audit.list-sample-rate`(기본 0.02)만 남긴다. 뽑을지는 `requestId`의 해시로 정한다.
-- `CoverageSnapshot`은 `otalayer.audit.coverage-sample-rate`(기본 0.002)의 리스트 요청에서 남긴다. 그 지역의 숙소 전부를 저장소에서 읽어 실릴 수 있는 것을 모은다. 요청의 응답 경로 밖(별도 실행기)에서 한다.
+- `ListSample`은 리스트 응답의 `metasearchlayer.audit.list-sample-rate`(기본 0.02)만 남긴다. 뽑을지는 `requestId`의 해시로 정한다.
+- `CoverageSnapshot`은 `metasearchlayer.audit.coverage-sample-rate`(기본 0.002)의 리스트 요청에서 남긴다. 그 지역의 숙소 전부를 저장소에서 읽어 실릴 수 있는 것을 모은다. 요청의 응답 경로 밖(별도 실행기)에서 한다.
 - `QuoteRecord`는 모든 결제 확인에서 남긴다.
 - 기록 발행은 응답을 늦추거나 실패시키지 않는다. 발행 실패는 지표로만 센다.
 - `requestId`는 요청 헤더 `X-Request-Id`에서 받고 없으면 만든다. `clientId`는 `X-Client-Id`에서 받고 없으면 `"anonymous"`다.
@@ -56,24 +56,24 @@ data class QuoteRecord(           // type = "QUOTE"
 
 | 이름 | 종류 | 라벨 | 뜻 |
 | --- | --- | --- | --- |
-| `otalayer_gateway_calls_total` | counter | `sid`, `op`(`rates`, `price_check`), `class`, `outcome`(`ok`, `no_budget`, `throttled`, `failed`) | 게이트웨이 호출 |
-| `otalayer_gateway_calls_on_browse_total` | counter | `endpoint` | 탐색 요청을 처리하는 스레드에서 일어난 게이트웨이 호출. 0이어야 한다 |
-| `otalayer_budget_granted_total` | counter | `sid`, `class` | 받은 토큰 수 |
-| `otalayer_sync_calls_total` | counter | `sid`, `outcome` | 수집 워커의 공급사 호출 |
-| `otalayer_sync_items_per_call` | histogram | `sid` | 호출 하나에 실린 숙소 수 |
-| `otalayer_observations_published_total` | counter | `sid`, `source`, `result`(`ok`, `failed`) | 발행한 관측 |
-| `otalayer_projector_applied_total` | counter | `result`(`applied`, `stale`) | 반영기가 처리한 이벤트 |
-| `otalayer_projector_skipped_total` | counter | - | 읽지 못해 건너뛴 메시지 |
-| `otalayer_projector_lag_ms` | gauge | - | 가장 최근에 반영한 이벤트의 (지금 − `requestedAtMs`) |
-| `otalayer_list_seconds` | histogram | - | 리스트 응답 시간 |
-| `otalayer_list_scanned` | histogram | - | 리스트 요청 하나가 살펴본 숙소 수 |
-| `otalayer_quote_total` | counter | `sid`, `result`, `reason` | 결제 확인 |
-| `otalayer_quote_seconds` | histogram | `sid` | 결제 확인 응답 시간 |
-| `otalayer_store_memory_bytes` | gauge | - | Redis `used_memory`. 10초마다 읽는다 |
-| `otalayer_adapter_unmapped_total` | counter | `sid` | 서비스 쪽 ID로 바꾸지 못해 버린 항목 |
-| `otalayer_audit_publish_failed_total` | counter | `type` | 대조용 기록 발행 실패 |
+| `metasearchlayer_gateway_calls_total` | counter | `sid`, `op`(`rates`, `price_check`), `class`, `outcome`(`ok`, `no_budget`, `throttled`, `failed`) | 게이트웨이 호출 |
+| `metasearchlayer_gateway_calls_on_browse_total` | counter | `endpoint` | 탐색 요청을 처리하는 스레드에서 일어난 게이트웨이 호출. 0이어야 한다 |
+| `metasearchlayer_budget_granted_total` | counter | `sid`, `class` | 받은 토큰 수 |
+| `metasearchlayer_sync_calls_total` | counter | `sid`, `outcome` | 수집 워커의 공급사 호출 |
+| `metasearchlayer_sync_items_per_call` | histogram | `sid` | 호출 하나에 실린 숙소 수 |
+| `metasearchlayer_observations_published_total` | counter | `sid`, `source`, `result`(`ok`, `failed`) | 발행한 관측 |
+| `metasearchlayer_projector_applied_total` | counter | `result`(`applied`, `stale`) | 반영기가 처리한 이벤트 |
+| `metasearchlayer_projector_skipped_total` | counter | - | 읽지 못해 건너뛴 메시지 |
+| `metasearchlayer_projector_lag_ms` | gauge | - | 가장 최근에 반영한 이벤트의 (지금 − `requestedAtMs`) |
+| `metasearchlayer_list_seconds` | histogram | - | 리스트 응답 시간 |
+| `metasearchlayer_list_scanned` | histogram | - | 리스트 요청 하나가 살펴본 숙소 수 |
+| `metasearchlayer_quote_total` | counter | `sid`, `result`, `reason` | 결제 확인 |
+| `metasearchlayer_quote_seconds` | histogram | `sid` | 결제 확인 응답 시간 |
+| `metasearchlayer_store_memory_bytes` | gauge | - | Redis `used_memory`. 10초마다 읽는다 |
+| `metasearchlayer_adapter_unmapped_total` | counter | `sid` | 서비스 쪽 ID로 바꾸지 못해 버린 항목 |
+| `metasearchlayer_audit_publish_failed_total` | counter | `type` | 대조용 기록 발행 실패 |
 
-`otalayer_gateway_calls_on_browse_total`은 이렇게 센다: `app.catalog`의 요청 필터가 스레드에 표시를 달고, 게이트웨이가 호출될 때 그 표시가 있으면 올린다. 구조 규칙 R5가 컴파일 시점의 보장이라면 이것은 실행 시점의 보장이다.
+`metasearchlayer_gateway_calls_on_browse_total`은 이렇게 센다: `app.catalog`의 요청 필터가 스레드에 표시를 달고, 게이트웨이가 호출될 때 그 표시가 있으면 올린다. 구조 규칙 R5가 컴파일 시점의 보장이라면 이것은 실행 시점의 보장이다.
 
 ## 3. 부하 스크립트 (`load/browse.js`)
 
@@ -183,7 +183,7 @@ results/<name>-<yyyyMMdd-HHmmss>/
 | `quoteCounts` | `QuoteRecord`의 `result`별, `reason`별 건수 |
 | `selectionFailureRate` | (`CHANGED` + `SOLD_OUT`) ÷ (`MATCH` + `CHANGED` + `SOLD_OUT`) |
 | `supplierCallsPerSec` | mock 지표 `mocksupplier_requests_total`의 실행 구간 평균. 공급사별 |
-| `pricesPerCall` | `otalayer_projector_applied_total{result="applied"}` ÷ 공급사 호출 수 |
+| `pricesPerCall` | `metasearchlayer_projector_applied_total{result="applied"}` ÷ 공급사 호출 수 |
 | `listP95Ms`, `quoteP95Ms` | 히스토그램에서 |
 | `legacyCallsPerSec` | 4절의 식에 실제 들어온 요청 수를 넣은 값 (계산선) |
 | `demandToBudgetActual` | `legacyCallsPerSec` ÷ 공급사 한도 합 |
@@ -202,12 +202,12 @@ theoreticalFreshness = (1 − exp(−Δ × T)) ÷ (Δ × T)
 
 | 항목 | 통과 조건 |
 | --- | --- |
-| I1 | `otalayer_gateway_calls_on_browse_total`의 합이 0. `faults`에 `outage`가 있으면, 그 구간의 `listP95Ms`가 그 전 구간의 110% 이하 |
+| I1 | `metasearchlayer_gateway_calls_on_browse_total`의 합이 0. `faults`에 `outage`가 있으면, 그 구간의 `listP95Ms`가 그 전 구간의 110% 이하 |
 | I2 | 공급사마다 `mocksupplier_requests_total{outcome="rate_limited"}`가 0이고 `mocksupplier_window_requests_max`가 그 공급사의 `permits` 이하 |
 | I4 | `result`가 `MATCH`나 `CHANGED`인 `QuoteRecord`마다, mock의 `GET /admin/price-checks`에 같은 대상·같은 금액으로 그 요청 시각 직전(`checkout.timeout-ms` 이내)에 내준 기록이 있다. 없는 건수가 0 |
 | Q1 | `listInclusionTop80`이 0.95 이상이고 `emptyListWithBookable`이 0 |
 | Q2 | `reason`이 `NO_BUDGET`인 `QuoteRecord`가 0 |
-| Q3 | `otalayer_store_memory_bytes`의 최댓값이 `storeMemoryCapMb` 이하 |
+| Q3 | `metasearchlayer_store_memory_bytes`의 최댓값이 `storeMemoryCapMb` 이하 |
 
 I4를 정답 가격과 직접 비교하지 않는 이유: 공급사는 가격 확인 응답을 유효 시간 동안 고정해 준다(03 문서). 그 값으로 진행한 결제는 그사이 가격이 변했어도 옳다. 확인할 것은 "응답한 금액이 공급사가 실제로 내준 금액인가"다.
 
