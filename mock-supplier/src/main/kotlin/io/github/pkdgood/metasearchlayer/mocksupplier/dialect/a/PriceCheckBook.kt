@@ -1,7 +1,8 @@
 package io.github.pkdgood.metasearchlayer.mocksupplier.dialect.a
 
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicInteger
 
 /** 내준 가격 확인 응답 하나. ID는 서비스 쪽이다. */
 data class PriceCheckRecord(
@@ -24,21 +25,27 @@ class PriceCheckBook {
     private data class Pin(val record: PriceCheckRecord)
 
     private val pins = ConcurrentHashMap<String, Pin>()
-    private val log = CopyOnWriteArrayList<PriceCheckRecord>()
+    private val issued = AtomicInteger()
+    private val log = ConcurrentLinkedQueue<PriceCheckRecord>()
 
-    /** [key]의 고정이 [nowMs]에 아직 유효하면 그 응답을 돌려주고 기록한다. 아니면 null. */
-    fun pinned(key: String, nowMs: Long): PriceCheckRecord? {
-        val pin = pins[key]?.takeIf { nowMs < it.record.validUntil } ?: return null
-        val again = pin.record.copy(atMs = nowMs)
-        log.add(again)
-        return again
-    }
-
-    /** 새로 만든 응답을 고정하고 기록한다. */
-    fun issue(key: String, record: PriceCheckRecord): PriceCheckRecord {
-        pins[key] = Pin(record)
+    /**
+     * [key]의 고정이 [nowMs]에 유효하면 그 응답을(시각만 [nowMs]로 바꿔), 아니면 [create]가 만든 응답을 고정해서
+     * 돌려주고 기록한다. 같은 키의 동시 요청이 서로 다른 응답을 만들지 않게 키 단위로 원자적이다.
+     */
+    fun pinOrIssue(key: String, nowMs: Long, create: () -> PriceCheckRecord): PriceCheckRecord {
+        var result: PriceCheckRecord? = null
+        pins.compute(key) { _, existing ->
+            if (existing != null && nowMs < existing.record.validUntil) {
+                result = existing.record.copy(atMs = nowMs)
+                existing
+            } else {
+                result = create()
+                Pin(result!!)
+            }
+        }
+        val record = result!!
         log.add(record)
-        if (log.size % SWEEP_EVERY == 0) pins.values.removeIf { it.record.validUntil <= record.atMs }
+        if (issued.incrementAndGet() % SWEEP_EVERY == 0) pins.values.removeIf { it.record.validUntil <= nowMs }
         return record
     }
 

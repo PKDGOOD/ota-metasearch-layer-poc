@@ -118,12 +118,37 @@ class PriceCheckTest : MockSupplierTestBase() {
         val book = PriceCheckBook()
         val record = PriceCheckRecord(1_000, "p1", "p1-r01-o01", "A", "2027-01-10:2:2-0", true, 100, 5, 61_000)
 
-        book.issue("k", record)
-        val again = book.pinned("k", 30_000)
+        book.pinOrIssue("k", 1_000) { record }
+        val again = book.pinOrIssue("k", 30_000) { error("고정이 유효하면 새로 만들지 않는다") }
 
         assertThat(again).isEqualTo(record.copy(atMs = 30_000))
-        assertThat(book.pinned("k", 61_000)).isNull()
+        val renewed = book.pinOrIssue("k", 61_000) { record.copy(atMs = 61_000, validUntil = 121_000) }
+        assertThat(renewed.validUntil).isEqualTo(121_000)
         assertThat(book.between(0, 40_000)).hasSize(2)
         assertThat(book.between(2_000, 40_000)).hasSize(1)
+    }
+
+    @Test
+    fun `같은 대상에 동시에 처음 오는 가격 확인은 모두 같은 값을 받고 기록 하나만 만든다`() {
+        val book = PriceCheckBook()
+        val created = java.util.concurrent.atomic.AtomicInteger()
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(16)
+        val start = java.util.concurrent.CountDownLatch(1)
+
+        val futures = (1..16).map {
+            pool.submit<PriceCheckRecord> {
+                start.await()
+                book.pinOrIssue("k", 1_000) {
+                    Thread.sleep(20)
+                    PriceCheckRecord(1_000, "p1", "p1-r01-o01", "A", "s", true, 100L + created.incrementAndGet(), 5, 61_000)
+                }
+            }
+        }
+        start.countDown()
+        val totals = futures.map { it.get().total }.toSet()
+        pool.shutdown()
+
+        assertThat(created.get()).isEqualTo(1)
+        assertThat(totals).hasSize(1)
     }
 }

@@ -63,16 +63,13 @@ class DialectAController(
             val runtime = runtimes[sid]!!
             val now = clock.millis()
             val key = "${query.hotelId}|${query.roomId}|${query.rateId}|${query.rateType.value}|${query.stay.key}"
-            val record = runtime.priceChecks.pinned(key, now) ?: run {
+            val record = runtime.priceChecks.pinOrIssue(key, now) {
                 val supplierId = SupplierId(profile.id)
                 val quote = engine.optionQuote(supplierId, catalog.option(query.optionId)!!, query.rateType, query.stay, now)
-                runtime.priceChecks.issue(
-                    key,
-                    PriceCheckRecord(
-                        atMs = now, propertyId = query.propertyId.value, optionId = query.optionId.value,
-                        rateType = query.rateType.value, stayKey = query.stay.key, available = quote.available,
-                        total = quote.total, version = quote.version, validUntil = now + profile.priceCheckValidityMs,
-                    ),
+                PriceCheckRecord(
+                    atMs = now, propertyId = query.propertyId.value, optionId = query.optionId.value,
+                    rateType = query.rateType.value, stayKey = query.stay.key, available = quote.available,
+                    total = quote.total, version = quote.version, validUntil = now + profile.priceCheckValidityMs,
                 )
             }
             json(HttpStatus.OK, PriceCheckResponse(record.available, record.total, record.total?.let { "KRW" }, record.version, record.validUntil))
