@@ -187,6 +187,24 @@ class StoreProjectorTest(
     }
 
     @Test
+    fun `복구할 수 없는 소비 오류를 만나면 루프를 끝내고 running을 내린다`() {
+        val real = consumerFactory
+        val broken = org.mockito.Mockito.mock(ConsumerFactory::class.java) as ConsumerFactory<String, String>
+        org.mockito.Mockito.`when`(broken.createConsumer(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any<java.util.Properties>()))
+            .thenAnswer { inv ->
+                val c = org.mockito.Mockito.spy(real.createConsumer(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2), inv.getArgument<java.util.Properties>(3)))
+                org.mockito.Mockito.doThrow(org.apache.kafka.common.errors.AuthorizationException("denied"))
+                    .`when`(c).poll(org.mockito.ArgumentMatchers.any<Duration>())
+                c
+            }
+        val projector = StoreProjector(broken, writer, clock, meters, topic, groupId, retryIntervalMs = 50)
+
+        projector.start()
+
+        await().atMost(Duration.ofSeconds(10)).until { !projector.isRunning }
+    }
+
+    @Test
     fun `stop은 스레드가 끝난 뒤에 돌아오고 그 뒤로는 반영하지 않는다`() {
         val puts = AtomicInteger()
         val counting = object : PriceStoreWriter {

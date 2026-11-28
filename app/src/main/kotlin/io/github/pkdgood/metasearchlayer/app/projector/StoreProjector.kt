@@ -80,6 +80,10 @@ class StoreProjector(
             while (running.get()) {
                 val records = try {
                     it.poll(Duration.ofMillis(200))
+                } catch (e: org.apache.kafka.common.errors.AuthenticationException) {
+                    throw e
+                } catch (e: org.apache.kafka.common.errors.AuthorizationException) {
+                    throw e
                 } catch (e: Exception) {
                     if (running.get()) log.warn("[projector] 소비 실패: error={}", e.toString())
                     continue

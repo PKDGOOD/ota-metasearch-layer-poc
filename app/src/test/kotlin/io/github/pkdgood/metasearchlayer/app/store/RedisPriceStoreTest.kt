@@ -101,6 +101,22 @@ class RedisPriceStoreTest(
     }
 
     @Test
+    fun `옵션을 쓰다 실패하면 상태 버전이 남지 않아 같은 버전의 재시도가 반영된다`() {
+        val script = org.springframework.data.redis.core.script.DefaultRedisScript<Long>().apply {
+            setLocation(org.springframework.core.io.ClassPathResource("lua/store_put.lua"))
+            resultType = Long::class.java
+        }
+        val key = "obs:{${pid.value}}:S1:${stay.key}"
+
+        // 옵션 둘째의 인자가 모자라 스크립트가 도중에 실패한다
+        runCatching { redis.execute(script, listOf(key), "A", "AVAILABLE", "1", "1000", "3600", "o01", "r01", "100", "KRW", "o02") }
+
+        assertThat(redis.opsForHash<String, String>().hasKey(key, "s:A")).isFalse()
+        assertThat(writer.put(obs(1))).isTrue()
+        assertThat(read()!!.options).hasSize(1)
+    }
+
+    @Test
     fun `S2 같은 버전을 두 번 쓰면 두 번째는 건너뛴다`() {
         val first = writer.put(obs(5))
         val second = writer.put(obs(5))

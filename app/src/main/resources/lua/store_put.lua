@@ -45,11 +45,12 @@ for _, field in ipairs(redis.call('HKEYS', key)) do
   end
 end
 
-redis.call('HSET', key, stateField, state .. '|' .. version .. '|' .. ARGV[4])
 for i = 6, #ARGV, 4 do
   redis.call('HSET', key, prefix .. ARGV[i],
     ARGV[i + 1] .. '|' .. ARGV[i + 2] .. '|' .. ARGV[i + 3] .. '|' .. version)
 end
+-- 상태 버전은 옵션을 모두 쓴 뒤 마지막에 쓴다. 중간에 실패하면 버전이 남지 않아 재시도가 다시 반영한다.
+redis.call('HSET', key, stateField, state .. '|' .. version .. '|' .. ARGV[4])
 
 redis.call('EXPIRE', key, ARGV[5])
 return 1
