@@ -38,7 +38,20 @@ class FakeCommands(
                 destroyed++
             }
 
-            override fun waitFor() = processExit
+            override fun waitFor(): Int {
+                if (pause.now < endAt) pause.now = endAt
+                return processExit
+            }
+
+            override fun waitFor(timeoutMs: Long): Boolean {
+                if (destroyed > 0) return true
+                if (pause.now + timeoutMs >= endAt) {
+                    if (pause.now < endAt) pause.now = endAt
+                    return true
+                }
+                pause.now += timeoutMs
+                return false
+            }
         }
     }
 }

@@ -36,6 +36,7 @@ class LabRun(
     /** 1단계부터 9단계까지 차례로 하고 종료 코드를 돌려준다. `keep`이면 9단계에서 Compose를 내리지 않는다. */
     fun run(scenarioFile: Path, keep: Boolean, err: (String) -> Unit = { System.err.println(it) }): Int {
         var started = false
+        var code: Int
         try {
             val yaml = Files.readString(scenarioFile)
             val scenario = Scenario.parse(yaml)
@@ -55,22 +56,24 @@ class LabRun(
             val collected = steps.collect(scenario, window)
             val summary = judge(scenario, profiles, window, collected, steps.parseAudit(collected.auditLines))
             write(dir, yaml, summary, collected)
-            return summary.exitCode
+            code = summary.exitCode
         } catch (e: ScenarioException) {
             err("설정 오류: ${e.message}")
-            return ExitCodes.ERROR
+            code = ExitCodes.ERROR
         } catch (e: Exception) {
             err("실행 실패: $e")
-            return ExitCodes.ERROR
-        } finally {
-            if (started && !keep) {
-                try {
-                    steps.teardown()
-                } catch (e: Exception) {
-                    err("compose를 내리지 못함: $e")
-                }
+            code = ExitCodes.ERROR
+        }
+        if (started && !keep) {
+            try {
+                steps.teardown()
+            } catch (e: Exception) {
+                // 판정 결과는 이미 summary에 남아 있다. 정리 실패는 실행 실패로 센다.
+                err("경고: compose를 내리지 못함: $e")
+                code = ExitCodes.ERROR
             }
         }
+        return code
     }
 
     fun resultsDir(s: Scenario): Path {

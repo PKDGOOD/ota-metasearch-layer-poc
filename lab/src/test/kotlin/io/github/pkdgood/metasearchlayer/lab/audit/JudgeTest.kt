@@ -77,6 +77,31 @@ class JudgeTest {
     }
 
     @Test
+    fun `기록 발행이 실패한 종류에 기대는 통과는 판정 불가로 바꾸고 이미 찾은 실패는 그대로 둔다`() {
+        val failed = mapOf("QUOTE" to 3.0)
+
+        val i4 = Judge.gate("I4", Verdict(true, "ok"), failed)
+        assertThat(i4.pass).isNull()
+        assertThat(i4.detail).contains("QUOTE 3건").contains("ok")
+        assertThat(Judge.gate("Q2", Verdict(true, "ok"), failed).pass).isNull()
+        assertThat(Judge.gate("Q2", Verdict(false, "x"), failed).pass).isFalse()
+        assertThat(Judge.gate("Q1", Verdict(true, "ok"), failed).pass).isTrue()
+        assertThat(Judge.gate("Q1", Verdict(true, "ok"), mapOf("COVERAGE_SNAPSHOT" to 1.0)).pass).isNull()
+        assertThat(Judge.gate("I1", Verdict(true, "ok"), failed).pass).isTrue()
+    }
+
+    @Test
+    fun `전체 판정에서 발행 실패는 pass를 null로 만든다`() {
+        val m = metrics().copy(auditPublishFailed = mapOf("QUOTE" to 1.0))
+
+        val s = Judge.judge(config(listOf("I4", "Q2")), AuditLog(), m, FakeGroundTruth())
+
+        assertThat(s.verdicts.getValue("I4").pass).isNull()
+        assertThat(s.pass).isNull()
+        assertThat(s.exitCode).isEqualTo(1)
+    }
+
+    @Test
     fun `Q2는 NO_BUDGET 사유가 하나라도 있으면 실패하고 Q3는 메모리 상한을 본다`() {
         assertThat(Judge.q2(QuoteCounts(1, 0, 0, mapOf("NO_BUDGET" to 1))).pass).isFalse()
         assertThat(Judge.q2(QuoteCounts(1, 0, 0, mapOf("TIMEOUT" to 4))).pass).isTrue()

@@ -37,6 +37,7 @@ class LabSteps(
     private val healthChecks: Map<String, () -> Boolean>,
     private val endpoints: Endpoints = Endpoints(),
     private val composeFile: String = "deploy/compose.yaml",
+    private val log: (String) -> Unit = { System.err.println(it) },
 ) {
     private fun compose(vararg args: String) = listOf("docker", "compose", "-f", composeFile) + args
 
@@ -115,14 +116,14 @@ class LabSteps(
         val process = commands.start(command)
         val pending = s.faults.sortedBy { it.atMs }.toMutableList()
         try {
-            while (process.isAlive()) {
-                val elapsed = pause.nowMs() - start
-                while (pending.isNotEmpty() && pending.first().atMs <= elapsed) {
-                    val f = pending.removeFirst()
-                    admin.chaos(f.supplier, f.set)
-                }
-                pause.sleep(1_000)
+            // 다음 장애 시각까지 기다린다. k6가 먼저 끝나면 남은 장애는 적용하지 않는다.
+            while (pending.isNotEmpty()) {
+                val wait = pending.first().atMs - (pause.nowMs() - start)
+                if (wait > 0 && process.waitFor(wait)) break
+                val f = pending.removeFirst()
+                admin.chaos(f.supplier, f.set)
             }
+            if (pending.isNotEmpty()) log("[lab] k6가 먼저 끝나 적용하지 못한 장애: ${pending.map { "${it.at} ${it.supplier} ${it.set}" }}")
         } catch (e: Exception) {
             // 장애 주입이 실패하면 k6를 남겨 두지 않는다(compose를 내려도 호스트의 k6는 멈추지 않는다)
             process.destroy()
@@ -151,7 +152,8 @@ class LabSteps(
 
     /** 9단계: Compose를 내린다. */
     fun teardown() {
-        commands.run(compose("down", "-v"))
+        val r = commands.run(compose("down", "-v"))
+        if (r.exitCode != 0) throw LabRunException("compose down 실패(${r.exitCode}): ${r.output.takeLast(500)}")
     }
 
     fun parseAudit(lines: List<String>): AuditLog = AuditLog.parse(lines.asSequence())

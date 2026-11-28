@@ -29,6 +29,9 @@ interface RunningProcess {
 
     /** 끝날 때까지 기다려 종료 코드를 돌려준다 */
     fun waitFor(): Int
+
+    /** 끝나면 true. `timeoutMs` 안에 끝나지 않으면 false */
+    fun waitFor(timeoutMs: Long): Boolean
 }
 
 interface CommandRunner {
@@ -81,6 +84,8 @@ class SystemCommandRunner(private val workDir: Path) : CommandRunner {
             }
 
             override fun waitFor() = p.waitFor()
+
+            override fun waitFor(timeoutMs: Long) = p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
         }
     }
 }

@@ -105,6 +105,24 @@ class LabRunTest {
     }
 
     @Test
+    fun `compose down이 실패하면 판정은 summary에 남기고 종료 코드는 2다`() {
+        val pause = VirtualPause()
+        val root = repo()
+        val yaml = relaxed.replace("assert: [I1, I2, I4, Q1, Q2, Q3]", passing).replace("warmup: 2m", "warmup: 1s")
+        val file = root.resolve("s.yaml").also { Files.writeString(it, yaml) }
+        val commands = FakeCommands(pause, processMs = 5_000, answer = { if (it.contains("down")) CommandResult(1, "busy") else CommandResult(0, "") })
+        val steps = LabSteps(root, commands, pause, FakeAdmin(), Metrics(0.0), Audit(emptyList()), emptyMap())
+        val errors = mutableListOf<String>()
+
+        val code = LabRun(root, steps, FakeGroundTruth(), pause, commands).run(file, keep = false) { errors += it }
+
+        assertThat(code).isEqualTo(2)
+        assertThat(errors.single()).contains("경고")
+        val dir = Files.list(root.resolve("results")).use { it.toList() }.single()
+        assertThat(Files.readString(dir.resolve("summary.json"))).contains("\"pass\" : true")
+    }
+
+    @Test
     fun `인자가 틀리면 사용법을 보이고 2로 끝난다`() {
         assertThat(io.github.pkdgood.metasearchlayer.lab.execute(emptyList())).isEqualTo(2)
         assertThat(io.github.pkdgood.metasearchlayer.lab.execute(listOf("sweep", "x"))).isEqualTo(2)

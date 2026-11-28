@@ -4,9 +4,9 @@ package io.github.pkdgood.metasearchlayer.lab.audit
 data class CollectedMetrics(
     /** `metasearchlayer_gateway_calls_on_browse_total`의 합 */
     val gatewayCallsOnBrowse: Double,
-    /** 공급사 -> `mocksupplier_requests_total{outcome="rate_limited"}` */
+    /** 공급사 -> 실행 구간의 `mocksupplier_requests_total{outcome="rate_limited"}` 증가분 */
     val rateLimited: Map<String, Double>,
-    /** 공급사 -> `mocksupplier_window_requests_max` */
+    /** 공급사 -> 실행 구간 안에서 본 `mocksupplier_window_requests_max`의 최댓값(지표가 지금까지의 최댓값이라 이전 실행의 값이 남을 수 있다) */
     val windowRequestsMax: Map<String, Double>,
     /** 실행 구간(부하 시작 ~ 수집)에 반영기가 반영한 이벤트 수 */
     val projectorAppliedInRun: Double,
@@ -18,4 +18,6 @@ data class CollectedMetrics(
     val listP95Ms: Map<String, Double?>,
     val quoteP95Ms: Double?,
     val storeMemoryMaxBytes: Double?,
+    /** 기록 종류(`LIST_SAMPLE`, `COVERAGE_SNAPSHOT`, `QUOTE`) -> 실행 구간의 `metasearchlayer_audit_publish_failed_total` 증가분 */
+    val auditPublishFailed: Map<String, Double> = emptyMap(),
 )

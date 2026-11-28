@@ -95,13 +95,29 @@ object Judge {
             "Q2" to { q2(counts) },
             "Q3" to { q3(metrics, config.storeMemoryCapMb) },
         )
-        val verdicts = config.asserts.associateWith { all.getValue(it)() }
+        val verdicts = config.asserts.associateWith { gate(it, all.getValue(it)(), metrics.auditPublishFailed) }
         val pass = when {
             verdicts.values.any { it.pass == false } -> false
             verdicts.values.any { it.pass == null } -> null
             else -> true
         }
         return Summary(config.name, config.startedAtMs, config.durationSec, config.seed, measured, verdicts, pass)
+    }
+
+    /** 그 판정이 기대는 기록 종류 */
+    private val recordTypes = mapOf(
+        "I4" to listOf("QUOTE"), "Q2" to listOf("QUOTE"), "Q1" to listOf("LIST_SAMPLE", "COVERAGE_SNAPSHOT"),
+    )
+
+    /**
+     * 기록 발행이 실패한 종류에 기대는 판정은 통과로 두지 않는다(기록이 빠졌을 수 있다). 통과였다면 판정 불가(null)로 바꾸고
+     * 이유를 적는다. 이미 찾은 위반은 빠진 기록으로 사라지지 않으므로 실패는 그대로 둔다.
+     */
+    fun gate(id: String, verdict: Verdict, publishFailed: Map<String, Double>): Verdict {
+        val lost = recordTypes[id].orEmpty().filter { (publishFailed[it] ?: 0.0) > 0 }
+        if (lost.isEmpty() || verdict.pass != true) return verdict
+        val why = lost.joinToString { "$it ${publishFailed.getValue(it).toLong()}건" }
+        return Verdict(null, "대조용 기록 발행 실패($why)로 판정 불가. 읽은 기록의 판정: ${verdict.detail}")
     }
 
     fun i1(metrics: CollectedMetrics, outages: Int): Verdict {

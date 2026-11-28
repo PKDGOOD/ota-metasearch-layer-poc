@@ -26,7 +26,8 @@ class StepsTest {
         admin: AdminApi = FakeAdmin(),
         audit: AuditSource = FixedAudit(emptyList()),
         health: Map<String, () -> Boolean> = emptyMap(),
-    ) = LabSteps(Path.of("."), commands, pause, admin, NoMetrics(), audit, health)
+        log: (String) -> Unit = {},
+    ) = LabSteps(Path.of("."), commands, pause, admin, NoMetrics(), audit, health, log = log)
 
     @Test
     fun `2단계는 compose로 다섯 서비스를 띄우고 시드와 규모를 환경 변수로 넘긴다`() {
@@ -207,5 +208,33 @@ class StepsTest {
         val collected = steps.collect(scenario, LoadWindow(1_000_000, 1_000_000), settleMs = 30_000)
 
         assertThat(collected.auditLines).containsExactly(lines[1])
+    }
+
+    @Test
+    fun `장애는 폴링 없이 다음 장애 시각까지 기다렸다 적용하고 k6가 먼저 끝나면 남은 장애는 적용하지 않고 로그를 남긴다`() {
+        val pause = VirtualPause()
+        val admin = FakeAdmin().also { it.clock = { pause.now } }
+        val commands = FakeCommands(pause, processMs = 5_000)
+        val logs = mutableListOf<String>()
+        val s = scenario.copy(
+            duration = "10s",
+            faults = listOf(FaultSpec("2s", "S1", mapOf("outage" to true)), FaultSpec("8s", "S1", mapOf("outage" to false))),
+        )
+        val start = pause.now
+
+        val window = steps(pause, commands, admin, log = { logs += it }).runLoad(s, limits, Path.of("/tmp/r"))
+
+        assertThat(admin.times.map { it.first - start }).containsExactly(2_000L)
+        assertThat(pause.sleeps).isEmpty()
+        assertThat(window.endMs - window.startMs).isEqualTo(5_000)
+        assertThat(logs.single()).contains("outage=false")
+    }
+
+    @Test
+    fun `9단계는 compose down이 실패하면 예외를 던진다`() {
+        val pause = VirtualPause()
+        val commands = FakeCommands(pause, answer = { CommandResult(1, "busy") })
+
+        assertThatThrownBy { steps(pause, commands).teardown() }.isInstanceOf(LabRunException::class.java).hasMessageContaining("busy")
     }
 }

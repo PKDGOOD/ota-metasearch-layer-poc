@@ -61,8 +61,8 @@ class MetricsCollector(private val api: PrometheusApi) {
         }
         return CollectedMetrics(
             gatewayCallsOnBrowse = scalar("sum(increase(metasearchlayer_gateway_calls_on_browse_total$range))") ?: 0.0,
-            rateLimited = bySid("sum by (sid) (mocksupplier_requests_total{outcome=\"rate_limited\"})"),
-            windowRequestsMax = bySid("max by (sid) (mocksupplier_window_requests_max)"),
+            rateLimited = bySid("sum by (sid) (increase(mocksupplier_requests_total{outcome=\"rate_limited\"}$range))"),
+            windowRequestsMax = bySid("max by (sid) (max_over_time(mocksupplier_window_requests_max$range))"),
             supplierRequestsInRun = bySid("sum by (sid) (increase(mocksupplier_requests_total$range))"),
             projectorAppliedInRun = scalar("sum(increase(metasearchlayer_projector_applied_total{result=\"applied\"}$range))") ?: 0.0,
             listRequests = scalar("sum(increase(metasearchlayer_list_seconds_count$range))") ?: 0.0,
@@ -70,6 +70,8 @@ class MetricsCollector(private val api: PrometheusApi) {
             listP95Ms = listP95,
             quoteP95Ms = p95("metasearchlayer_quote_seconds", startMs, endMs, evalAtMs),
             storeMemoryMaxBytes = scalar("max_over_time(metasearchlayer_store_memory_bytes$range)"),
+            auditPublishFailed = api.query("sum by (type) (increase(metasearchlayer_audit_publish_failed_total$range))", evalAtMs)
+                .associate { (it.labels["type"] ?: "") to it.value },
         )
     }
 

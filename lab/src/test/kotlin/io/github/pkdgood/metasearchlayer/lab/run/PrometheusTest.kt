@@ -40,7 +40,8 @@ class PrometheusTest {
         val api = FakePrometheus(
             listOf(
                 "sum(metasearchlayer_gateway_calls_on_browse_total)" to listOf(s(0.0)),
-                "outcome=\"rate_limited\"" to listOf(s(2.0, "sid" to "S1")),
+                "{outcome=\"rate_limited\"}" to listOf(s(2.0, "sid" to "S1")),
+                "audit_publish_failed_total" to listOf(s(2.0, "type" to "QUOTE")),
                 "mocksupplier_window_requests_max" to listOf(s(598.0, "sid" to "S1")),
                 "increase(mocksupplier_requests_total" to listOf(s(3000.0, "sid" to "S1")),
                 "projector_applied_total" to listOf(s(9000.0)),
@@ -55,6 +56,7 @@ class PrometheusTest {
         val m = MetricsCollector(api).collect(startMs = 0, endMs = 600_000, outages = listOf(240_000L..360_000L))
 
         assertThat(m.rateLimited).isEqualTo(mapOf("S1" to 2.0))
+        assertThat(m.auditPublishFailed).isEqualTo(mapOf("QUOTE" to 2.0))
         assertThat(m.windowRequestsMax).isEqualTo(mapOf("S1" to 598.0))
         assertThat(m.supplierRequestsInRun["S1"]).isEqualTo(3000.0)
         assertThat(m.listP95Ms.keys).containsExactlyInAnyOrder("all", "beforeOutage0", "duringOutage0")
@@ -85,6 +87,9 @@ class PrometheusTest {
         assertThat(asked).anyMatch { it.contains("increase(metasearchlayer_list_seconds_count[600s] offset 30s)") }
         assertThat(asked).anyMatch { it.contains("increase(metasearchlayer_quote_total[600s] offset 30s)") }
         assertThat(asked).anyMatch { it.contains("increase(mocksupplier_requests_total[600s] offset 30s)") }
+        assertThat(asked).anyMatch { it.contains("increase(mocksupplier_requests_total{outcome=\"rate_limited\"}[600s] offset 30s)") }
+        assertThat(asked).anyMatch { it.contains("max_over_time(mocksupplier_window_requests_max[600s] offset 30s)") }
+        assertThat(asked).anyMatch { it.contains("increase(metasearchlayer_audit_publish_failed_total[600s] offset 30s)") }
         assertThat(api.asked.map { it.second }.toSet()).containsOnly(630_000L)
     }
 
