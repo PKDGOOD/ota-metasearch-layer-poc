@@ -1,0 +1,75 @@
+package io.github.pkdgood.metasearchlayer.lab.run
+
+import com.sun.net.httpserver.HttpServer
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import java.net.InetSocketAddress
+
+class PrometheusTest {
+    private class FakePrometheus(private val answers: List<Pair<String, List<Sample>>>) : PrometheusApi {
+        val asked = mutableListOf<Pair<String, Long>>()
+        override fun query(promql: String, atMs: Long): List<Sample> {
+            asked += promql to atMs
+            return answers.firstOrNull { promql.contains(it.first) }?.second.orEmpty()
+        }
+    }
+
+    private fun s(value: Double, vararg labels: Pair<String, String>) = Sample(labels.toMap(), value)
+
+    @Test
+    fun `조회 API의 응답에서 라벨과 값을 읽는다`() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/v1/query") {
+            val body = """{"status":"success","data":{"resultType":"vector","result":[{"metric":{"sid":"S1"},"value":[1.0,"12.5"]}]}}"""
+            val bytes = body.toByteArray()
+            it.sendResponseHeaders(200, bytes.size.toLong())
+            it.responseBody.use { out -> out.write(bytes) }
+        }
+        server.start()
+        try {
+            val result = HttpPrometheus("http://127.0.0.1:${server.address.port}").query("up", 1_000)
+
+            assertThat(result).containsExactly(s(12.5, "sid" to "S1"))
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `수집은 공급사별 값과 합, 구간별 p95를 모은다`() {
+        val api = FakePrometheus(
+            listOf(
+                "sum(metasearchlayer_gateway_calls_on_browse_total)" to listOf(s(0.0)),
+                "outcome=\"rate_limited\"" to listOf(s(2.0, "sid" to "S1")),
+                "mocksupplier_window_requests_max" to listOf(s(598.0, "sid" to "S1")),
+                "sum by (sid) (mocksupplier_requests_total)" to listOf(s(3000.0, "sid" to "S1")),
+                "projector_applied_total" to listOf(s(9000.0)),
+                "metasearchlayer_list_seconds_count" to listOf(s(1200.0)),
+                "metasearchlayer_quote_total" to listOf(s(60.0)),
+                "metasearchlayer_list_seconds_bucket" to listOf(s(0.2)),
+                "metasearchlayer_quote_seconds_bucket" to listOf(s(0.8)),
+                "max_over_time(metasearchlayer_store_memory_bytes" to listOf(s(1.0e8)),
+            ),
+        )
+
+        val m = MetricsCollector(api).collect(startMs = 0, endMs = 600_000, outage = 240_000L..360_000L)
+
+        assertThat(m.rateLimited).isEqualTo(mapOf("S1" to 2.0))
+        assertThat(m.windowRequestsMax).isEqualTo(mapOf("S1" to 598.0))
+        assertThat(m.supplierRequests["S1"]).isEqualTo(3000.0)
+        assertThat(m.listP95Ms.keys).containsExactlyInAnyOrder("all", "beforeOutage", "duringOutage")
+        assertThat(m.listP95Ms["all"]).isEqualTo(200.0)
+        assertThat(m.quoteP95Ms).isEqualTo(800.0)
+        assertThat(m.storeMemoryMaxBytes).isEqualTo(1.0e8)
+        assertThat(api.asked.map { it.first }).anyMatch { it.contains("increase(metasearchlayer_list_seconds_bucket[240s])") }
+    }
+
+    @Test
+    fun `데이터가 없으면 값은 null이거나 0이다`() {
+        val m = MetricsCollector(FakePrometheus(emptyList())).collect(0, 60_000, null)
+
+        assertThat(m.gatewayCallsOnBrowse).isEqualTo(0.0)
+        assertThat(m.listP95Ms).isEqualTo(mapOf<String, Double?>("all" to null))
+        assertThat(m.storeMemoryMaxBytes).isNull()
+    }
+}
