@@ -1,0 +1,151 @@
+package io.github.pkdgood.metasearchlayer.app.store
+
+import io.github.pkdgood.metasearchlayer.app.support.IntegrationTestBase
+import io.github.pkdgood.metasearchlayer.core.model.Observation
+import io.github.pkdgood.metasearchlayer.core.model.ObservationSource
+import io.github.pkdgood.metasearchlayer.core.model.Occupancy
+import io.github.pkdgood.metasearchlayer.core.model.OptionId
+import io.github.pkdgood.metasearchlayer.core.model.OptionPrice
+import io.github.pkdgood.metasearchlayer.core.model.PropertyId
+import io.github.pkdgood.metasearchlayer.core.model.RateType
+import io.github.pkdgood.metasearchlayer.core.model.RoomTypeId
+import io.github.pkdgood.metasearchlayer.core.model.StayQuery
+import io.github.pkdgood.metasearchlayer.core.model.StockState
+import io.github.pkdgood.metasearchlayer.core.model.SupplierId
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.mockito.Mockito
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.data.redis.connection.RedisConnectionFactory
+import org.springframework.data.redis.core.StringRedisTemplate
+import java.time.Clock
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.util.UUID
+
+class RedisPriceStoreTest(
+    @Autowired private val redis: StringRedisTemplate,
+    @Autowired private val connectionFactory: RedisConnectionFactory,
+) : IntegrationTestBase() {
+    private val now = Instant.parse("2027-01-05T12:00:00Z")
+    private val writer = RedisPriceStoreWriter(redis, Clock.fixed(now, ZoneOffset.UTC))
+    private val store = RedisPriceStore(redis)
+    private val s1 = SupplierId("S1")
+    private val a = RateType("A")
+    private val b = RateType("B")
+
+    /** 테스트끼리 키가 겹치지 않게 숙소 ID를 새로 뽑는다. */
+    private val pid = PropertyId("p-${UUID.randomUUID()}")
+    private val stay = StayQuery(LocalDate.parse("2027-01-10"), 2, Occupancy(2, 0))
+
+    private fun option(n: Int, rateType: RateType, total: Long, version: Long) =
+        OptionPrice(RoomTypeId("r01"), OptionId("o0$n"), rateType, total, "KRW", version)
+
+    private fun obs(
+        version: Long,
+        rateType: RateType = a,
+        state: StockState = StockState.AVAILABLE,
+        options: List<OptionPrice> = listOf(option(1, rateType, 100_000, version)),
+        property: PropertyId = pid,
+    ) = Observation(
+        s1, property, stay, rateType, state, if (state == StockState.SOLD_OUT) emptyList() else options,
+        version, Instant.ofEpochMilli(version * 1000), ObservationSource.SYNC,
+    )
+
+    private fun read(rateType: RateType = a) = store.get(pid, stay, listOf(s1))[s1]?.byRateType?.get(rateType)
+
+    @Test
+    fun `S1 버전 10을 쓴 뒤 버전 9를 쓰면 건너뛰고 값은 버전 10이다`() {
+        writer.put(obs(10, options = listOf(option(1, a, 10_000, 10))))
+
+        val applied = writer.put(obs(9, options = listOf(option(1, a, 9_000, 9))))
+
+        assertThat(applied).isFalse()
+        assertThat(read()!!.version).isEqualTo(10)
+        assertThat(read()!!.options.single().totalMinor).isEqualTo(10_000)
+    }
+
+    @Test
+    fun `S2 같은 버전을 두 번 쓰면 두 번째는 건너뛴다`() {
+        val first = writer.put(obs(5))
+        val second = writer.put(obs(5))
+
+        assertThat(first).isTrue()
+        assertThat(second).isFalse()
+    }
+
+    @Test
+    fun `S3 옵션 3개를 쓴 뒤 더 높은 버전으로 옵션 1개를 쓰면 1개만 남는다`() {
+        writer.put(obs(1, options = (1..3).map { option(it, a, 100_000L * it, 1) }))
+
+        writer.put(obs(2, options = listOf(option(2, a, 120_000, 2))))
+
+        assertThat(read()!!.options.map { it.optionId.value }).containsExactly("o02")
+    }
+
+    @Test
+    fun `S4 요금 유형 A를 쓴 뒤 B를 쓰면 둘 다 남는다`() {
+        writer.put(obs(1, rateType = a))
+        writer.put(obs(1, rateType = b, options = listOf(option(1, b, 90_000, 1))))
+
+        val stayOfSupplier = store.get(pid, stay, listOf(s1))[s1]!!
+
+        assertThat(stayOfSupplier.byRateType.keys).containsExactlyInAnyOrder(a, b)
+        assertThat(stayOfSupplier.cheapest!!.totalMinor).isEqualTo(90_000)
+    }
+
+    @Test
+    fun `S5 AVAILABLE를 쓴 뒤 더 높은 버전으로 SOLD_OUT을 쓰면 품절이고 옵션이 없다`() {
+        writer.put(obs(1))
+
+        writer.put(obs(2, state = StockState.SOLD_OUT))
+
+        assertThat(read()!!.state).isEqualTo(StockState.SOLD_OUT)
+        assertThat(read()!!.options).isEmpty()
+        assertThat(store.get(pid, stay, listOf(s1))[s1]!!.available).isFalse()
+    }
+
+    @Test
+    fun `S6 숙소 200개를 getMany로 읽어도 Redis 연결 사용은 한 번이다`() {
+        val pids = (1..200).map { PropertyId("p-${UUID.randomUUID()}") }
+        pids.forEach { writer.put(obs(1, property = it)) }
+        val spy = Mockito.spy(connectionFactory)
+        val counted = RedisPriceStore(StringRedisTemplate(spy))
+
+        val result = counted.getMany(pids, stay) { listOf(s1) }
+
+        assertThat(result).hasSize(200)
+        assertThat(result.values).allSatisfy { assertThat(it[s1]!!.available).isTrue() }
+        Mockito.verify(spy, Mockito.times(1)).connection
+    }
+
+    @Test
+    fun `값이 없는 공급사는 맵에 없고 숙소 키는 남는다`() {
+        writer.put(obs(1))
+
+        val result = store.getMany(listOf(pid), stay) { listOf(s1, SupplierId("S2")) }
+
+        assertThat(result[pid]!!.keys).containsExactly(s1)
+        assertThat(store.get(PropertyId("none-${UUID.randomUUID()}"), stay, listOf(s1))).isEmpty()
+    }
+
+    @Test
+    fun `TTL은 체크아웃 다음 날 0시까지다`() {
+        writer.put(obs(1))
+
+        val ttl = redis.getExpire("obs:{${pid.value}}:S1:${stay.key}")
+
+        // 체크아웃 2027-01-12, 만료 2027-01-13 00:00Z - 2027-01-05 12:00Z = 7.5일
+        assertThat(ttl).isBetween(647_995L, 648_000L)
+    }
+
+    @Test
+    fun `이미 지난 조합도 TTL 1초로 쓴다`() {
+        val past = StayQuery(LocalDate.parse("2020-01-10"), 1, Occupancy(2, 0))
+
+        writer.put(obs(1).copy(stay = past))
+
+        assertThat(redis.getExpire("obs:{${pid.value}}:S1:${past.key}")).isBetween(0L, 1L)
+    }
+}
