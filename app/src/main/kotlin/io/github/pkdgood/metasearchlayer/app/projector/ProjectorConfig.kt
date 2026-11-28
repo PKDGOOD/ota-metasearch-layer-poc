@@ -1,6 +1,9 @@
 package io.github.pkdgood.metasearchlayer.app.projector
 
+import io.github.pkdgood.metasearchlayer.app.store.PriceStoreWriter
 import io.micrometer.core.instrument.MeterRegistry
+import org.springframework.kafka.core.ConsumerFactory
+import java.time.Clock
 import org.apache.kafka.clients.admin.NewTopic
 import org.apache.kafka.clients.producer.ProducerConfig
 import org.apache.kafka.common.serialization.StringSerializer
@@ -38,6 +41,14 @@ class ProjectorConfig {
     @Bean
     fun observationKafkaTemplate(factory: ProducerFactory<String, String>): KafkaTemplate<String, String> =
         KafkaTemplate(factory)
+
+    @Bean
+    fun storeProjector(
+        consumerFactory: ConsumerFactory<String, String>,
+        writer: PriceStoreWriter,
+        clock: Clock,
+        meters: MeterRegistry,
+    ): StoreProjector = StoreProjector(consumerFactory, writer, clock, meters)
 
     @Bean
     fun observationPublisher(
