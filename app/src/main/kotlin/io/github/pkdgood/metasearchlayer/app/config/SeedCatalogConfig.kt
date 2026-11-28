@@ -37,7 +37,7 @@ data class CatalogProperties(
  * 원래 WP H(조립)의 일이지만, 이 빈들에 기대는 WP를 머지하려고 앞당겼다.
  */
 @Configuration(proxyBeanMethods = false)
-class CatalogConfig {
+class SeedCatalogConfig {
     @Bean
     fun supplierProfiles(props: CatalogProperties): List<SupplierProfile> = SupplierProfile.loadAll(profileDir(props.suppliersDir))
 

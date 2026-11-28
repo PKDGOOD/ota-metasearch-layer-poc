@@ -15,7 +15,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 @SpringBootTest
-class CatalogConfigTest(
+class SeedCatalogConfigTest(
     @Autowired private val catalog: Catalog,
     @Autowired private val mapping: SupplierIdMapping,
     @Autowired private val registry: AdapterRegistry,
@@ -38,7 +38,7 @@ class CatalogConfigTest(
         Files.writeString(dir.resolve("S1.yaml"), "id: S1\nshare: 1.0\n")
         Files.writeString(dir.resolve("notes.txt"), "무시한다")
 
-        val shares = CatalogConfig.supplierShares(dir)
+        val shares = SeedCatalogConfig.supplierShares(dir)
 
         assertThat(shares).containsExactly(SupplierSeed(SupplierId("S1"), 1.0), SupplierSeed(SupplierId("S2"), 0.4))
     }
@@ -47,6 +47,6 @@ class CatalogConfigTest(
     fun `share가 없는 프로필은 거부한다`(@TempDir dir: Path) {
         Files.writeString(dir.resolve("S1.yaml"), "id: S1\n")
 
-        assertThatThrownBy { CatalogConfig.supplierShares(dir) }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { SeedCatalogConfig.supplierShares(dir) }.isInstanceOf(IllegalArgumentException::class.java)
     }
 }
