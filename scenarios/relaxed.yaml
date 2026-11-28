@@ -1,0 +1,22 @@
+name: relaxed
+seed: 20261129
+data: { properties: 20000, regions: 40, days: 180, losRuleRatio: 0.2 }
+suppliers: [S1]                       # deploy/suppliers/<id>.yaml
+supplierOverrides:                    # 선택. 프로필 값을 덮어쓴다
+  S1: { latencyMultiplier: 1.0, changeRateMultiplier: 1.0 }
+traffic:
+  demandToBudget: 0.5                 # listRps를 직접 줄 수도 있다. 둘 다 주면 오류
+  shape: constant
+  regionZipf: 1.0
+  comboZipf: 1.2
+  stayUniverse: 200
+  scrollMean: 3
+  checkoutRatio: 0.01
+legacyModel: { callsPerListPage: 2, cacheHit: 0.7 }
+sync: { policy: uniform, packing: true }
+warmStays: 20                         # 시작 전에 seen:stays에 넣을 상위 조합 수
+warmup: 2m                            # 부하 전에 수집만 돌리는 시간
+duration: 10m
+faults: []                            # 선택
+storeMemoryCapMb: 512
+assert: [I1, I2, I4, Q1, Q2, Q3]
