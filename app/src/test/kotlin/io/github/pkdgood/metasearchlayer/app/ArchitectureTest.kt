@@ -57,6 +57,22 @@ class ArchitectureTest {
     }
 
     @Test
+    fun `R3 - 공급사를 부르는 SupplierAdapter 메서드는 gateway만 부른다`() {
+        // capabilities는 프로필에서 읽은 선언값이라 공급사로 나가지 않는다. 공급사를 부르는 메서드만 막는다
+        val supplierCalls = setOf("fetchRates", "priceCheck")
+        val adapterMethod = object : DescribedPredicate<JavaCall<*>>("공급사를 부르는 SupplierAdapter 메서드 호출") {
+            override fun test(call: JavaCall<*>): Boolean =
+                call.targetOwner.isAssignableTo(SupplierAdapter::class.java) && call.name in supplierCalls
+        }
+        // 어댑터 구현이 자기 메서드를 안에서 부르는 것은 공급사 호출이 아니다
+        noClasses().that().resideOutsideOfPackage("$root.app.gateway..")
+            .and(DescribedPredicate.not(assignableTo(SupplierAdapter::class.java)))
+            .should().callMethodWhere(adapterMethod)
+            .allowEmptyShould(true)
+            .check(classes)
+    }
+
+    @Test
     fun `R6 - core는 Spring, Redis, Kafka, HTTP 라이브러리를 참조하지 않는다`() {
         noClasses().that().resideInAPackage("$root.core..")
             .should().dependOnClassesThat().resideInAnyPackage(
