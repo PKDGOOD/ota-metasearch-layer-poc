@@ -1,0 +1,61 @@
+package io.github.pkdgood.metasearchlayer.app.sync
+
+import io.github.pkdgood.metasearchlayer.core.model.RegionId
+import io.github.pkdgood.metasearchlayer.core.model.StayQuery
+import org.slf4j.LoggerFactory
+import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.stereotype.Component
+import java.time.Clock
+import java.util.concurrent.ConcurrentHashMap
+
+/** 한 번이라도 조회된 (지역, 조합)을 Redis `seen:stays`에 기록한다(07 문서 1절). */
+@Component
+class RedisSeenStays(
+    private val redis: StringRedisTemplate,
+    private val clock: Clock,
+) : SeenStays {
+    private val log = LoggerFactory.getLogger(RedisSeenStays::class.java)
+    private val lastWritten = ConcurrentHashMap<String, Long>()
+
+    override fun touch(regionId: RegionId, stay: StayQuery) {
+        try {
+            val member = member(regionId, stay)
+            val now = clock.millis()
+            var write = false
+            lastWritten.compute(member) { _, last ->
+                if (last != null && now - last < WRITE_INTERVAL_MS) {
+                    last
+                } else {
+                    write = true
+                    now
+                }
+            }
+            if (write) {
+                redis.opsForZSet().add(KEY, member, now.toDouble())
+            }
+        } catch (e: Exception) {
+            log.warn("[sync] 조회된 조합 기록 실패: region={} stay={} error={}", regionId.value, stay.key, e.toString())
+        }
+    }
+
+    override fun all(): List<Pair<RegionId, StayQuery>> =
+        redis.opsForZSet().range(KEY, 0, -1).orEmpty().mapNotNull { parse(it) }
+
+    private fun parse(member: String): Pair<RegionId, StayQuery>? {
+        val bar = member.indexOf('|')
+        if (bar <= 0) return null
+        return try {
+            RegionId(member.substring(0, bar)) to StayQuery.parse(member.substring(bar + 1))
+        } catch (e: IllegalArgumentException) {
+            log.warn("[sync] 읽지 못한 조회 기록: member={}", member)
+            null
+        }
+    }
+
+    companion object {
+        const val KEY = "seen:stays"
+        const val WRITE_INTERVAL_MS = 1000L
+
+        fun member(regionId: RegionId, stay: StayQuery) = "${regionId.value}|${stay.key}"
+    }
+}

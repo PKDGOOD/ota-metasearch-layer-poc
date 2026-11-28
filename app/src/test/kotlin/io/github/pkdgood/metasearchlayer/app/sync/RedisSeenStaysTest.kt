@@ -1,0 +1,65 @@
+package io.github.pkdgood.metasearchlayer.app.sync
+
+import io.github.pkdgood.metasearchlayer.app.support.IntegrationTestBase
+import io.github.pkdgood.metasearchlayer.core.model.RegionId
+import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.data.redis.connection.RedisStandaloneConfiguration
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory
+import org.springframework.data.redis.core.StringRedisTemplate
+import org.springframework.test.context.TestPropertySource
+import java.time.Instant
+import java.util.UUID
+
+@TestPropertySource(properties = ["metasearchlayer.sync.enabled=false"])
+class RedisSeenStaysTest(
+    @Autowired private val redis: StringRedisTemplate,
+) : IntegrationTestBase() {
+    private val clock = MutableClock(Instant.parse("2027-01-01T00:00:00Z"))
+    private val seen = RedisSeenStays(redis, clock)
+    private val region = RegionId("rg-${UUID.randomUUID()}")
+    private val member = RedisSeenStays.member(region, STAY)
+
+    @Test
+    fun `touch한 조합을 all이 돌려준다`() {
+        seen.touch(region, STAY)
+
+        assertThat(seen.all()).contains(region to STAY)
+        assertThat(redis.opsForZSet().score(RedisSeenStays.KEY, member)).isEqualTo(clock.millis().toDouble())
+    }
+
+    @Test
+    fun `같은 값은 1초 안에 다시 쓰지 않고 1초가 지나면 시각을 갱신한다`() {
+        seen.touch(region, STAY)
+        val first = redis.opsForZSet().score(RedisSeenStays.KEY, member)
+
+        clock.now = clock.now.plusMillis(999)
+        seen.touch(region, STAY)
+        val within = redis.opsForZSet().score(RedisSeenStays.KEY, member)
+        clock.now = clock.now.plusMillis(1)
+        seen.touch(region, STAY)
+        val after = redis.opsForZSet().score(RedisSeenStays.KEY, member)
+
+        assertThat(within).isEqualTo(first)
+        assertThat(after).isEqualTo(first!! + 1000)
+    }
+
+    @Test
+    fun `읽을 수 없는 항목은 건너뛴다`() {
+        redis.opsForZSet().add(RedisSeenStays.KEY, "깨진-${UUID.randomUUID()}", 1.0)
+        seen.touch(region, STAY)
+
+        assertThat(seen.all()).contains(region to STAY)
+    }
+
+    @Test
+    fun `Redis에 닿지 않아도 touch는 예외를 던지지 않는다`() {
+        val factory = LettuceConnectionFactory(RedisStandaloneConfiguration("localhost", 1)).apply { afterPropertiesSet() }
+        val broken = StringRedisTemplate(factory)
+
+        RedisSeenStays(broken, clock).touch(region, STAY)
+
+        factory.destroy()
+    }
+}
