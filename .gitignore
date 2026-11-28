@@ -13,6 +13,7 @@
 # 빌드, IDE
 build/
 .gradle/
+.kotlin/
 .idea/
 *.iml
 .DS_Store

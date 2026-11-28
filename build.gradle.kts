@@ -33,6 +33,9 @@ subprojects {
     }
 
     tasks.withType<Test>().configureEach {
-        useJUnitPlatform()
+        useJUnitPlatform {
+            // 느린 테스트는 -PincludeSlow를 줄 때만 돈다(CI는 main 머지 뒤와 해당 코드를 바꾼 PR에서 준다).
+            if (!project.hasProperty("includeSlow")) excludeTags("slow")
+        }
     }
 }

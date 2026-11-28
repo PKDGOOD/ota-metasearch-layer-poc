@@ -96,6 +96,7 @@
 - mock 공급사가 필요한 `app` 테스트는 `mock-supplier`를 띄우지 않고, 03 문서의 형식대로 응답하는 HTTP 스텁을 쓴다. 실제 `mock-supplier`와 붙이는 것은 작업 묶음 H의 통합 테스트에서 한다.
 - 시간에 기대는 테스트는 고정 시계를 주입한다. `Thread.sleep`으로 기다리지 않는다. Redis 시각에 기대는 예산 테스트만 예외로, 짧은 실제 대기를 허용한다.
 - 무작위는 시드를 고정한다.
+- 몇 분씩 걸리는 테스트에는 `@Tag("slow")`를 붙인다. 평소 `./gradlew build`에서는 빠지고 `-PincludeSlow`를 줄 때만 돈다. CI는 `main`에 머지된 뒤와, 그 테스트가 지키는 코드(지금은 예산: `/budget/`, `lua/budget_`)를 바꾼 PR에서 돌린다. 그 코드를 바꾸는 작업은 완료 전에 `./gradlew build -PincludeSlow`를 돌린다.
 
 ## 커밋
 

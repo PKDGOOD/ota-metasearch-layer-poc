@@ -5,6 +5,7 @@ import io.github.pkdgood.metasearchlayer.core.model.BudgetClass
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
 import io.github.pkdgood.metasearchlayer.core.supplier.LimitSpec
 import org.assertj.core.api.Assertions.assertThat
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Import
@@ -12,6 +13,8 @@ import org.springframework.data.redis.core.StringRedisTemplate
 import java.time.Duration
 import java.util.UUID
 
+/** 실제 Redis 시각으로 3분을 돈다. 느린 테스트라 -PincludeSlow일 때만 돈다. */
+@Tag("slow")
 @Import(FakeAdapterRegistryConfig::class)
 class WindowAlignedBudgetTest(
     @Autowired private val redis: StringRedisTemplate,
