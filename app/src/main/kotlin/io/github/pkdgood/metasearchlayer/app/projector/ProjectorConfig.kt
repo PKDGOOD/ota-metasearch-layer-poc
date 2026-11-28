@@ -29,11 +29,16 @@ class ProjectorConfig {
             .build()
 
     @Bean
-    fun observationProducerFactory(kafkaProperties: KafkaProperties): ProducerFactory<String, String> {
+    fun observationProducerFactory(
+        kafkaProperties: KafkaProperties,
+        properties: ProjectorProperties,
+    ): ProducerFactory<String, String> {
         val props = kafkaProperties.buildProducerProperties() +
             mapOf(
                 ProducerConfig.ACKS_CONFIG to "all",
                 ProducerConfig.ENABLE_IDEMPOTENCE_CONFIG to true,
+                // send가 블록하는 시간도 publish-timeout-ms를 넘지 않게 한다
+                ProducerConfig.MAX_BLOCK_MS_CONFIG to properties.publishTimeoutMs,
             )
         return DefaultKafkaProducerFactory(props, StringSerializer(), StringSerializer())
     }

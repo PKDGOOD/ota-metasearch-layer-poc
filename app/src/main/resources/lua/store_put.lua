@@ -9,10 +9,18 @@ local state = ARGV[2]
 local version = ARGV[3]
 local stateField = 's:' .. rateType
 
+-- 음수가 아닌 정수 문자열의 a >= b. 자릿수, 그다음 사전순으로 비교해 2^53을 넘는 Long도 정확하다.
+local function atLeast(a, b)
+  if #a ~= #b then
+    return #a > #b
+  end
+  return a >= b
+end
+
 local current = redis.call('HGET', key, stateField)
 if current then
   local currentVersion = string.match(current, '^[^|]*|([^|]*)|')
-  if tonumber(currentVersion) >= tonumber(version) then
+  if atLeast(currentVersion, version) then
     return 0
   end
 end

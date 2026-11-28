@@ -32,6 +32,7 @@ import java.util.UUID
 
 class KafkaObservationPublisherTest(
     @Autowired private val publisher: ObservationPublisher,
+    @Autowired private val properties: ProjectorProperties,
     @Autowired private val producerFactory: ProducerFactory<String, String>,
     @Autowired private val consumerFactory: ConsumerFactory<String, String>,
 ) : IntegrationTestBase() {
@@ -90,11 +91,21 @@ class KafkaObservationPublisherTest(
         )
         val unreachable = KafkaObservationPublisher(KafkaTemplate(dead), PRICE_OBSERVED_TOPIC, 500, meters)
 
-        val ok = unreachable.publish(listOf(observation("p1", 1)))
+        val started = System.nanoTime()
+        val ok = unreachable.publish((1..5).map { observation("p$it", 1) })
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
 
         assertThat(ok).isFalse()
+        assertThat(elapsedMs).isLessThan(1500)
         assertThat(
             meters.counter("metasearchlayer_observations_published_total", "sid", "S1", "source", "SYNC", "result", "failed").count(),
-        ).isEqualTo(1.0)
+        ).isEqualTo(5.0)
+    }
+
+    @Test
+    fun `프로듀서가 블록하는 시간은 publish-timeout-ms 이하다`() {
+        val maxBlock = producerFactory.configurationProperties[ProducerConfig.MAX_BLOCK_MS_CONFIG]
+
+        assertThat(maxBlock).isEqualTo(properties.publishTimeoutMs)
     }
 }

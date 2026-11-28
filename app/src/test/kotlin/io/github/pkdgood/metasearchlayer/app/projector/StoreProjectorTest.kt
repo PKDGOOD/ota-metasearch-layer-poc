@@ -163,6 +163,53 @@ class StoreProjectorTest(
     }
 
     @Test
+    fun `커밋이 실패해도 반영기는 멈추지 않고 이어서 반영한다`() {
+        val real = consumerFactory
+        val failing = org.mockito.Mockito.mock(ConsumerFactory::class.java) as ConsumerFactory<String, String>
+        org.mockito.Mockito.`when`(failing.createConsumer(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any<java.util.Properties>()))
+            .thenAnswer { inv ->
+                val c = org.mockito.Mockito.spy(real.createConsumer(inv.getArgument(0), inv.getArgument(1), inv.getArgument(2), inv.getArgument<java.util.Properties>(3)))
+                org.mockito.Mockito.doThrow(RuntimeException("commit failed")).doCallRealMethod().`when`(c).commitSync()
+                c
+            }
+        val first = "p$run-c1"
+        val second = "p$run-c2"
+        assertThat(publisher().publish(listOf(obs(first, 1)))).isTrue()
+        val projector = StoreProjector(failing, writer, clock, meters, topic, groupId, retryIntervalMs = 50)
+
+        projector.start()
+        awaitStored(first, 1)
+        assertThat(publisher().publish(listOf(obs(second, 1)))).isTrue()
+
+        awaitStored(second, 1)
+        assertThat(projector.isRunning).isTrue()
+        projector.stop()
+    }
+
+    @Test
+    fun `stop은 스레드가 끝난 뒤에 돌아오고 그 뒤로는 반영하지 않는다`() {
+        val puts = AtomicInteger()
+        val counting = object : PriceStoreWriter {
+            override fun put(observation: Observation): Boolean {
+                puts.incrementAndGet()
+                return writer.put(observation)
+            }
+        }
+        val projector = projector(counting)
+        projector.start()
+        assertThat(publisher().publish(listOf(obs("p$run-s1", 1)))).isTrue()
+        awaitStored("p$run-s1", 1)
+
+        projector.stop()
+        val after = puts.get()
+        assertThat(publisher().publish(listOf(obs("p$run-s2", 1)))).isTrue()
+        Thread.sleep(1500)
+
+        assertThat(projector.isRunning).isFalse()
+        assertThat(puts.get()).isEqualTo(after)
+    }
+
+    @Test
     fun `반영기 지표는 반영과 건너뜀을 구분해 세고 지연을 올린다`() {
         val pid = "p$run-metric"
         assertThat(publisher().publish(listOf(obs(pid, 5), obs(pid, 4)))).isTrue()

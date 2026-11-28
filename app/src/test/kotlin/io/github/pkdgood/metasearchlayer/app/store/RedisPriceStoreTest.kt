@@ -67,6 +67,25 @@ class RedisPriceStoreTest(
     }
 
     @Test
+    fun `S1 2의 53제곱을 넘는 버전도 정확히 비교한다`() {
+        val high = 9_007_199_254_740_993L
+        val low = 9_007_199_254_740_992L
+        writer.put(obs(low))
+
+        assertThat(writer.put(obs(high))).isTrue()
+        assertThat(writer.put(obs(low))).isFalse()
+        assertThat(read()!!.version).isEqualTo(high)
+    }
+
+    @Test
+    fun `자릿수가 다른 버전은 숫자 크기로 비교한다`() {
+        writer.put(obs(100))
+
+        assertThat(writer.put(obs(99))).isFalse()
+        assertThat(writer.put(obs(Long.MAX_VALUE))).isTrue()
+    }
+
+    @Test
     fun `S2 같은 버전을 두 번 쓰면 두 번째는 건너뛴다`() {
         val first = writer.put(obs(5))
         val second = writer.put(obs(5))

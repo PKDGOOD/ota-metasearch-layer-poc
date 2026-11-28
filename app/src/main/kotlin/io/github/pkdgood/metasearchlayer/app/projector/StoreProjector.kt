@@ -39,6 +39,9 @@ class StoreProjector(
     @Volatile
     private var thread: Thread? = null
 
+    @Volatile
+    private var consumer: org.apache.kafka.clients.consumer.Consumer<String, String>? = null
+
     override fun start() {
         if (!running.compareAndSet(false, true)) return
         thread = Thread(::run, "store-projector").apply { start() }
@@ -46,13 +49,24 @@ class StoreProjector(
 
     override fun stop() {
         running.set(false)
-        thread?.join(5000)
+        consumer?.wakeup()
+        thread?.join()
         thread = null
     }
 
     override fun isRunning(): Boolean = running.get()
 
     private fun run() {
+        try {
+            consume()
+        } catch (e: Exception) {
+            log.error("[projector] 소비 스레드 종료: error={}", e.toString())
+        } finally {
+            running.set(false)
+        }
+    }
+
+    private fun consume() {
         val consumer = consumerFactory.createConsumer(
             groupId, null, null,
             Properties().apply {
@@ -60,6 +74,7 @@ class StoreProjector(
                 put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest")
             },
         )
+        this.consumer = consumer
         consumer.use {
             it.subscribe(listOf(topic))
             while (running.get()) {
@@ -70,8 +85,17 @@ class StoreProjector(
                     continue
                 }
                 if (records.isEmpty) continue
-                if (applyAll(decode(records.toList()))) it.commitSync()
+                if (applyAll(decode(records.toList()))) commit(it)
             }
+        }
+    }
+
+    /** 커밋이 실패해도 멈추지 않는다. 다시 받은 메시지는 버전 비교가 건너뛴다. */
+    private fun commit(consumer: org.apache.kafka.clients.consumer.Consumer<String, String>) {
+        try {
+            consumer.commitSync()
+        } catch (e: Exception) {
+            if (running.get()) log.warn("[projector] 커밋 실패, 계속 진행: error={}", e.toString())
         }
     }
 
