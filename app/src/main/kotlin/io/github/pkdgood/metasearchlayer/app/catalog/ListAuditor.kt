@@ -21,7 +21,7 @@ class ListAuditor(
     private val clock: Clock,
     @Qualifier(COVERAGE_EXECUTOR) private val coverageExecutor: Executor,
     @Value("\${metasearchlayer.audit.list-sample-rate:0.02}") private val listSampleRate: Double,
-    @Value("\${metasearchlayer.audit.coverage-sample-rate:0.002}") private val coverageSampleRate: Double,
+    @Value("\${metasearchlayer.audit.coverage-sample-rate:0.01}") private val coverageSampleRate: Double,
 ) {
     private val log = LoggerFactory.getLogger(ListAuditor::class.java)
 

@@ -76,6 +76,15 @@ class AuditTest {
     }
 
     @Test
+    fun `커버리지 표본율 기본값은 0점01이다`() {
+        assertThat(AuditProperties().coverageSampleRate).isEqualTo(0.01)
+        val value = io.github.pkdgood.metasearchlayer.app.catalog.ListAuditor::class.java.constructors.single()
+            .parameters.mapNotNull { it.getAnnotation(org.springframework.beans.factory.annotation.Value::class.java) }
+            .single { "coverage-sample-rate" in it.value }
+        assertThat(value.value).endsWith(":0.01}")
+    }
+
+    @Test
     fun `표본 추출은 requestId마다 결정적이고 비율에 가깝다`() {
         val sampler = AuditSampler(AuditProperties(listSampleRate = 0.1, coverageSampleRate = 0.0))
         val ids = (0 until 20_000).map { "req-$it" }

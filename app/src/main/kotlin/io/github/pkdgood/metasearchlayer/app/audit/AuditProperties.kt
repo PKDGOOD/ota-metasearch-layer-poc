@@ -7,5 +7,5 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 data class AuditProperties(
     val topic: String = "audit-events",
     val listSampleRate: Double = 0.02,
-    val coverageSampleRate: Double = 0.002,
+    val coverageSampleRate: Double = 0.01,
 )
