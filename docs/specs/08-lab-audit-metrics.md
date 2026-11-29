@@ -1,9 +1,11 @@
 # 08. 실험 실행기, 사후 대조, 지표
 
-모듈 `lab`, 패키지 `app.audit`, 디렉터리 `load/`, `scenarios/`. 범위는 1단계와 2단계다.
+모듈 `lab`, 패키지 `app.audit`, 디렉터리 `load/`, `scenarios/`. 범위는 1 ~ 3단계다.
 
 - 1단계: 리스트와 결제 확인의 측정, 불변식 I1·I2·I4와 품질 하한 Q1 ~ Q3의 판정, 계산선과 이론 한계, G1.
 - 2단계: 2단계 명세(04, 06, 07, 09)가 더한 지표(2절), 상세의 대조용 기록(1절), 이상선(작업 2-21), 리스트의 정직함과 가격 일치율(2-22), 부하 스크립트의 상세·서버 간 조회·필터(2-23), 판정 U1·U2·U4(2-24), 2단계 실험 2-25 ~ 2-33의 설정(4절).
+
+- 3단계(작업 3-1, 3-11): 앱 여러 대(`replicas`, 4.4, 5절)와 장애 격리 판정 I3(6.6). 규칙의 출처는 [10-stage3-core.md](10-stage3-core.md)다.
 
 각 절에서 2단계가 1단계와 달라지는 곳은 **2단계에서 바뀜** 또는 "(2단계)"로 표시한다. 1단계의 측정과 판정은 2단계에서도 그대로 쓴다.
 
@@ -377,7 +379,7 @@ assert: [I1, I2, I4, Q1, Q2, Q3, U1, U2, U4]
 - `faults`는 바뀌지 않는다. 한도 하락은 1단계의 `set: { limitPermits: <값> }`으로 건다. 6.4의 I2는 `limitPermits`가 직전 값보다 낮아지는 항목의 수를 센다.
 - `detailOnly`의 요청은 `demandToBudget`에서 `listRps`를 구하는 식에 들어가지 않는다. 따로 주는 양이다. 실제로 들어온 상세 요청은 계산선(`legacyCallsPerSec`)에 모두 들어간다.
 
-`assert`에는 I1, I2, I4, Q1, Q2, Q3, G1, U1, U2, U4, N1을 쓸 수 있다(2단계).
+`assert`에는 I1, I2, I4, Q1, Q2, Q3, G1, U1, U2, U4, N1을 쓸 수 있다(2단계). I3은 4.4에서 더한다.
 
 **`demandToBudget`의 식 (2단계에서 바뀜).** 상세와 서버 간 조회를 계산선에 넣는다(설계 3.12). 1단계 설정(상세와 서버 간 조회가 0)에서는 1단계 식과 같다.
 
@@ -395,6 +397,17 @@ demandToBudget = listRps × 한 사용자의 계산선 호출 ÷ Σ 공급사의
 6절의 `legacyCallsPerSec`은 같은 식에 실제 요청 수를 넣는다: 리스트(`metasearchlayer_list_seconds`의 수), 상세(`metasearchlayer_detail_requests_total`, 주기 재호출과 `detailOnly` 포함), 서버 간 조회(`metasearchlayer_partner_seconds`의 수), 결제 확인(`metasearchlayer_quote_total`).
 
 **규모.** 로컬 Docker 메모리는 8GB다. 1단계에서 숙소 2만(지역 40, 조합 후보 200)으로 수요 대 예산 비율 0.31일 때 Redis 485MB, mock 3.26GiB였고(`docs/results/stage-1-runlog.md` 1-42 실행 4), 숙소 5천(지역 10, 조합 후보 50)으로 비율 13.4일 때 Redis 279MB였다(1-45). 저장소 크기는 수집 대상인 (지역, 조합) 수 × 지역의 숙소 수에 비례하고, 비율이 높을수록 조회되는 조합이 늘어난다. 그래서 2단계 실험은 1-45의 규모를 기본으로 한다: 숙소 5천, 지역 10(지역당 500. S1의 묶음 250으로 나누어떨어진다, 07 문서 13절), 조합 후보 50, `storeMemoryCapMb` 512. 2-25의 스윕은 비율 10(X3의 최소선)까지만 돈다. 설계 B1의 "0.5 ~ 100"은 로컬에서 재지 않고, 결과 문서에 적는다. 규모를 줄인 결과는 추세만 유효하다(AS-15).
+
+### 4.4 3단계에서 더하는 필드 (작업 3-1, 3-11)
+
+| 필드 | 기본 | 넘기는 곳 | 검증 (어기면 종료 코드 2) |
+| --- | --- | --- | --- |
+| `replicas` | 1 | `docker compose up --scale app=<값>` (5절) | 1 이상의 정수. 0, 음수, 소수(1.5)는 오류 |
+| `assert`의 `I3` | - | - | `faults`에 장애 공급사가 없거나(6.6) 다른 공급사가 하나도 없으면 오류 |
+
+- `replicas`가 없으면 1이라 1단계와 2단계의 설정 파일은 그대로 읽힌다. 레플리카가 1이어도 부하는 `app-lb`를 거친다(1대와 3대의 경로를 같게).
+- `lab sweep … --param replicas --values 1,3`이 돈다(8절은 최상위 키도 바꾼다).
+- 실험 설정은 `scenarios/l1-replicas.yaml`(L1), `scenarios/f1-largest-outage.yaml`, `scenarios/f2-slow-death.yaml`(F1, F2)다. 값은 10 문서 5절의 표와 같다.
 
 ### 4.2 2단계 실험의 설정 예
 
@@ -462,7 +475,7 @@ assert: [I1, I2, I4, Q1, Q2, Q3, U1, U2, U4]
 ## 5. `lab run <설정 파일>`
 
 1. 설정을 읽고 검증한다.
-2. `deploy/compose.yaml`로 Redis, Kafka, Prometheus, `mock-supplier`, `app`을 띄운다. 시드와 데이터 규모, 수집 설정은 환경 변수로 넘긴다.
+2. `deploy/compose.yaml`로 Redis, Kafka, Prometheus, `mock-supplier`, `app`(`replicas`대), `app-lb`를 띄운다. 시드와 데이터 규모, 수집 설정은 환경 변수로 넘긴다.
 3. 모두 건강해질 때까지 기다린다(최대 2분).
 4. `POST /admin/reset`, 그리고 `supplierOverrides`를 `PUT /admin/suppliers/{sid}/chaos`로 건다.
 5. `warmStays`만큼 `seen:stays`에 넣고 `warmup` 동안 기다린다.
@@ -495,6 +508,18 @@ results/<name>-<yyyyMMdd-HHmmss>/
 | 6 | k6에 3.1의 변수를 더해 넘긴다 |
 | 7 | k6가 끝나자마자(30초를 기다리기 전) Redis의 `seen:stays`와 `demand:` 키를 `docker compose exec redis redis-cli`로 읽어 `redis-snapshot.json`에 쓴다(6.1). 그 뒤 30초 기다리고 1단계처럼 수집한다. 지표는 2.2와 2.3을 더한다 |
 | 8 | 6.1 ~ 6.5를 더한다 |
+
+**3단계에서 바뀜.**
+
+| 단계 | 바뀌는 것 |
+| --- | --- |
+| 2 | `docker compose up -d --build --scale app=<replicas> redis kafka prometheus mock-supplier app app-lb`. `replicas`가 2 이상이면 환경 변수 `APP_JAVA_OPTS=-Xmx1g`를 넘긴다(앱 셋, mock 3GB, Kafka, Redis가 로컬 Docker 8GB에 들어가야 한다). 1이면 넘기지 않아 2단계와 같다 |
+| 3 | `replicas`가 2 이상이면 건강 확인에 하나를 더한다: Prometheus의 `count(up{job="app"} == 1)`이 `replicas`와 같다. 최대 2분은 그대로. 1이면 앱 주소가 건강한 것으로 충분하다(2단계와 같다) |
+| 7 | 지표에 6.6의 값을 더한다(`replicasObserved`, `grantedByInstance`, `scorerHolders`, I3의 구간 값) |
+| 8 | 6.6의 판정과 `summary.json`의 새 값(7절) |
+| 결과 디렉터리 | `environment.json`에 `replicas`와 `APP_JAVA_OPTS` 값(넘기지 않았으면 null)을 적는다 |
+
+앱 지표는 인스턴스별로 긁히므로(`prometheus.yml`의 `dns_sd_configs`) `lab`은 앱 지표를 늘 집계해서 읽는다: 카운터와 히스토그램은 `sum`, `metasearchlayer_store_memory_bytes`는 `max(max_over_time(…))`, 일정 게이지는 `max by (sid)`와 `avg by (sid)`. 집계 없이 읽는 조회를 두지 않는다.
 
 결과 디렉터리에 `redis-snapshot.json`(읽은 `seen:stays`와 `demand:` 키 원본)이 더해진다. 크기는 조합 수 × 숙소 수에 비례한다(비율 10에서 수십 MB 안팎으로 어림).
 
@@ -748,6 +773,54 @@ N1 (NFR-1, 설계 3.2). 항목은 넷이다:
 
 구간은 G1과 같은 식으로 정한다. 버스트 모양은 `traffic.shape`나 `traffic.detailOnly.shape`(4절) 중 burst인 것 하나에서 온다. 둘 다 burst면 설정 오류다.
 
+### 6.6 3단계의 측정과 판정 (작업 3-1, 3-11)
+
+**앱 여러 대의 측정값** (`measures`, 7절)
+
+| 이름 | 계산 |
+| --- | --- |
+| `replicas` | 설정의 값 |
+| `replicasObserved` | 수집 시점의 `count(up{job="app"} == 1)` |
+| `budgetUtilization` | 공급사마다 `budgetGranted`의 등급 합 ÷ (`permits ÷ per초` × 부하 초). 보고만 한다 |
+| `grantedByInstance` | `sum by (sid, instance) (increase(metasearchlayer_budget_granted_total[run]))` |
+| `scorerHolders` | 공급사마다 `max_over_time((sum by (sid) (metasearchlayer_sync_scorer_held))[<run>s:5s])`(`max`)와 수집 시점의 `sum by (sid) (metasearchlayer_sync_scorer_held)`(`atEnd`) |
+
+**I2의 근거.** I2의 통과 조건은 바뀌지 않는다. 다만 통과로 끝난 I2에 아래가 하나라도 있으면 판정 불가(`pass: null`)로 바꾸고 `detail`에 이유를 적는다. 대수를 재지 못했거나 담당이 겹친 실행은 I2의 근거가 되지 못한다. 실패는 그대로 실패다.
+
+- `replicasObserved`가 `replicas`와 다르다
+- `scorerHolders`의 `max`가 1보다 크다
+- `replicas`가 2 이상인데 `replicasObserved`를 재지 못했거나, 공급사의 `scorerHolders`가 없다(지표를 못 읽음). `replicas`가 1이면 이 둘은 값이 없어도 통과를 막지 않는다(2단계 이전 결과와 같다)
+
+**I3 (장애 격리)**
+
+*장애 공급사와 다른 공급사.* `faults`의 항목 중 `set`에 아래 하나라도 있으면 그 공급사는 장애 공급사다. 나머지 공급사가 "다른 공급사" `O`다. `outage: true`, `latencyMultiplier`가 1보다 큼, `errorRate`가 프로필(과 `supplierOverrides`)의 값보다 큼. `limitPermits`, `changeRateMultiplier`만 바꾸는 항목은 장애가 아니다.
+
+*구간.* 부하 시작을 0으로 하고 `settle`은 30초다.
+
+| 구간 | 시작 | 끝 |
+| --- | --- | --- |
+| 평상시 `B` | `settle` | 장애 항목의 가장 이른 `at` (`t0`) |
+| 장애 `D` | `t0 + settle` | 장애 공급사마다 마지막 되돌림(`outage: false`, `latencyMultiplier ≤ 1`, `errorRate`가 프로필 값 이하, 그 공급사의 마지막 장애 항목보다 뒤)의 `at`을 구해 그 최댓값. 되돌림이 없는 공급사는 부하 끝 |
+
+*값.* `O`의 공급사 `s`마다 두 구간에서 `sid="s"`로 잰다(구간 조회는 6.5의 `windows`와 같은 방식).
+
+| 값 | 식 |
+| --- | --- |
+| 수집 처리량 `r(s)` | `sum(increase(metasearchlayer_sync_calls_total{outcome="ok"}[w]))` ÷ 구간 초 |
+| 결제 확인 지연 `q(s)` | `histogram_quantile(0.95, sum by (le) (increase(metasearchlayer_quote_seconds_bucket[w])))` |
+| 결제 확인 수 `n(s)` | `sum(increase(metasearchlayer_quote_seconds_count[w]))` |
+
+*통과 조건.* `O`의 모든 공급사에서 둘 다 만족한다. 나빠지는 쪽만 본다(10 문서 9절): 늘거나 빨라진 것은 통과다.
+
+- 수집: `r_D ≥ 0.9 × r_B`. 오차 없이 `10 × calls_D × sec_B ≥ 9 × calls_B × sec_D`
+- 결제: `q_D ≤ 1.1 × q_B + 50ms`. 오차 없이 `10 × q_D ≤ 11 × q_B + 500`(ms)
+
+*판정 불가.* 구간 하나라도 60초 미만, `calls_B = 0`, `n_B`나 `n_D`가 30 미만, Prometheus가 값을 주지 못함(빈 결과나 NaN). 하나라도 실패한 공급사가 있으면 판정 불가보다 실패가 먼저다.
+
+*설정 오류(종료 코드 2).* `assert`에 I3이 있는데 장애 공급사가 없거나 `O`가 비었다. 실행기는 compose를 띄우기 전에 확인한다.
+
+`faultEvidence`(7절)는 보고만 한다. 장애 공급사마다 `metasearchlayer_sync_calls_total{outcome="ok"}`의 초당 처리량과 `mocksupplier_response_seconds{sid}`의 p99(ms)를 두 구간에서 적는다. F1의 `outage`는 mock 지표에 잡히지 않아 비거나 낮게 나온다. 장애가 실제로 걸렸는지는 결과 문서에서 이 둘로 확인한다.
+
 ## 7. `summary.json`
 
 ```json
@@ -797,6 +870,23 @@ N1 (NFR-1, 설계 3.2). 항목은 넷이다:
 ```
 
 `windows`는 버스트 모양이 없으면 null이다. 1단계의 `supplierCallsPerSecBeforeBurst`, `supplierCallsPerSecDuringBurst`는 `windows`와 같은 값을 그대로 둔다.
+
+**3단계에서 더하는 것.** `measures`에 아래를 더한다(6.6). 값을 구할 수 없으면 null이고 I3을 `assert`하지 않으면 `i3`는 null이다.
+
+```json
+{
+  "replicas": 3, "replicasObserved": 3,
+  "budgetUtilization": { "S1": 0.0, "S2": 0.0 },
+  "grantedByInstance": { "S1": { "<instance>": 0 } },
+  "scorerHolders": { "S1": { "max": 1, "atEnd": 1 } },
+  "i3": {
+    "faulted": ["S1"], "baseline": { "fromSec": 30, "toSec": 240 }, "fault": { "fromSec": 270, "toSec": 480 },
+    "others": { "S2": { "syncOkPerSec": { "baseline": 0.0, "fault": 0.0 },
+                        "quoteP95Ms": { "baseline": 0, "fault": 0 }, "quotes": { "baseline": 0, "fault": 0 } } },
+    "faultEvidence": { "S1": { "syncOkPerSec": { "baseline": 0.0, "fault": 0.0 }, "mockResponseP99Ms": { "baseline": 0, "fault": 0 } } }
+  }
+}
+```
 
 표본이 너무 적으면(예: `coverageSnapshot`이 30 미만) 그 측정값을 쓰는 판정은 통과도 실패도 아닌 `"pass": null`로 두고 `detail`에 이유를 적는다. 이 경우 종료 코드는 1이다.
 
@@ -880,6 +970,13 @@ N1 (NFR-1, 설계 3.2). 항목은 넷이다:
 | K6 | 필터 뽑기 1만 번 | 항목 셋(`stars`, `minReview`, `subRegion`) 중 비지 않은 부분집합. `stars`는 1 ~ 5의 비지 않은 부분집합, `minReview`는 네 값 중 하나, `subRegion`은 `<지역>-s01` ~ `-s<SUB_REGION_MAX>`. 06 문서 1.1의 범위 안 |
 | K7 | `PARTNER_RATIO` 0.8, `LIST_RPS` 2, `SCROLL_MEAN` 3 | `partner` 시나리오의 도착 수 24 |
 | K8 | 스텁 서버(`load/stub-server.mjs`에 상세, 서버 간 조회, `refreshed`를 더함)로 1분 실행 | 세 시나리오가 모두 돌고 오류 0 (작업 2-23의 "로컬 1분 실행") |
+
+3단계 (`lab`의 단위 테스트. 가짜 `CommandRunner`, `PrometheusApi`). 상황과 기대는 10 문서 7절의 표가 정한다:
+
+| # | 대상 |
+| --- | --- |
+| RP5 ~ RP11 | `replicas`의 검증, `startStack`의 명령과 환경, 건강 확인, 앱 지표의 집계, `budgetUtilization`, I2의 근거, compose와 nginx와 Prometheus 설정 |
+| I3-1 ~ I3-10 | 장애 공급사와 구간, 통과 조건과 경계, 판정 불가, 설정 오류, 인스턴스별 시리즈의 합, 나빠지는 쪽만 보기, `faultEvidence` |
 
 ## 10. 설계와 다르게 정한 것 (2단계)
 
