@@ -13,6 +13,7 @@
 | `load/` | k6 스크립트 (JavaScript). Gradle 모듈이 아니다 | - |
 | `deploy/` | Compose 파일과 설정 | - |
 | `scenarios/` | 실험 설정 YAML | - |
+| `demo/` | 데모 화면 정적 파일(HTML, JS)과 결과 목록 스크립트. Gradle 모듈이 아니다. 공개 API만 부른다(5단계, `docs/demo-design.md`) | - |
 
 `app`과 `mock-supplier`는 서로 의존하지 않는다. 둘은 HTTP로만 만난다. `lab`은 `app`과 `mock-supplier`의 코드에 의존하지 않고 HTTP, Kafka, 명령 실행으로만 다룬다.
 

@@ -230,6 +230,16 @@
 | --- | --- | --- | --- |
 | 5-1 | 데모 화면 설계 문서: 화면 범위(홈, 리스트, 상세, 결제 진입, 실험 결과 보기), 화면이 부르는 API, 로컬에서 띄우는 방법 | `docs/demo-design.md` 승인 | 묶음 1 |
 | 5-2 | 5-1 승인 뒤 이 표에 작업을 정의 | 표 갱신 | 5-1 |
+| 5-3 | 지역 목록 API `GET /api/regions`(06 문서 3.1) | RG1, RG2 | 5-2 |
+| 5-4 | `demo/public` 뼈대: 해시 라우터, 홈 화면, API 호출 도우미(경과 시간), `deploy/demo/nginx.conf`와 Compose `demo` 서비스(프로파일) | `docker compose --profile demo up -d`로 홈이 뜨고 `/api/regions`, `/api/properties`가 넘어감 | 5-3 |
+| 5-5 | 리스트 화면: 무한 스크롤, 필터, 확인 시각, 응답 시간, 빈 리스트 안내(원인을 단정하지 않음) | 스텁 서버로 스크롤 3번에 중복 없음 | 5-4 |
+| 5-6 | 상세 화면: 공급사별 객실과 옵션, `refetch` 배지, 30초 재호출, 보임 여부 감지, 값 변경 강조 | 스텁 응답을 바꾸면 금액과 강조가 바뀜 | 5-4 |
+| 5-7 | 결제 진입 화면: `quote`, 네 결과의 표시, `refreshed`로 상세 다시 그리기, 유효 시간 카운트다운. 예약 확정은 하지 않음 | 스텁으로 `MATCH`, `CHANGED`, `SOLD_OUT`, `UNVERIFIED` 각각의 화면 | 5-6 |
+| 5-8 | 실험 결과 화면: `results/index.json` 쉘 스크립트, `summary.json` 카드와 판정표, `sweep.csv` 표, SVG. `demo/sample-results/`(2단계 결과가 나온 뒤 채움) | 예시 파일로 화면이 그려지고, 없으면 빈 상태 안내 | 5-4 |
+| 5-9 | 호출 계기판: Prometheus 질의와 막대(배포에서는 끔) | 스택이 뜬 상태에서 값이 보임. Prometheus가 없으면 숨김 | 5-4 |
+| 5-10 | 로컬 실행 문서: `demo/README.md`, 첫 장면 순서 | 새로 클론한 환경에서 명령대로 홈이 뜸 | 5-5 ~ 5-9 |
+
+묶음: DEMO-0(5-3, `app/.../catalog/**`), DEMO-A(5-4, 5-5), DEMO-B(5-6, 5-7), DEMO-C(5-8, 5-9, 5-10). DEMO-A ~ C의 경로는 `demo/**`, `deploy/demo/**`, `deploy/compose.yaml`의 `demo` 서비스. DEMO-B와 DEMO-C는 DEMO-A의 뼈대(5-4)가 머지된 뒤 나란히 진행한다. 화면 시험은 `load/stub-server.mjs`를 쓴다(읽기만).
 
 ## 6단계: 배포
 
