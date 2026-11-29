@@ -104,7 +104,7 @@ test('요청이 실패하면 오류를 남기고 같은 커서로 다시 시도�
   assert.equal(loader.state.error.message, 'boom');
   assert.equal(loader.state.items.length, 20);
   fail = false;
-  await loader.loadMore();
+  await loader.retry();
   assert.equal(loader.state.error, null);
   assert.equal(loader.state.items.length, 40);
 });
