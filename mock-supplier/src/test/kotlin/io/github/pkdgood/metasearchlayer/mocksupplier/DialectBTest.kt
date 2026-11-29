@@ -231,6 +231,13 @@ class DialectBTest : DialectBTestBase() {
     }
 
     @Test
+    fun `공급사 경로가 없는 a와 b 요청은 500이 아니라 일반 404다`() {
+        for (path in listOf("/a", "/b", "/a/", "/b/")) {
+            assertThat(get(path).status).isEqualTo(404)
+        }
+    }
+
+    @Test
     fun `방언 B의 공급사는 a 경로에서 404다`() {
         val reply = postA("/a/S2/rates", """{"hotelIds":["${hotelB()}"],"checkIn":"2027-01-10","nights":2,"adults":2,"children":0,"rateType":"A"}""")
 

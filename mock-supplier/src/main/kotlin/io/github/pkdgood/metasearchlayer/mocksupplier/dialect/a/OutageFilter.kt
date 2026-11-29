@@ -25,7 +25,7 @@ class OutageFilter(private val runtimes: SupplierRuntimes) : OncePerRequestFilte
 
     private fun sidOf(request: HttpServletRequest): String? {
         val parts = request.requestURI.split("/")
-        return if (parts.size >= 3 && parts[1] == "a" || parts[1] == "b") parts[2] else null
+        return if (parts.size >= 3 && (parts[1] == "a" || parts[1] == "b")) parts[2] else null
     }
 
     private companion object {
