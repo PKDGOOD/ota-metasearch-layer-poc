@@ -132,6 +132,8 @@ storeMemoryCapMb: 512
 assert: [I1, I2, I4, Q1, Q2, Q3]
 ```
 
+`assert`에는 I1, I2, I4, Q1, Q2, Q3, G1을 쓸 수 있다.
+
 `demandToBudget`에서 리스트 도착 수를 구하는 식:
 
 ```
@@ -185,6 +187,7 @@ results/<name>-<yyyyMMdd-HHmmss>/
 | `selectionFailureRate` | (`CHANGED` + `SOLD_OUT`) ÷ (`MATCH` + `CHANGED` + `SOLD_OUT`) |
 | `supplierCallsPerSec` | mock 지표 `mocksupplier_requests_total`의 실행 구간 평균. 공급사별 |
 | `pricesPerCall` | `metasearchlayer_projector_applied_total{result="applied"}` ÷ 공급사 호출 수 |
+| `supplierCallsPerSecBeforeBurst`, `supplierCallsPerSecDuringBurst` | `traffic.shape`이 burst일 때만. 평상시 구간과 버스트 유지 구간에서 `mocksupplier_requests_total`의 증가량(공급사 합) ÷ 구간 초. 구간은 아래 G1에서 정한다. burst가 아니거나 평상시 구간이 20초 미만이면 없다(null) |
 | `listP95Ms`, `quoteP95Ms` | 히스토그램에서 |
 | `legacyCallsPerSec` | 4절의 식에 실제 들어온 요청 수를 넣은 값 (계산선) |
 | `demandToBudgetActual` | `legacyCallsPerSec` ÷ 공급사 한도 합 |
@@ -209,6 +212,16 @@ theoreticalFreshness = (1 − exp(−Δ × T)) ÷ (Δ × T)
 | Q1 | `listInclusionTop80`이 0.95 이상이고 `emptyListWithBookable`이 0 |
 | Q2 | `reason`이 `NO_BUDGET`인 `QuoteRecord`가 0 |
 | Q3 | `metasearchlayer_store_memory_bytes`의 최댓값이 `storeMemoryCapMb` 이하 |
+| G1 | `traffic.shape`이 burst면, 버스트 전 평상시 구간과 버스트 유지 구간의 공급사 호출률(초당, 공급사 합)을 비교해 변화가 5% 이내(`abs(유지 − 평상시) ÷ 평상시 <= 0.05`. 평상시가 0이면 유지도 0일 때만 통과). 두 구간의 길이가 달라도 초당 호출률로 비교한다. 평상시 구간이 20초 미만이면 판정 불가. shape이 burst가 아니면 판정 불가 |
+
+G1의 구간(`load/browse.js`의 단계와 같다). `burst:<배수>:<도달 초>:<유지 초>`와 `DURATION`(초)에서 `pre = min(30, floor(DURATION ÷ 4))`로 두면, 부하 시작을 0초로 하여:
+
+| 구간 | 시작 | 끝 |
+| --- | --- | --- |
+| 평상시 | 0 | `pre` |
+| 버스트 유지 | `pre + 도달 초` | `pre + 도달 초 + 유지 초` |
+
+올라가는 구간(`pre`부터 `pre + 도달 초`)은 어느 쪽에도 넣지 않는다. `pre`가 20초 미만이면(`DURATION`이 80초 미만) 평상시 구간이 너무 짧아 판정 불가다. 비교하려는 것은 평상시에서 배수만큼 뛰어도 공급사 호출률이 같은지이므로 기준은 평상시 구간이다. 유지 구간도 10초(스크레이프 간격 5초의 2배) 미만이면 판정 불가다. 두 구간 중 어느 쪽이든 Prometheus가 값을 주지 못하면(결과가 비거나 NaN) 0으로 치지 않고 "측정 없음"으로 두어 판정 불가다. 변화 비교는 부동소수점 오차로 정확히 5%가 실패하지 않도록 호출 수를 교차 곱셈해 한다(`20 × abs(유지 호출 수 × 평상시 초 − 평상시 호출 수 × 유지 초) <= 평상시 호출 수 × 유지 초`). 예: `burst:100:10:300`, 10분이면 평상시 0 ~ 30초, 유지 40 ~ 340초.
 
 I4를 정답 가격과 직접 비교하지 않는 이유: 공급사는 가격 확인 응답을 유효 시간 동안 고정해 준다(03 문서). 그 값으로 진행한 결제는 그사이 가격이 변했어도 옳다. 확인할 것은 "응답한 금액이 공급사가 실제로 내준 금액인가"다.
 
@@ -222,6 +235,7 @@ I4를 정답 가격과 직접 비교하지 않는 이유: 공급사는 가격 �
     "emptyListWithBookable": 0, "selectionFailureRate": 0.0,
     "quoteCounts": { "MATCH": 0, "CHANGED": 0, "SOLD_OUT": 0, "UNVERIFIED": { "NO_BUDGET": 0 } },
     "supplierCallsPerSec": { "S1": 0.0 }, "pricesPerCall": 0.0,
+    "supplierCallsPerSecBeforeBurst": 0.0, "supplierCallsPerSecDuringBurst": 0.0,
     "listP95Ms": 0, "quoteP95Ms": 0,
     "legacyCallsPerSec": 0.0, "demandToBudgetActual": 0.0, "theoreticalFreshness": 0.0,
     "storeMemoryMaxBytes": 0, "samples": { "listSample": 0, "coverageSnapshot": 0, "quote": 0 }

@@ -38,6 +38,8 @@ data class Measured(
     val theoreticalFreshness: Double?,
     val storeMemoryMaxBytes: Double?,
     val samples: Map<String, Int>,
+    val supplierCallsPerSecBeforeBurst: Double? = null,
+    val supplierCallsPerSecDuringBurst: Double? = null,
 )
 
 data class Summary(
@@ -77,6 +79,8 @@ object Judge {
             selectionFailureRate = Measures.selectionFailureRate(counts),
             quoteCounts = counts,
             supplierCallsPerSec = callsPerSec,
+            supplierCallsPerSecBeforeBurst = metrics.burstCalls?.let { b -> b.baseline?.let { it / b.baselineSec } },
+            supplierCallsPerSecDuringBurst = metrics.burstCalls?.let { b -> b.hold?.let { it / b.holdSec } },
             pricesPerCall = if (totalCalls > 0) metrics.projectorAppliedInRun / totalCalls else null,
             listP95Ms = metrics.listP95Ms["all"],
             quoteP95Ms = metrics.quoteP95Ms,
@@ -94,6 +98,7 @@ object Judge {
             "Q1" to { q1(measured, config.minCoverageSnapshots, log.listSamplesWithoutFirstPage) },
             "Q2" to { q2(counts) },
             "Q3" to { q3(metrics, config.storeMemoryCapMb) },
+            "G1" to { g1(metrics.burstCalls) },
         )
         val verdicts = config.asserts.associateWith { gate(it, all.getValue(it)(), metrics.auditPublishFailed) }
         val pass = when {
@@ -173,6 +178,19 @@ object Judge {
     fun q2(counts: QuoteCounts): Verdict {
         val n = counts.unverified["NO_BUDGET"] ?: 0
         return Verdict(n == 0, "NO_BUDGET으로 확인하지 못한 결제 ${n}건")
+    }
+
+    /** 버스트 전 평상시 구간과 유지 구간의 공급사 호출률 변화가 5% 이내인지 본다(08 문서 6절). */
+    fun g1(burst: BurstCalls?): Verdict {
+        if (burst == null) return Verdict(null, "traffic.shape이 burst가 아니라 판정 불가")
+        val baselineCalls = burst.baseline ?: return Verdict(null, "평상시 구간(${burst.baselineSec}초)의 호출 수를 구하지 못해(20초 미만이거나 측정 없음) 판정 불가")
+        val holdCalls = burst.hold ?: return Verdict(null, "유지 구간(${burst.holdSec}초)의 호출 수를 구하지 못해(10초 미만이거나 측정 없음) 판정 불가")
+        val base = baselineCalls / burst.baselineSec
+        val during = holdCalls / burst.holdSec
+        // abs(유지 − 평상시) ÷ 평상시 <= 0.05를 초당 호출률 대신 호출 수의 교차 곱셈으로 비교해, 정확히 5%가 부동소수점 오차로 실패하지 않게 한다.
+        val diff = Math.abs(holdCalls * burst.baselineSec - baselineCalls * burst.holdSec)
+        val pass = 20 * diff <= baselineCalls * burst.holdSec
+        return Verdict(pass, "공급사 호출률 평상시 ${base}/s, 유지 ${during}/s(변화 5% 이내여야 함)")
     }
 
     fun q3(metrics: CollectedMetrics, capMb: Long): Verdict {

@@ -1,6 +1,7 @@
 package io.github.pkdgood.metasearchlayer.lab.run
 
 import com.sun.net.httpserver.HttpServer
+import io.github.pkdgood.metasearchlayer.lab.audit.BurstCalls
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import java.net.InetSocketAddress
@@ -114,5 +115,52 @@ class PrometheusTest {
         assertThat(m.outageBaselineIncomplete).containsExactlyInAnyOrder(0, 1)
         assertThat(m.listP95Ms.keys).contains("duringOutage0", "duringOutage1", "beforeOutage2")
         assertThat(m.listP95Ms.keys).doesNotContain("beforeOutage0", "beforeOutage1")
+    }
+
+    @Test
+    fun `버스트의 평상시 구간과 유지 구간의 공급사 호출 수를 따로 구한다`() {
+        val api = FakePrometheus(
+            listOf(
+                "sum(increase(mocksupplier_requests_total[30s]" to listOf(s(300.0)),
+                "sum(increase(mocksupplier_requests_total[300s]" to listOf(s(3000.0)),
+            ),
+        )
+
+        val m = MetricsCollector(api).collect(0, 600_000, emptyList(), burst = BurstWindows(0L..30_000L, 40_000L..340_000L))
+
+        assertThat(m.burstCalls).isEqualTo(BurstCalls(30.0, 300.0, 300.0, 3000.0))
+    }
+
+    @Test
+    fun `평상시 구간이 20초 미만이면 평상시 호출 수는 없다`() {
+        val m = MetricsCollector(FakePrometheus(emptyList())).collect(0, 600_000, emptyList(), burst = BurstWindows(0L..15_000L, 20_000L..40_000L))
+
+        assertThat(m.burstCalls?.baseline).isNull()
+        assertThat(m.burstCalls?.hold).isNull()
+    }
+
+    @Test
+    fun `스크레이프 자료가 없어 결과가 비면 0이 아니라 측정 없음이다`() {
+        val m = MetricsCollector(FakePrometheus(emptyList())).collect(0, 600_000, emptyList(), burst = BurstWindows(0L..30_000L, 40_000L..340_000L))
+
+        assertThat(m.burstCalls?.baseline).isNull()
+        assertThat(m.burstCalls?.hold).isNull()
+    }
+
+    @Test
+    fun `값이 NaN이면 측정 없음이고 유지 구간이 10초 미만이어도 없다`() {
+        val api = FakePrometheus(listOf("mocksupplier_requests_total" to listOf(s(Double.NaN))))
+
+        val m = MetricsCollector(api).collect(0, 600_000, emptyList(), burst = BurstWindows(0L..30_000L, 40_000L..49_000L))
+
+        assertThat(m.burstCalls?.baseline).isNull()
+        assertThat(m.burstCalls?.hold).isNull()
+    }
+
+    @Test
+    fun `shape이 burst가 아니면 버스트 호출 수를 구하지 않는다`() {
+        val m = MetricsCollector(FakePrometheus(emptyList())).collect(0, 600_000, emptyList())
+
+        assertThat(m.burstCalls).isNull()
     }
 }

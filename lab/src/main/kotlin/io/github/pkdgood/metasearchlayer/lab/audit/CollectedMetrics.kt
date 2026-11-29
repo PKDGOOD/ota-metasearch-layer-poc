@@ -22,4 +22,12 @@ data class CollectedMetrics(
     val auditPublishFailed: Map<String, Double> = emptyMap(),
     /** 직전 같은 길이의 기준 구간이 부하 구간 안에 온전히 없는 중단의 번호. 그 중단의 I1 p95 비교는 판정 불가다. */
     val outageBaselineIncomplete: Set<Int> = emptySet(),
+    /** `traffic.shape`이 burst일 때의 G1용 호출 수. burst가 아니면 null. */
+    val burstCalls: BurstCalls? = null,
 )
+
+/**
+ * 버스트 전 평상시 구간과 유지 구간의 공급사 호출 수(공급사 합)와 구간 길이(초). 길이가 달라 초당 호출률로 견준다.
+ * 구간이 너무 짧거나 Prometheus가 값을 주지 못하면(결과가 비거나 NaN) 그 구간의 호출 수는 null(측정 없음)이다.
+ */
+data class BurstCalls(val baselineSec: Double, val baseline: Double?, val holdSec: Double, val hold: Double?)

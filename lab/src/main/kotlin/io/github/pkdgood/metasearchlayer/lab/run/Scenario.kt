@@ -58,7 +58,7 @@ data class Scenario(
     val durationMs: Long get() = Durations.parseMs(duration)
 
     companion object {
-        private val knownAsserts = setOf("I1", "I2", "I4", "Q1", "Q2", "Q3")
+        private val knownAsserts = setOf("I1", "I2", "I4", "Q1", "Q2", "Q3", "G1")
         private val chaosKeys = setOf("latencyMultiplier", "errorRate", "limitPermits", "changeRateMultiplier", "outage")
 
         private val mapper: YAMLMapper = YAMLMapper.builder()
