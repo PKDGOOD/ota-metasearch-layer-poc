@@ -201,7 +201,7 @@ S1의 지연(중앙값 400ms, p99 3s, 03 문서 프로필)과 상한 1초로 어
 | `metasearchlayer_list_wait_total` | counter | `outcome` | `ListWait.await`의 결과 |
 | `metasearchlayer_list_wait_seconds` | histogram | - | 리스트 요청이 기다린 시간(`RECENT`, `DISABLED` 제외) |
 
-`metasearchlayer_list_seconds`는 기다린 시간을 포함하고, NFR-1의 리스트 p95(300ms)는 이 지표로 판정한다. 대기한 요청도 사용자가 겪은 응답 시간이기 때문이다. 기다리지 않은 요청만의 응답 시간은 참고 지표 `metasearchlayer_list_nowait_seconds`(histogram, 라벨 없음, 08 문서에 더할 것)로 따로 둔다.
+`metasearchlayer_list_seconds`는 기다린 시간을 포함하고, NFR-1의 리스트 p95(300ms)는 이 지표로 판정한다. 대기한 요청도 사용자가 겪은 응답 시간이기 때문이다. 기다리지 않은 요청만의 응답 시간은 참고 지표 `metasearchlayer_list_nowait_seconds`(histogram, 라벨 없음)로 따로 둔다. 두 지표 모두 버킷 경계 0.3초를 둔다(08 문서 2.2).
 
 **설정.**
 
@@ -265,6 +265,8 @@ POST /api/checkout/quote
 5. 발행이 실패해도 응답은 그대로 준다.
 6. 모든 확인에 대해 대조용 기록을 남긴다(08 문서).
 
+- 2단계: 요청 헤더 `X-Debug-Screen`(실험 전용, 08 문서 1.1)이 있으면 그 값을 `QuoteRecord.screenId`에 담는다. 헤더가 없으면 null이고 동작은 1단계와 같다. 응답에는 영향이 없다.
+
 규칙:
 
 - 확인하지 못한 가격으로 `MATCH`를 돌려주는 경로가 없어야 한다. 저장소의 값으로 대신 답하지 않는다.
@@ -296,7 +298,7 @@ POST /api/checkout/quote
 - 재조회가 응답 시간을 늘리는 것은 실패 응답(`CHANGED`, `SOLD_OUT`)뿐이다. `MATCH`의 응답 시간은 1단계와 같다.
 - 결과 판정(`MATCH`/`CHANGED`/`SOLD_OUT`)은 여전히 가격 확인 결과로만 한다. `refreshed`는 판정에 쓰지 않는다. 저장소의 값으로 `MATCH`를 답하는 경로는 여전히 없다.
 - 1단계 4항의 "옵션 단위 갱신"은 하지 않기로 정한다. `CHANGED`의 가격 확인 결과는 여전히 발행하지 않는다. 이어지는 전체 재조회가 요금 유형 단위의 관측을 발행해 저장소를 갈아 끼우므로 옵션 단위 관측이 필요 없다. 1단계의 품절 발행(Q3)은 그대로 둔다.
-- 대조용 기록(`QuoteRecord`)은 바꾸지 않는다.
+- 전체 재조회는 대조용 기록(`QuoteRecord`)의 형식을 바꾸지 않는다. 2단계에 더해지는 `screenId`, `checkedAtMs`는 08 문서 1.1의 것이고 전체 재조회와 무관하다. `refreshed`는 `DetailSample`을 남기지 않는다.
 
 `checkout`은 `app.detail`의 `DetailService`를 참조한다. `app.checkout`이 `PriceStore`를 알지 못한다는 1단계의 성질(저장값으로 답하는 경로가 없음)은 유지된다. `refreshed`의 값은 `app.detail`이 저장소에서 읽어 만든다.
 
@@ -354,9 +356,9 @@ GET /api/properties/{propertyId}?checkin=<yyyy-MM-dd>&nights=<1..7>&adults=<1..8
 - 리스트가 싣는 가격은 이 응답에서 같은 공급사의 가장 싼 옵션과 같은 값이다. 둘 다 같은 저장값을 같은 규칙(`SupplierStay.cheapest`)으로 읽는다(G3, U3).
 - 상세 요청에는 탐색 표시를 달지 않는다. 상세는 공급사 호출을 일으킬 수 있는 화면이다(I1의 "상세는 상한 시간 안에 응답"). 리스트의 `BrowseMarkerFilter`는 경로가 정확히 `/api/properties`일 때만 표시를 달므로 `/api/properties/{id}`에는 달리지 않는다.
 - 조회마다 수요 신호를 남긴다(FR-7). 기록하는 인터페이스와 채널 가중치는 07 문서(작업 2-6)를 따른다. 채널은 `detail`이다. (07 문서의 인터페이스 이름이 정해지면 그것을 쓴다)
-- 대조용 기록은 남기지 않는다. 상세의 표본(리스트의 정직함 U4, 가격 일치율 U3)은 08 문서의 사후 대조(작업 2-22)에서 정한다.
+- 실험 전용 헤더 `X-Debug-Screen`이 있는 요청은 응답을 만든 뒤 대조용 기록 `DetailSample`을 남긴다. `X-Debug-Listed`가 있으면 리스트에서 본 가격을 함께 담는다. 형식과 규칙은 08 문서 1.1. 헤더가 없으면 기록을 남기지 않는다. 기록은 응답을 늦추거나 실패시키지 않고, 헤더 값이 형식에 맞지 않아도 요청은 실패하지 않는다.
 
-**지표** (08 문서에 더할 것): `metasearchlayer_detail_seconds`(histogram, 라벨 없음). 재조회 지표는 09 문서 8절.
+**지표**: `metasearchlayer_detail_seconds`(histogram, 라벨 `refetched`(`true`, `false`): 그 요청이 재조회를 하나라도 시작하거나 합류했는지). 버킷 경계는 08 문서 2.2(0.3초와 `(wait-cap-ms + 100) ÷ 1000`초). 재조회 지표는 09 문서 8절.
 
 ## 5. 서버 간 조회 (2단계, 작업 2-10)
 
@@ -403,7 +405,7 @@ POST /api/partner/availability
 
 | 이름 | 종류 | 라벨 | 뜻 |
 | --- | --- | --- | --- |
-| `metasearchlayer_partner_seconds` | histogram | - | 응답 시간 |
+| `metasearchlayer_partner_seconds` | histogram | - | 응답 시간. 버킷 경계 `deadline-ms ÷ 1000`초(08 문서 2.2) |
 | `metasearchlayer_partner_items_total` | counter | `priced`(`true`, `false`) | 응답한 숙소 수. 가격 응답률(설계 3.3)의 원천 |
 | `metasearchlayer_partner_deadline_missed_total` | counter | - | 시한을 넘겨 모두 null로 답한 요청 |
 
