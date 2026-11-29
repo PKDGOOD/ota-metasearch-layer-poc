@@ -60,6 +60,21 @@ class ReplicasTest {
     }
 
     @Test
+    fun `lab sweep의 param replicas로 값마다 replicas를 바꿔 설정 사본을 만든다`() {
+        val seen = mutableListOf<Int>()
+        val runner = ScenarioRunner { file ->
+            seen += Scenario.parse(Files.readString(file)).replicaCount
+            RunOutcome(0, null)
+        }
+        val base = tmp.resolve("l1.yaml").also { Files.copy(Path.of("../scenarios/l1-replicas.yaml"), it) }
+
+        val code = Sweep(tmp, runner, VirtualPause()).run(base, "replicas", listOf("1", "3"), err = {})
+
+        assertThat(code).isEqualTo(0)
+        assertThat(seen).containsExactly(1, 3)
+    }
+
+    @Test
     fun `RP6 replicas 3이면 scale과 app-lb와 앱 힙 옵션을 넘기고 1이면 힙 옵션을 넘기지 않는다`() {
         val pause = VirtualPause()
         val three = FakeCommands(pause)
