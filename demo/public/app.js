@@ -3,6 +3,7 @@ import { startRouter } from './router.js';
 import { renderHome } from './home.js';
 import { renderList } from './list.js';
 import { renderResults } from './results.js';
+import { startMeter } from './meter.js';
 
 // 저장소 접근 자체가 던질 수 있으므로 loadClientId 안에서 잡도록 접근을 함수로 감싼다.
 const lazyStorage = {
@@ -25,3 +26,4 @@ startRouter({
 }, {
   notFound: () => { view.innerHTML = '<p class="error">없는 주소입니다. <a href="#/">홈으로</a></p>'; },
 });
+startMeter(document.getElementById('meter'));

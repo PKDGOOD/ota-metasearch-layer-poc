@@ -121,6 +121,7 @@ services:
       - "8088:80"
     depends_on:
       app: { condition: service_healthy }
+      prometheus: { condition: service_started }
     volumes:
       - ../demo/public:/usr/share/nginx/html:ro
       - ../results:/usr/share/nginx/html/results:ro

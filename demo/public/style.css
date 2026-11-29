@@ -31,3 +31,8 @@ button { cursor: pointer; }
 .scroll { overflow-x: auto; }
 .plot { max-width: 100%; margin-bottom: 8px; }
 header a.nav { margin-left: 16px; font-weight: 400; font-size: 14px; }
+.meter { border-top: 1px solid #ddd; padding-top: 8px; }
+.meter .zero { font-size: 16px; margin-bottom: 6px; }
+.zero.ok b, .zero.ok { color: #1b7f3b; } .zero.ng, .zero.ng b { color: #b00020; }
+.bar { position: relative; display: flex; align-items: center; gap: 8px; margin: 2px 0; }
+.bar span { width: 90px; } .bar i { display: block; height: 10px; background: #4a7bd0; min-width: 1px; } .bar b { font-weight: 400; font-variant-numeric: tabular-nums; }
