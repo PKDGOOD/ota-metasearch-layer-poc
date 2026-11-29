@@ -22,4 +22,12 @@ data class CollectedMetrics(
     val auditPublishFailed: Map<String, Double> = emptyMap(),
     /** 직전 같은 길이의 기준 구간이 부하 구간 안에 온전히 없는 중단의 번호. 그 중단의 I1 p95 비교는 판정 불가다. */
     val outageBaselineIncomplete: Set<Int> = emptySet(),
+    /** `traffic.shape`이 burst일 때의 G1용 호출 수. burst가 아니면 null. */
+    val burstCalls: BurstCalls? = null,
 )
+
+/**
+ * 버스트 직전과 유지 구간의 공급사 호출 수(공급사 합). 두 구간은 같은 길이 [holdSec]다.
+ * 직전 구간이 부하 구간 안에 온전히 없으면 [before]는 null이다.
+ */
+data class BurstCalls(val holdSec: Double, val before: Double?, val during: Double)

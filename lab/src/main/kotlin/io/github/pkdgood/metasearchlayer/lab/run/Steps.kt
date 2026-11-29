@@ -139,10 +139,14 @@ class LabSteps(
     fun collect(s: Scenario, window: LoadWindow, settleMs: Long = 30_000): Collected {
         pause.sleep(settleMs)
         val collectedAt = pause.nowMs()
-        val metrics = MetricsCollector(prometheus).collect(window.startMs, window.endMs, outageRanges(s, window), collectedAt)
+        val metrics = MetricsCollector(prometheus).collect(window.startMs, window.endMs, outageRanges(s, window), collectedAt, burstHold(s, window))
         // --keep으로 스택을 재사용하면 토픽에 이전 실행의 기록이 남아 있다. 이번 실행 구간의 기록만 쓴다.
         return Collected(metrics, AuditLog.inWindow(auditSource.readAll(), window.startMs, collectedAt))
     }
+
+    /** 버스트 유지 구간(절대 시각). `traffic.shape`이 burst가 아니면 null. */
+    fun burstHold(s: Scenario, window: LoadWindow): LongRange? =
+        BurstShape.holdRangeSec(s.traffic.shape, s.durationMs / 1000)?.let { (window.startMs + it.first * 1000)..(window.startMs + it.last * 1000) }
 
     /** `outage`를 켠 `faults`마다 그 구간(절대 시각). 같은 공급사의 다음 `outage: false`까지, 없으면 부하 끝까지. */
     fun outageRanges(s: Scenario, window: LoadWindow): List<LongRange> =

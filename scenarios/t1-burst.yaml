@@ -18,4 +18,4 @@ warmStays: 20
 warmup: 2m
 duration: 10m
 storeMemoryCapMb: 512
-assert: [I1, I2, I4]
+assert: [I1, I2, I4, G1]
