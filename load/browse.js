@@ -18,7 +18,7 @@ import { Counter } from 'k6/metrics';
 import exec from 'k6/execution';
 import {
   arrivalRate, rateUnitSec, buildStayUniverse, zipfCdf, pickIndex, parseDurationSec, regionId,
-  dwellMs, listedHeader, pickRoom, pickRefreshed, pickPartnerProperties, partnerStay, partnerRps,
+  dwellMs, nextRepoll, listedHeader, pickRoom, pickRefreshed, pickPartnerProperties, partnerStay, partnerRps,
   pickFilter, filterQuery, pageBucket,
 } from './lib.js';
 
@@ -168,19 +168,14 @@ function getDetail(propertyId, stay, clientId, screenId, listedValue) {
 }
 
 // 상세 화면 하나에 머문다(08 문서 3.1의 5). 첫 요청은 이미 보냈고, 머무는 시간 D 동안 REPOLL마다 같은 화면 ID로 다시 부른다.
-// X-Debug-Listed는 첫 요청에만 붙는다. 남은 시간이 REPOLL보다 짧으면 남은 시간만큼 쉬고 끝난다. 마지막으로 받은 응답을 돌려준다.
+// X-Debug-Listed는 첫 요청에만 붙는다. 머무름의 마감은 벽시계로 잡고 응답 시간도 머무름에 든다. 남은 시간이 REPOLL보다 짧으면 남은 시간만큼 쉬고 끝난다. 마지막으로 받은 응답을 돌려준다.
 function dwell(propertyId, stay, clientId, screenId, first) {
   let screen = first;
-  const total = dwellMs(dwellMeanMs, remainingMs());
-  let elapsed = 0;
+  const deadline = Date.now() + dwellMs(dwellMeanMs, remainingMs());
   for (;;) {
-    const left = total - elapsed;
-    if (left < repollMs) {
-      sleep(left / 1000);
-      return screen;
-    }
-    sleep(repollMs / 1000);
-    elapsed += repollMs;
+    const step = nextRepoll(deadline, Date.now(), repollMs);
+    if (step.sleepMs > 0) sleep(step.sleepMs / 1000);
+    if (!step.poll) return screen;
     screen = getDetail(propertyId, stay, clientId, screenId, null) || screen;
   }
 }

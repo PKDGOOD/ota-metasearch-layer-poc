@@ -90,6 +90,15 @@ export function dwellMs(meanMs, remainingMs, rand = Math.random) {
   return Math.max(0, Math.floor(Math.min(raw, 10 * meanMs, remainingMs)));
 }
 
+// 머무름의 다음 걸음. 마감(벽시계)까지 남은 시간으로 정한다: 0 이하면 쉬지도 다시 부르지도 않고,
+// repollMs보다 짧으면 남은 만큼 쉬고 끝나며, 아니면 repollMs 쉬고 다시 부른다. 응답 시간은 남은 시간에서 빠진다.
+export function nextRepoll(deadlineMs, nowMs, repollMs) {
+  const left = deadlineMs - nowMs;
+  if (left <= 0) return { sleepMs: 0, poll: false };
+  if (left < repollMs) return { sleepMs: left, poll: false };
+  return { sleepMs: repollMs, poll: true };
+}
+
 // X-Debug-Listed: <supplierId>|<totalMinor>|<confirmedAtMs>|<경과 ms>. 앞의 셋은 리스트 응답의 price 그대로.
 export function listedHeader(price, elapsedMs) {
   return `${price.supplierId}|${price.totalMinor}|${price.confirmedAtMs}|${Math.max(0, Math.floor(elapsedMs))}`;

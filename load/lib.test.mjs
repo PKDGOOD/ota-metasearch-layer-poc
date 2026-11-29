@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   arrivalRate, rateUnitSec, parseDurationSec, regionId,
-  mulberry32, dwellMs, listedHeader, pickRoom, pickRefreshed, pickPartnerProperties, partnerRps,
+  mulberry32, dwellMs, nextRepoll, listedHeader, pickRoom, pickRefreshed, pickPartnerProperties, partnerRps,
   pickFilter, filterQuery, pageBucket, partnerStay,
 } from './lib.js';
 
@@ -138,4 +138,31 @@ test('서버 간 조회의 조합은 내일 ~ 180일 뒤, 박수 1 ~ 7', () => {
     assert.ok(days >= 1 && days <= 180);
     assert.ok(s.nights >= 1 && s.nights <= 7);
   }
+});
+
+test('재호출 걸음: 남은 시간이 충분하면 REPOLL 쉬고 다시 부른다', () => {
+  assert.deepEqual(nextRepoll(100000, 0, 30000), { sleepMs: 30000, poll: true });
+});
+
+test('재호출 걸음: 남은 시간이 REPOLL보다 짧으면 남은 만큼 쉬고 끝낸다', () => {
+  assert.deepEqual(nextRepoll(100000, 80000, 30000), { sleepMs: 20000, poll: false });
+});
+
+test('재호출 걸음: 느린 응답으로 마감을 넘기면 쉬지도 다시 부르지도 않는다', () => {
+  assert.deepEqual(nextRepoll(100000, 100000, 30000), { sleepMs: 0, poll: false });
+  assert.deepEqual(nextRepoll(100000, 130000, 30000), { sleepMs: 0, poll: false });
+});
+
+test('재호출 걸음: 응답이 느려도 머무름 전체는 마감을 넘지 않는다', () => {
+  const total = 100000, repoll = 30000, responseMs = 20000;
+  let now = 0, polls = 0;
+  for (;;) {
+    const step = nextRepoll(total, now, repoll);
+    now += step.sleepMs;
+    if (!step.poll) break;
+    polls++;
+    now += responseMs;
+  }
+  assert.ok(now <= total + responseMs);
+  assert.equal(polls, 2);
 });
