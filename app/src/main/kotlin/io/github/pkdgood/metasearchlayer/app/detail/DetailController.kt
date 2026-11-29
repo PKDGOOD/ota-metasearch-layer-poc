@@ -4,6 +4,7 @@ import io.github.pkdgood.metasearchlayer.app.audit.RequestIdentity
 import io.github.pkdgood.metasearchlayer.core.model.Occupancy
 import io.github.pkdgood.metasearchlayer.core.model.PropertyId
 import io.github.pkdgood.metasearchlayer.core.model.StayQuery
+import org.slf4j.MDC
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.ExceptionHandler
@@ -40,10 +41,15 @@ class DetailController(
         val stay = parseStay(checkin, nights, adults, children)
         val clientId = RequestIdentity.clientId(clientIdHeader)
 
-        val view = service.detail(PropertyId(propertyId), stay, clientId)
+        val requestId = RequestIdentity.requestId(requestIdHeader)
+
+        // 상한 초과 로그(09 문서 3절)가 요청 ID를 찍도록 서비스 호출 동안만 MDC에 둔다
+        val view = MDC.putCloseable(DefaultDetailService.REQUEST_ID_KEY, requestId).use {
+            service.detail(PropertyId(propertyId), stay, clientId)
+        }
         val response = view.toResponse()
 
-        auditor.record(RequestIdentity.requestId(requestIdHeader), atMs, clientId, screenId, listed, stay.key, view)
+        auditor.record(requestId, atMs, clientId, screenId, listed, stay.key, view)
         return response
     }
 

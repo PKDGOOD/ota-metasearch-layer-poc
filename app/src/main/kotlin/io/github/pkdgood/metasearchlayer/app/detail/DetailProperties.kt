@@ -21,6 +21,8 @@ data class DetailProperties(
     val clientRefetchPerMinute: Int = 20,
     /** `flight:` 키의 RUNNING TTL. 소유자가 이 값의 3분의 1마다 연장한다(09 문서 4절) */
     val flightLeaseMs: Long = 2000,
+    /** 재조회를 기다린 뒤 두 번째 읽기와 응답에 남겨 두는 시간. 요청 하나의 마감 `D' = D + tail-ms`(09 문서 3절) */
+    val tailMs: Long = 50,
 ) {
     init {
         require(recheckThreshold in 0.0..1.0) { "recheck-threshold는 0 이상 1 이하여야 한다: $recheckThreshold" }
@@ -30,6 +32,7 @@ data class DetailProperties(
         require(piggybackMax >= 0) { "piggyback-max는 0 이상이어야 한다: $piggybackMax" }
         require(clientRefetchPerMinute >= 0) { "client-refetch-per-minute는 0 이상이어야 한다: $clientRefetchPerMinute" }
         require(flightLeaseMs >= 3) { "flight-lease-ms는 3 이상이어야 한다: $flightLeaseMs" }
+        require(tailMs >= 0) { "tail-ms는 0 이상이어야 한다: $tailMs" }
         require(waitCapMs > 0) { "wait-cap-ms는 0보다 커야 한다: $waitCapMs" }
     }
 }

@@ -113,12 +113,15 @@ class RefetchFlights(
     private fun remoteJoin(key: String) = Flight(joined = true) { deadline ->
         var result: RefetchResult? = null
         while (result == null) {
-            val record = try {
-                store.read(key)
+            // 키 읽기도 요청 스레드의 Redis 단계라 마감 D'를 넘지 않는다(09 문서 3절). 넘으면 상한에 닿은 것으로 본다.
+            val read = try {
+                BoundedCall.run(deadline + TimeUnit.MILLISECONDS.toNanos(props.tailMs) - System.nanoTime()) { store.read(key) }
             } catch (e: RuntimeException) {
-                null
+                Staged.Done(null)
             }
+            val record = (read as? Staged.Done)?.value
             result = when {
+                read is Staged.TimedOut -> RefetchResult(RefetchOutcome.TIMED_OUT, called = false)
                 record == null -> RefetchResult(RefetchOutcome.FAILED, called = false)
                 record.state != FlightState.RUNNING -> resultOf(record)
                 else -> {
