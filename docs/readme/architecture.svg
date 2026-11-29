@@ -1,16 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 990 500" width="990" height="500" role="img" aria-label="구조: 조회는 저장소, 공급사 호출은 게이트웨이 한 곳" font-family="-apple-system, BlinkMacSystemFont, 'Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Segoe UI', sans-serif">
 <defs><marker id="a-read" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f74b5"/></marker><marker id="a-call" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b4532a"/></marker><marker id="a-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b6b6b"/></marker></defs>
 <rect width="990" height="500" fill="#ffffff"/>
-<text x="40" y="40" font-size="13" fill="#6b6b6b" font-weight="600" text-anchor="start">손님 화면</text>
+<text x="40" y="40" font-size="13" fill="#6b6b6b" font-weight="600" text-anchor="start">사용자 화면</text>
 <rect x="40" y="56" width="210" height="50" rx="6" fill="#ffffff" stroke="#d9d9d9" stroke-width="1.2"/>
 <text x="145.0" y="77.0" font-size="14" fill="#1a1a1a" font-weight="600" text-anchor="middle">리스트</text>
-<text x="145.0" y="96.0" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="middle">저장값만 읽음</text>
+<text x="145.0" y="96.0" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="middle">저장값, 빈 첫 페이지만 대기</text>
 <rect x="40" y="122" width="210" height="50" rx="6" fill="#ffffff" stroke="#d9d9d9" stroke-width="1.2"/>
 <text x="145.0" y="143.0" font-size="14" fill="#1a1a1a" font-weight="600" text-anchor="middle">서버 간 조회</text>
 <text x="145.0" y="162.0" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="middle">저장값만 읽음</text>
 <rect x="40" y="206" width="210" height="50" rx="6" fill="#ffffff" stroke="#d9d9d9" stroke-width="1.2"/>
 <text x="145.0" y="227.0" font-size="14" fill="#1a1a1a" font-weight="600" text-anchor="middle">상세</text>
-<text x="145.0" y="246.0" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="middle">낡았을 때만 다시 물음</text>
+<text x="145.0" y="246.0" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="middle">달라졌을 확률 높을 때만 물음</text>
 <rect x="40" y="272" width="210" height="50" rx="6" fill="#ffffff" stroke="#d9d9d9" stroke-width="1.2"/>
 <text x="145.0" y="293.0" font-size="14" fill="#1a1a1a" font-weight="600" text-anchor="middle">결제 확인</text>
 <text x="145.0" y="312.0" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="middle">항상 공급사에 확인</text>
@@ -39,6 +39,8 @@
 <path d="M250,147 H300 V124 H356" fill="none" stroke="#2f74b5" stroke-width="2" marker-end="url(#a-read)"/>
 <path d="M250,231 H696" fill="none" stroke="#b4532a" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#a-call)"/>
 <path d="M250,297 H696" fill="none" stroke="#b4532a" stroke-width="2" marker-end="url(#a-call)"/>
+<path d="M250,95 H320 V184 H696" fill="none" stroke="#b4532a" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#a-call)"/>
+<text x="400" y="178" font-size="11" fill="#b4532a" font-weight="400" text-anchor="start">빈 첫 페이지만 (리스트 대기)</text>
 <path d="M590,407 H825 V344" fill="none" stroke="#b4532a" stroke-width="2" marker-end="url(#a-call)"/>
 <path d="M825,160 V90" fill="none" stroke="#b4532a" stroke-width="2" marker-end="url(#a-call)"/>
 <path d="M728,160 V118 H594" fill="none" stroke="#6b6b6b" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#a-muted)"/>
