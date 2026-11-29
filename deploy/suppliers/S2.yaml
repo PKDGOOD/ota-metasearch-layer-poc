@@ -1,0 +1,11 @@
+id: S2
+dialect: b
+share: 0.35
+batchSize: 1
+rateTypes: [A]
+limit: { kind: rate, permits: 10, per: 1s, windowAligned: true, blockFor: 60s }
+latency: { p50: 100ms, p99: 500ms }
+errorRate: 0.005
+changeRatePerHour: 0.05
+auth: { key: "test-key-s2" }                 # 시험용 값
+baseUrl: "http://mock-supplier:8081"
