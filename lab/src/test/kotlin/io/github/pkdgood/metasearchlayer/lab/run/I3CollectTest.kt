@@ -55,8 +55,10 @@ class I3CollectTest {
             assertThat(s.replicaCount).describedAs(file).isEqualTo(1)
             assertThat(s.duration).describedAs(file).isEqualTo(duration)
             assertThat(s.assert).describedAs(file).containsExactly("I1", "I2", "I3", "I4")
-            assertThat(s.traffic.checkoutRatio).describedAs(file).isEqualTo(0.2)
-            assertThat(s.traffic.detailRatio).describedAs(file).isEqualTo(0.0)
+            assertThat(s.traffic.checkoutRatio).describedAs(file).isEqualTo(0.5)
+            assertThat(s.traffic.detailRatio).describedAs(file).isEqualTo(0.5)
+            assertThat(s.traffic.dwellMeanMs).describedAs(file).isEqualTo(5_000)
+            assertThat(s.traffic.repollMs).describedAs(file).isEqualTo(30_000)
             assertThat(s.traffic.demandToBudget).describedAs(file).isEqualTo(1.0)
             assertThat(s.data).describedAs(file).isEqualTo(DataSpec(5000, 10, 180, 0.2))
             assertThat(s.warmupMs).describedAs(file).isEqualTo(60_000)
@@ -133,6 +135,24 @@ class I3CollectTest {
 
         assertThat(m.baseline.getValue("S2").syncOkCalls).isNull()
         assertThat(I3.verdict(plan, m).pass).isNull()
+    }
+
+    @Test
+    fun `I3-11 S2의 결제 확인 시리즈만 없고 전체 결제 확인 수가 있으면 S2는 0건이고 판정 불가 이유는 건수다`() {
+        val api = TwoInstances(
+            mapOf(
+                "metasearchlayer_sync_calls_total{sid=\"S2\"" to 1000.0,
+                "metasearchlayer_quote_seconds_count[" to 500.0,
+            ),
+        )
+
+        val m = MetricsCollector(api).collect(0, 600_000, emptyList(), evalAtMs = 630_000, i3 = plan).stage3.i3!!
+        val verdict = I3.verdict(plan, m)
+
+        assertThat(m.baseline.getValue("S2").quotes).isEqualTo(0.0)
+        assertThat(m.fault.getValue("S2").quotes).isEqualTo(0.0)
+        assertThat(verdict.pass).isNull()
+        assertThat(verdict.detail).contains("S2 결제 확인 0건, 0건").doesNotContain("읽지 못함")
     }
 
     @Test

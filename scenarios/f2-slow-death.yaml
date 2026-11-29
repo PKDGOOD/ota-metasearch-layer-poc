@@ -11,8 +11,10 @@ traffic:
   comboZipf: 1.2
   stayUniverse: 50
   scrollMean: 3
-  checkoutRatio: 0.2
-  detailRatio: 0
+  checkoutRatio: 0.5
+  detailRatio: 0.5
+  dwellMean: 5s
+  repoll: 30s
   partnerRatio: 0
 legacyModel: { callsPerListPage: 2, callsPerDetail: auto, callsPerPartnerRequest: 1, cacheHit: 0.7 }
 prices: { skew: 1.0 }

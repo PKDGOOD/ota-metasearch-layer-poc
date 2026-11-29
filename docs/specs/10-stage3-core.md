@@ -119,7 +119,8 @@ server {
 
 - 매 주기 `holdsScorer`의 결과를 게이지에 쓴다.
 - 직전 주기에 담당이었는데 이번에 아니면, 이 인스턴스의 `metasearchlayer_sync_targets{sid}`, `metasearchlayer_sync_observation_rate{sid}`를 레지스트리에서 지운다(`MeterRegistry.remove`). 낡은 값이 남지 않게 한다. 로그 `[sync] 일정 계산 담당 놓침: sid= instance=`를 남긴다.
-- 일정 계산 한 번의 시간을 재서 `scorer` TTL(10초)의 절반을 넘으면 경고 로그 `[sync] 일정 계산이 김: sid= ms=`를 남긴다. 연장이나 펜싱(07 문서 13절)은 이 로그가 실험에서 나오면 후속에서 한다.
+- 일정 계산 한 번의 시간을 재서 `scorer` TTL(10초)의 절반을 넘으면 경고 로그 `[sync] 일정 계산이 김: sid= ms=`를 남긴다.
+- 계산하는 동안 TTL의 1/3마다 임대를 늘리고, 늘리지 못하면 다음 조합을 쓰기 전에 멈추고 담당 놓침으로 처리한다(07 문서 3절). L1 앱 3대 실행(`l1-replicas-20261129-192544`)에서 S1 계산이 8 ~ 19초 걸려 키가 계산 중에 풀렸고, 다른 인스턴스가 키를 잡아 계산이 실제로 겹쳤다(`scorerHolders.max` 2). 그래서 연장을 넣었다.
 
 `lab`이 읽는 것(5.2의 `scorerHolders`): 공급사마다 `max_over_time((sum by (sid) (metasearchlayer_sync_scorer_held))[<run>s:5s])`와 수집 시점의 `sum by (sid) (metasearchlayer_sync_scorer_held)`.
 
@@ -270,8 +271,10 @@ traffic:
   comboZipf: 1.2
   stayUniverse: 50
   scrollMean: 3
-  checkoutRatio: 0.2
-  detailRatio: 0
+  checkoutRatio: 0.5
+  detailRatio: 0.5
+  dwellMean: 5s
+  repoll: 30s
   partnerRatio: 0
 legacyModel: { callsPerListPage: 2, callsPerDetail: auto, callsPerPartnerRequest: 1, cacheHit: 0.7 }
 prices: { skew: 1.0 }
@@ -284,9 +287,11 @@ storeMemoryCapMb: 512
 assert: [I1, I2, I3, I4]
 ```
 
-- `detailRatio: 0`, `checkoutRatio: 0.2`: I3의 결제 확인 지연을 S2만으로 재려면 S2 결제 확인이 구간마다 30건 이상 있어야 한다(6절). 1단계 흐름(리스트를 보고 5 ~ 30초 뒤 결제 확인)은 상세에 머무는 시간(2분)이 없어 구간 안에 결제 확인이 고르게 들어온다. 어림: 비율 1에서 한 사용자의 계산선 호출은 `3 × 2 × 0.3 + 0.2 = 2.0`, 한도 합 초당 20이라 `listRps` ≈ 10, 결제 확인 초당 약 2. S2로 가는 몫을 약 1/6으로 어림하면 초당 0.33, 210초 구간에 약 70건. 30건에 못 미쳐 판정 불가가 나오면 `checkoutRatio`를 올리고 실행 기록에 적는다.
+- `detailRatio: 0.5`, `checkoutRatio: 0.5`, `dwellMean: 5s`: I3의 결제 확인 지연을 S2만으로 재려면 S2 결제 확인이 구간마다 30건 이상 있어야 한다(6절). 상세 흐름(상세를 열고 가장 싼 옵션으로 결제 확인)을 쓰고, 머무는 시간을 5초로 줄여 결제 확인이 구간 안에 고르게 들어오게 한다. 비율이 같아 상세를 연 사용자는 모두 결제 확인을 한다.
+  - 처음에는 1단계 흐름(`detailRatio: 0`, 리스트에 보인 가격으로 결제 확인)에서 S2 몫을 약 1/6으로 어림했다. F1 실행(`f1-largest-outage-20261129-193430`)에서 리스트에 S2 가격이 보인 것은 표본 19,964개 중 33개(0.17%)였고, 결제 확인 1,156건 중 S2는 1건이었다. S2는 초당 10, 묶음 1이라 저장소에 새 값이 적어 리스트의 최저가가 되는 일이 드물다. `checkoutRatio`를 1로 올려도 몇 건이다.
+  - 상세 흐름에서는 상세가 S2 값을 다시 받아 오므로 S2가 가장 싼 옵션이 되는 일이 잦다. L1 실행(`l1-replicas-20261129-192544`)에서 결제 확인 97건 중 S2가 11건(11%)이었다. 어림: 비율 1에서 한 사용자의 계산선 호출은 `(3 × 2 + 0.5 × (1 + 5/30) × 1.35) × 0.3 + 0.5 ≈ 2.54`(`callsPerDetail: auto`는 1.35), 한도 합 초당 20이라 `listRps`(사용자 초당) ≈ 7.9, 결제 확인 초당 약 3.9, S2 몫 11%면 초당 0.43, 210초 구간에 약 90건이다. 이전 흐름의 `listRps` ≈ 10은 F1 실행의 리스트 요청 초당 28.8(= 10 × `scrollMean` 3 근처)과 결제 확인 초당 1.93으로 맞았다. 실행 결과로 다시 본다. 30건에 못 미치면 두 비율을 함께 올리고 실행 기록에 적는다.
 - `replicas: 1`: I3는 공급사 사이의 격리를 본다. 앱 대수는 L1이 따로 본다. 둘을 섞으면 결과가 갈렸을 때 원인을 가를 수 없다. 앱 3대와 장애를 함께 거는 것은 P3의 복합 시험이다.
-- Q2를 넣지 않는 이유는 3.5. Q1, Q3, U1 ~ U4도 넣지 않는다(상세 흐름이 없다).
+- Q2를 넣지 않는 이유는 3.5. Q1, Q3, U1 ~ U4도 넣지 않는다(상세 흐름은 S2 결제 확인 수를 채우려고 쓸 뿐이고, 이 실험이 재는 것이 아니다).
 
 **F1 (가장 큰 공급사 중단)**, `scenarios/f1-largest-outage.yaml`:
 
@@ -357,6 +362,8 @@ faults:
 
 **판정 불가.** 구간 하나라도 60초 미만, `calls_B = 0`, `n_B` 또는 `n_D`가 30 미만, Prometheus가 값을 주지 못함(빈 결과나 NaN).
 
+공급사 `s`의 결제 확인 시리즈가 구간에서 비어도 `sid` 없이 센 `sum(increase(metasearchlayer_quote_seconds_count[w]))`에 값이 있으면 `n(s)`는 0이다(재어 본 0건. 결제 확인이 한 번도 없으면 시리즈가 생기지 않는다). 이때 `detail`은 "지표를 읽지 못함"이 아니라 건수 부족으로 적는다. 둘 다 판정 불가인 것은 같다.
+
 **설정 오류(종료 코드 2).** `assert`에 I3가 있는데 장애 공급사가 없거나 `O`가 비었다.
 
 `summary.json`의 `measures`에 더한다:
@@ -396,6 +403,8 @@ faults:
 | --- | --- | --- |
 | RP1 | `UniformScheduler` 둘(인스턴스 ID가 다름)이 같은 Redis로 `runOnce` | 하나만 `true`. `scorer_held`는 한쪽 1, 다른 쪽 0 |
 | RP2 | RP1에서 담당이 키를 잃고(키를 지움) 다른 쪽이 잡음 | 예전 담당의 `scorer_held` 0, 그 인스턴스의 `sync_targets`, `sync_observation_rate`{sid} 시리즈가 레지스트리에 없음 |
+| RP12 | TTL 300ms, 계산 한 번이 1초 넘게 걸리는 담당. 계산 도중 다른 인스턴스가 `runOnce` | 다른 쪽은 `false`. 계산이 끝난 뒤에도 키가 담당의 것 |
+| RP13 | RP12에서 계산 도중 키를 다른 인스턴스 ID로 바꿈 | 담당의 `runOnce`가 `false`, `scorer_held` 0, 바꾼 뒤의 조합은 `items`에 쓰지 않음 |
 | RP3 | `LeasingBudgetClient` 셋(인스턴스 셋)이 같은 Redis에서 S1 설정으로 3분간 `BACKGROUND`를 쉬지 않고, `CHECKOUT`을 초당 1번 요청 | 시계에 맞춘 어느 1분 구간에서도 셋이 받은 합이 600 이하. 받은 합이 `burst + ratePerSec × 경과초` 이하. `@Tag("slow")` |
 | RP4 | RP3을 S2 설정(초당 10, 1초 구간)으로 30초 | 어느 1초 구간에서도 합이 10 이하. `@Tag("slow")` |
 
@@ -422,6 +431,7 @@ I3 (`lab.audit`, 가짜 지표):
 | I3-5 | 수집은 통과, `q_B` 0.40초, `q_D` 0.49초 / 0.50초 | 통과 / 실패 |
 | I3-6 | `n_D` 29 | 판정 불가 |
 | I3-7 | `calls_B` 0 / 구간 하나가 59초 / Prometheus 결과가 빔 | 판정 불가 |
+| I3-11 | S2의 결제 확인 시리즈만 비고 전체 결제 확인 수는 있음 | S2의 `quotes`가 0, 판정 불가, `detail`에 "0건"("읽지 못함"이 아님) |
 | I3-8 | 인스턴스 둘의 시리즈가 나뉘어 옴 | 합으로 계산(I3-4와 같은 결과) |
 | I3-9 | `D` 동안 S2 수집이 늘어남(`r_D = 1.5 × r_B`), 결제 지연이 줄어듦 | 통과(나빠지는 쪽만 본다) |
 | I3-10 | `faultEvidence` | 장애 공급사의 `syncOkPerSec`, `mockResponseP99Ms`가 두 구간 값으로 채워짐. 판정에 쓰지 않음 |
