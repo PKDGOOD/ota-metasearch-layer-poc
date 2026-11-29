@@ -134,4 +134,17 @@ html, body { overflow-x: hidden; }
   .slide { flex-basis: 88%; height: 240px; }
   .summary { flex-direction: column; } .summary-photo { width: 100%; }
 }
+/* 실시간 성능 창 */
+.hud { position: fixed; right: 12px; bottom: 12px; z-index: 20; width: 260px; padding: 8px 10px; background: rgba(17, 17, 17, 0.82); color: #f2f0ec; border-radius: 4px; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.hud-head { display: flex; justify-content: space-between; align-items: center; }
+.hud-head b { color: var(--accent); letter-spacing: 0.15em; }
+.hud button { padding: 0 8px; font-size: 11px; background: transparent; color: #f2f0ec; border: 1px solid #777; border-radius: 2px; }
+.hud-body { margin-top: 4px; }
+.hud-row { display: flex; justify-content: space-between; gap: 8px; }
+.hud-label { margin-top: 4px; color: #aaa; }
+.hud-sup { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hud-sup span { width: 22px; } .hud-sup i { display: block; height: 6px; background: var(--accent); min-width: 1px; max-width: 90px; } .hud-sup b { font-weight: 400; }
+.hud-sup small { color: #aaa; margin-left: auto; font-size: 11px; }
+.hud-ok { color: #6fcf8e; } .hud-ng { color: #ff7b72; } .hud-na { color: #aaa; }
+@media (max-width: 560px) { .hud { width: 220px; right: 6px; bottom: 6px; } }
 .more { display: inline-block; margin-top: 12px; font-size: 14px; font-weight: 700; }
