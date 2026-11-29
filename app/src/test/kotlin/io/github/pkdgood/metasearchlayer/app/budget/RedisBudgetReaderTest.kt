@@ -32,7 +32,7 @@ class RedisBudgetReaderTest(
     fun `L10 빈 키면 상한 한도로 계산한 BACKGROUND 몫을 돌려준다`() {
         val rate = reader.backgroundRatePerSec(newSupplier())
 
-        assertThat(rate).isCloseTo(9.83 * 0.85, within(0.01))
+        assertThat(rate).isCloseTo(9.83 * 0.75, within(0.01))
     }
 
     @Test
@@ -42,7 +42,7 @@ class RedisBudgetReaderTest(
 
         val rate = reader.backgroundRatePerSec(sid)
 
-        assertThat(rate).isCloseTo(s1.ratePerSec(300) * 0.85, within(1e-9))
+        assertThat(rate).isCloseTo(s1.ratePerSec(300) * 0.75, within(1e-9))
     }
 
     @Test
@@ -53,7 +53,7 @@ class RedisBudgetReaderTest(
         val afterBlock = RedisBudgetReader(redis, { s1 }, Clock.fixed(Instant.ofEpochMilli(nowMs + 1), ZoneOffset.UTC))
 
         assertThat(reader.backgroundRatePerSec(sid)).isZero()
-        assertThat(afterBlock.backgroundRatePerSec(sid)).isCloseTo(9.83 * 0.85, within(0.01))
+        assertThat(afterBlock.backgroundRatePerSec(sid)).isCloseTo(9.83 * 0.75, within(0.01))
     }
 
     @Test
@@ -63,7 +63,7 @@ class RedisBudgetReaderTest(
 
         val rate = unreachable.backgroundRatePerSec(newSupplier())
 
-        assertThat(rate).isCloseTo(9.83 * 0.85, within(0.01))
+        assertThat(rate).isCloseTo(9.83 * 0.75, within(0.01))
         factory.destroy()
     }
 }

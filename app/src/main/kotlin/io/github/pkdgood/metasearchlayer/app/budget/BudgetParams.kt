@@ -45,11 +45,14 @@ data class BudgetParams(
     val detailShare: Double = DEFAULT_DETAIL_SHARE,
     val listWaitShare: Double = DEFAULT_LIST_WAIT_SHARE,
     val adapt: AdaptParams = AdaptParams(),
+    /** 그 공급사의 요금 유형 수 T(능력 선언의 rateTypes 크기). DETAIL, LIST_WAIT 칸의 최소 크기(04 문서 1절) */
+    val rateTypes: Int = 1,
 ) {
     init {
         require(permits >= 1) { "permits는 1 이상이어야 한다: $permits" }
         require(!windowAligned || permits >= 2) { "windowAligned 한도의 permits는 2 이상이어야 한다: $permits" }
         require(perMs > 0) { "per는 0보다 길어야 한다: ${perMs}ms" }
+        require(rateTypes >= 1) { "rateTypes는 1 이상이어야 한다: $rateTypes" }
         require(checkoutFloor >= 0) { "checkoutFloor는 0 이상이어야 한다: $checkoutFloor" }
         require(detailShare >= 0 && listWaitShare >= 0 && detailShare + listWaitShare < 1) {
             "몫(detail=$detailShare, listWait=$listWaitShare)은 0 이상이고 합이 1 미만이어야 한다"
@@ -73,8 +76,8 @@ data class BudgetParams(
         val burst = burst(p)
         val room = (burst - 1).toDouble()
         val capC = min(checkoutFloor.toDouble(), room)
-        val capD = if (detailShare > 0) min(max(1.0, detailShare * burst), room - capC) else 0.0
-        val capL = if (listWaitShare > 0) min(max(1.0, listWaitShare * burst), room - capC - capD) else 0.0
+        val capD = if (detailShare > 0) min(max(rateTypes.toDouble(), detailShare * burst), room - capC) else 0.0
+        val capL = if (listWaitShare > 0) min(max(rateTypes.toDouble(), listWaitShare * burst), room - capC - capD) else 0.0
         return BudgetCaps(capC, capD, capL, burst - capC - capD - capL)
     }
 
@@ -93,7 +96,7 @@ data class BudgetParams(
 
     companion object {
         const val DEFAULT_DETAIL_SHARE = 0.1
-        const val DEFAULT_LIST_WAIT_SHARE = 0.05
+        const val DEFAULT_LIST_WAIT_SHARE = 0.15
         private const val EPS = 1e-9
 
         private fun floorEps(x: Double): Int = floor(x + EPS).toInt()
@@ -106,6 +109,7 @@ data class BudgetParams(
             detailShare: Double = DEFAULT_DETAIL_SHARE,
             listWaitShare: Double = DEFAULT_LIST_WAIT_SHARE,
             adapt: AdaptParams = AdaptParams(),
+            rateTypes: Int = 1,
         ): BudgetParams = BudgetParams(
             permits = limit.permits,
             perMs = limit.per.toMillis(),
@@ -114,6 +118,7 @@ data class BudgetParams(
             detailShare = detailShare,
             listWaitShare = listWaitShare,
             adapt = adapt,
+            rateTypes = rateTypes,
         )
     }
 }
