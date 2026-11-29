@@ -28,6 +28,6 @@ data class CollectedMetrics(
 
 /**
  * 버스트 전 평상시 구간과 유지 구간의 공급사 호출 수(공급사 합)와 구간 길이(초). 길이가 달라 초당 호출률로 견준다.
- * 평상시 구간이 너무 짧아 쓰지 않으면 [baseline]은 null이다.
+ * 구간이 너무 짧거나 Prometheus가 값을 주지 못하면(결과가 비거나 NaN) 그 구간의 호출 수는 null(측정 없음)이다.
  */
-data class BurstCalls(val baselineSec: Double, val baseline: Double?, val holdSec: Double, val hold: Double)
+data class BurstCalls(val baselineSec: Double, val baseline: Double?, val holdSec: Double, val hold: Double?)

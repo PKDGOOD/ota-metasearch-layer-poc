@@ -85,15 +85,17 @@ class MetricsCollector(private val api: PrometheusApi) {
 
     private fun burstCalls(w: BurstWindows, evalAtMs: Long): BurstCalls {
         val baselineSec = (w.baseline.last - w.baseline.first) / 1000.0
+        val holdSec = (w.hold.last - w.hold.first) / 1000.0
         val baseline = if (baselineSec < BurstShape.MIN_BASELINE_SEC) null else supplierCalls(w.baseline.first, w.baseline.last, evalAtMs)
-        return BurstCalls(baselineSec, baseline, (w.hold.last - w.hold.first) / 1000.0, supplierCalls(w.hold.first, w.hold.last, evalAtMs))
+        val hold = if (holdSec < BurstShape.MIN_HOLD_SEC) null else supplierCalls(w.hold.first, w.hold.last, evalAtMs)
+        return BurstCalls(baselineSec, baseline, holdSec, hold)
     }
 
-    /** `[fromMs, toMs]` 구간의 `mocksupplier_requests_total` 증가량(공급사 합) */
-    private fun supplierCalls(fromMs: Long, toMs: Long, evalAtMs: Long): Double {
+    /** `[fromMs, toMs]` 구간의 `mocksupplier_requests_total` 증가량(공급사 합). 값이 없거나 NaN이면 null(측정 없음) */
+    private fun supplierCalls(fromMs: Long, toMs: Long, evalAtMs: Long): Double? {
         val sec = ((toMs - fromMs) / 1000).coerceAtLeast(1)
         val promql = "sum(increase(mocksupplier_requests_total[${sec}s]${offset(lagSec(toMs, evalAtMs))}))"
-        return api.query(promql, evalAtMs).firstOrNull()?.value?.takeUnless { it.isNaN() } ?: 0.0
+        return api.query(promql, evalAtMs).firstOrNull()?.value?.takeUnless { it.isNaN() }
     }
 
     private fun lagSec(endMs: Long, evalAtMs: Long) = ((evalAtMs - endMs) / 1000).coerceAtLeast(0)

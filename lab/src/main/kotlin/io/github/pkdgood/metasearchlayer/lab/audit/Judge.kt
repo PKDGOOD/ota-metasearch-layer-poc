@@ -80,7 +80,7 @@ object Judge {
             quoteCounts = counts,
             supplierCallsPerSec = callsPerSec,
             supplierCallsPerSecBeforeBurst = metrics.burstCalls?.let { b -> b.baseline?.let { it / b.baselineSec } },
-            supplierCallsPerSecDuringBurst = metrics.burstCalls?.let { it.hold / it.holdSec },
+            supplierCallsPerSecDuringBurst = metrics.burstCalls?.let { b -> b.hold?.let { it / b.holdSec } },
             pricesPerCall = if (totalCalls > 0) metrics.projectorAppliedInRun / totalCalls else null,
             listP95Ms = metrics.listP95Ms["all"],
             quoteP95Ms = metrics.quoteP95Ms,
@@ -183,11 +183,14 @@ object Judge {
     /** 버스트 전 평상시 구간과 유지 구간의 공급사 호출률 변화가 5% 이내인지 본다(08 문서 6절). */
     fun g1(burst: BurstCalls?): Verdict {
         if (burst == null) return Verdict(null, "traffic.shape이 burst가 아니라 판정 불가")
-        val baselineCalls = burst.baseline ?: return Verdict(null, "평상시 구간(${burst.baselineSec}초)이 20초 미만이라 판정 불가")
+        val baselineCalls = burst.baseline ?: return Verdict(null, "평상시 구간(${burst.baselineSec}초)의 호출 수를 구하지 못해(20초 미만이거나 측정 없음) 판정 불가")
+        val holdCalls = burst.hold ?: return Verdict(null, "유지 구간(${burst.holdSec}초)의 호출 수를 구하지 못해(10초 미만이거나 측정 없음) 판정 불가")
         val base = baselineCalls / burst.baselineSec
-        val during = burst.hold / burst.holdSec
-        val change = if (base == 0.0) (if (during == 0.0) 0.0 else Double.POSITIVE_INFINITY) else Math.abs(during - base) / base
-        return Verdict(change <= 0.05, "공급사 호출률 평상시 ${base}/s, 유지 ${during}/s, 변화 ${change}(5% 이내)")
+        val during = holdCalls / burst.holdSec
+        // abs(유지 − 평상시) ÷ 평상시 <= 0.05를 초당 호출률 대신 호출 수의 교차 곱셈으로 비교해, 정확히 5%가 부동소수점 오차로 실패하지 않게 한다.
+        val diff = Math.abs(holdCalls * burst.baselineSec - baselineCalls * burst.holdSec)
+        val pass = 20 * diff <= baselineCalls * burst.holdSec
+        return Verdict(pass, "공급사 호출률 평상시 ${base}/s, 유지 ${during}/s(변화 5% 이내여야 함)")
     }
 
     fun q3(metrics: CollectedMetrics, capMb: Long): Verdict {

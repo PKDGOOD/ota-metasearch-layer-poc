@@ -136,7 +136,25 @@ class PrometheusTest {
         val m = MetricsCollector(FakePrometheus(emptyList())).collect(0, 600_000, emptyList(), burst = BurstWindows(0L..15_000L, 20_000L..40_000L))
 
         assertThat(m.burstCalls?.baseline).isNull()
-        assertThat(m.burstCalls?.hold).isEqualTo(0.0)
+        assertThat(m.burstCalls?.hold).isNull()
+    }
+
+    @Test
+    fun `스크레이프 자료가 없어 결과가 비면 0이 아니라 측정 없음이다`() {
+        val m = MetricsCollector(FakePrometheus(emptyList())).collect(0, 600_000, emptyList(), burst = BurstWindows(0L..30_000L, 40_000L..340_000L))
+
+        assertThat(m.burstCalls?.baseline).isNull()
+        assertThat(m.burstCalls?.hold).isNull()
+    }
+
+    @Test
+    fun `값이 NaN이면 측정 없음이고 유지 구간이 10초 미만이어도 없다`() {
+        val api = FakePrometheus(listOf("mocksupplier_requests_total" to listOf(s(Double.NaN))))
+
+        val m = MetricsCollector(api).collect(0, 600_000, emptyList(), burst = BurstWindows(0L..30_000L, 40_000L..49_000L))
+
+        assertThat(m.burstCalls?.baseline).isNull()
+        assertThat(m.burstCalls?.hold).isNull()
     }
 
     @Test

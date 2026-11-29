@@ -10,6 +10,9 @@ object BurstShape {
     /** 평상시 구간이 이보다 짧으면 G1은 판정 불가다. */
     const val MIN_BASELINE_SEC = 20L
 
+    /** 유지 구간이 이보다 짧으면(스크레이프 간격 5초의 2배 미만) G1은 판정 불가다. */
+    const val MIN_HOLD_SEC = 10L
+
     /** burst가 아니면 null. `pre`는 부하 스크립트의 `min(30, floor(DURATION / 4))`. */
     fun windowsSec(shape: String, durationSec: Long): BurstWindows? {
         val m = pattern.matchEntire(shape) ?: return null
