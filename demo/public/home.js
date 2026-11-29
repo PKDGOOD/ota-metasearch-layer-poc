@@ -9,6 +9,7 @@ function options(from, to, selected) {
 
 // 홈. 지역 목록은 GET /api/regions(06 문서 3.1). 응답에 이름이 없어 regionId를 그대로 보인다.
 export function renderHome(root, { api, today = new Date() }) {
+  let closed = false;
   root.innerHTML = `
     <form id="search">
       <label>지역 <select name="region"><option value="">불러오는 중</option></select></label>
@@ -25,9 +26,11 @@ export function renderHome(root, { api, today = new Date() }) {
   const error = root.querySelector('#form-error');
 
   api.get('/api/regions').then(({ data }) => {
+    if (closed) return;
     select.innerHTML = data.regions
       .map((r) => `<option value="${r.regionId}">${r.regionId} (${r.propertyCount})</option>`).join('');
   }).catch((e) => {
+    if (closed) return;
     select.innerHTML = '<option value="">목록을 불러오지 못했습니다</option>';
     error.textContent = `지역 목록 오류: ${e.message}`;
   });
@@ -39,4 +42,6 @@ export function renderHome(root, { api, today = new Date() }) {
     if (problem) { error.textContent = problem; return; }
     window.location.hash = `#/list?${buildQuery(values)}`;
   });
+
+  return () => { closed = true; };
 }

@@ -25,6 +25,7 @@ export function renderList(root, { api, params }) {
   const cardsEl = $('#cards');
   let rendered = 0;
   let loadingSince = null;
+  let closed = false;
 
   const loader = createListLoader({
     fetchPage: (cursor, f) => api.get('/api/properties', { ...stay, ...filterParams(f), cursor }),
@@ -46,7 +47,7 @@ export function renderList(root, { api, params }) {
     rendered = state.items.length;
     loadingSince = state.loading ? (loadingSince ?? performance.now()) : null;
     renderStatus(state);
-    if (!state.loading) observeSentinel();
+    if (!state.loading && !state.error && !closed) observeSentinel();
   }
 
   function renderStatus(state) {
@@ -56,10 +57,12 @@ export function renderList(root, { api, params }) {
       const sec = ((performance.now() - loadingSince) / 1000).toFixed(1);
       parts.push(`<span class="spinner"></span> 불러오는 중 ${sec}초`);
     }
-    if (state.error) parts.push(`<span class="error">오류: ${esc(state.error.message)} (${state.error.elapsedMs ?? '?'}ms)</span>`);
+    if (state.error) parts.push(`<span class="error">오류: ${esc(state.error.message)} (${state.error.elapsedMs ?? '?'}ms)</span> <button type="button" id="retry">다시 시도</button>`);
     if (state.started && !state.loading && !state.error && state.items.length === 0 && state.done) parts.push(EMPTY_NOTICE);
     if (state.done && state.items.length > 0) parts.push('끝');
     $('#status').innerHTML = parts.join(' · ');
+    const retry = $('#retry');
+    if (retry) retry.addEventListener('click', () => loader.retry());
   }
 
   function renderFilters(subRegions) {
@@ -94,10 +97,11 @@ export function renderList(root, { api, params }) {
 
   renderFilters([]);
   api.get('/api/regions').then(({ data }) => {
+    if (closed) return;
     const region = data.regions.find((r) => r.regionId === stay.region);
     renderFilters(region ? region.subRegions : []);
   }).catch(() => { /* 하위 지역 입력만 비어 있다. 리스트는 그대로 동작한다 */ });
   loader.reset(filters);
 
-  return () => { clearInterval(timer); observer.disconnect(); };
+  return () => { closed = true; loader.dispose(); clearInterval(timer); observer.disconnect(); };
 }

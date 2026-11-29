@@ -13,7 +13,16 @@ export class ApiError extends Error {
   }
 }
 
-export function newClientId(random = () => crypto.randomUUID()) {
+// randomUUID는 보안 컨텍스트(https, localhost)에서만 있다. 다른 기기에서 http://<호스트>:8088로 열면 없으므로 getRandomValues로 만든다.
+export function randomHex(cryptoObj = globalThis.crypto) {
+  if (cryptoObj && typeof cryptoObj.randomUUID === 'function') return cryptoObj.randomUUID();
+  const bytes = new Uint8Array(16);
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') cryptoObj.getRandomValues(bytes);
+  else for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function newClientId(random = randomHex) {
   return `demo-${random()}`;
 }
 
