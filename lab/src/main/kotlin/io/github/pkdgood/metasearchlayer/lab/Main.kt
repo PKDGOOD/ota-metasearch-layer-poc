@@ -7,25 +7,39 @@ import io.github.pkdgood.metasearchlayer.lab.run.HttpAdminApi
 import io.github.pkdgood.metasearchlayer.lab.run.HttpPrometheus
 import io.github.pkdgood.metasearchlayer.lab.run.KafkaAuditSource
 import io.github.pkdgood.metasearchlayer.lab.run.LabRun
+import io.github.pkdgood.metasearchlayer.lab.run.LabRunScenarioRunner
 import io.github.pkdgood.metasearchlayer.lab.run.LabSteps
+import io.github.pkdgood.metasearchlayer.lab.run.Sweep
 import io.github.pkdgood.metasearchlayer.lab.run.SystemCommandRunner
 import io.github.pkdgood.metasearchlayer.lab.run.SystemPause
 import io.github.pkdgood.metasearchlayer.lab.run.httpHealthy
 import java.nio.file.Path
 import kotlin.system.exitProcess
 
-private const val USAGE = "사용법: lab run <설정 파일> [--keep]"
+private const val USAGE = """사용법:
+  lab run <설정 파일> [--keep]
+  lab sweep <설정 파일> --param <점으로 이은 키> --values v1,v2,..."""
 
 fun main(args: Array<String>) {
     exitProcess(execute(args.toList()))
 }
 
 internal fun execute(args: List<String>): Int {
-    if (args.firstOrNull() != "run" || args.size < 2 || args.drop(2).any { it != "--keep" }) {
-        System.err.println(USAGE)
-        return ExitCodes.ERROR
-    }
     val repoRoot = Path.of("").toAbsolutePath()
+    return when {
+        args.firstOrNull() == "run" && args.size >= 2 && args.drop(2).all { it == "--keep" } ->
+            buildLabRun(repoRoot).run(repoRoot.resolve(args[1]), keep = args.contains("--keep"))
+        args.firstOrNull() == "sweep" && args.size == 6 && args[2] == "--param" && args[4] == "--values" ->
+            Sweep(repoRoot, LabRunScenarioRunner(buildLabRun(repoRoot)), SystemPause)
+                .run(repoRoot.resolve(args[1]), args[3], args[5].split(','))
+        else -> {
+            System.err.println(USAGE)
+            ExitCodes.ERROR
+        }
+    }
+}
+
+private fun buildLabRun(repoRoot: Path): LabRun {
     val endpoints = Endpoints()
     val commands = SystemCommandRunner(repoRoot)
     val steps = LabSteps(
@@ -45,6 +59,5 @@ internal fun execute(args: List<String>): Int {
         ),
         endpoints = endpoints,
     )
-    val run = LabRun(repoRoot, steps, HttpGroundTruth(endpoints.mock), SystemPause, commands)
-    return run.run(repoRoot.resolve(args[1]), keep = args.contains("--keep"))
+    return LabRun(repoRoot, steps, HttpGroundTruth(endpoints.mock), SystemPause, commands)
 }

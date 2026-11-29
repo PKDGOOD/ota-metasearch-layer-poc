@@ -33,12 +33,17 @@ class LabRun(
 ) {
     private val mapper: JsonMapper = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build()
 
+    /** 마지막으로 돌린 실행의 결과 디렉터리. 만들기 전에 끝났으면 null. `lab sweep`이 읽는다. */
+    var lastResultDir: Path? = null
+        private set
+
     /** 1단계부터 9단계까지 차례로 하고 종료 코드를 돌려준다. `keep`이면 9단계에서 Compose를 내리지 않는다. */
     fun run(scenarioFile: Path, keep: Boolean, err: (String) -> Unit = { System.err.println(it) }): Int {
         var started = false
         var code: Int
         var stage = "1단계: 설정 읽기"
         var dir: Path? = null
+        lastResultDir = null
         try {
             val yaml = Files.readString(scenarioFile)
             val scenario = Scenario.parse(yaml)
@@ -48,6 +53,7 @@ class LabRun(
             val resultDir = resultsDir(scenario)
             Files.createDirectories(resultDir)
             dir = resultDir
+            lastResultDir = resultDir
 
             started = true
             stage = "2단계: Compose 기동"
