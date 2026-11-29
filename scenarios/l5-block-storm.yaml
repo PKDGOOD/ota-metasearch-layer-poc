@@ -1,0 +1,28 @@
+# 2-33 L5: 차단 중 재시도. S2의 한도를 4분에 5로 낮췄다가 9분에 10으로 되돌린다.
+name: l5-block-storm
+seed: 20261129
+data: { properties: 5000, regions: 10, days: 180, losRuleRatio: 0.2 }
+suppliers: [S1, S2]
+traffic:
+  demandToBudget: 1
+  shape: constant
+  regionZipf: 1.0
+  comboZipf: 1.2
+  stayUniverse: 50
+  scrollMean: 3
+  checkoutRatio: 0.03
+  detailRatio: 0.3
+  dwellMean: 2m
+  repoll: 30s
+  partnerRatio: 0.1
+legacyModel: { callsPerListPage: 2, callsPerDetail: auto, callsPerPartnerRequest: 1, cacheHit: 0.7 }
+prices: { skew: 1.0 }
+sync: { policy: harmonic-optimal, packing: true }
+warmStays: 20
+warmup: 2m
+duration: 15m
+faults:
+  - { at: 4m, supplier: S2, set: { limitPermits: 5 } }
+  - { at: 9m, supplier: S2, set: { limitPermits: 10 } }
+storeMemoryCapMb: 512
+assert: [I1, I2, I4]

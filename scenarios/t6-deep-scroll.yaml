@@ -1,0 +1,27 @@
+# 2-30 T6: 깊은 스크롤과 필터 변경.
+name: t6-deep-scroll
+seed: 20261129
+data: { properties: 5000, regions: 10, days: 180, losRuleRatio: 0.2 }
+suppliers: [S1, S2]
+traffic:
+  demandToBudget: 1
+  shape: constant
+  regionZipf: 1.0
+  comboZipf: 1.2
+  stayUniverse: 50
+  scrollMean: 50
+  checkoutRatio: 0.005
+  detailRatio: 0.05
+  dwellMean: 2m
+  repoll: 30s
+  partnerRatio: 0.1
+  scrollDist: fixed
+  filterChangeRatio: 0.2
+legacyModel: { callsPerListPage: 2, callsPerDetail: auto, callsPerPartnerRequest: 1, cacheHit: 0.7 }
+prices: { skew: 1.0 }
+sync: { policy: harmonic-optimal, packing: true }
+warmStays: 20
+warmup: 2m
+duration: 15m
+storeMemoryCapMb: 512
+assert: [I1, I2, I4, Q1, Q2, Q3]

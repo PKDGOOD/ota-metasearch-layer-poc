@@ -122,7 +122,9 @@ class Stage2ScenarioTest {
     @Test
     fun `M37 1단계 설정 파일은 모두 읽히고 k6로 넘기는 1단계 변수는 예전 식과 같다`() {
         val limits = listOf(SupplierLimit(600, 60.0))
+        // 2단계 실험 설정(공급사 둘, 상세와 서버 간 조회가 있는 것)은 1단계 식과 다르므로 Stage2ScenarioFilesTest가 따로 본다
         val files = Files.list(Path.of("../scenarios")).use { s -> s.filter { it.toString().endsWith(".yaml") }.toList() }
+            .filter { Scenario.parse(Files.readString(it)).let { s -> s.suppliers == listOf("S1") && s.traffic.detailOnly == null && s.traffic.detailRatio == 0.0 } }
         assertThat(files).isNotEmpty()
 
         files.forEach { file ->

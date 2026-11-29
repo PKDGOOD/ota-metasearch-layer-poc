@@ -1,0 +1,27 @@
+# 2-26 A1: 수집 정책 다섯 가지 비교. 변경률을 5배로 올린다(기본 변경률에서는 정책끼리 차이가 나지 않는다, 08 문서 6.1).
+#   lab sweep scenarios/a1-policies.yaml --param sync.policy --values uniform,change-proportional,demand-only,binary-optimal,harmonic-optimal
+name: a1-policies
+seed: 20261129
+data: { properties: 5000, regions: 10, days: 180, losRuleRatio: 0.2 }
+suppliers: [S1, S2]
+supplierOverrides: { S1: { changeRateMultiplier: 5 }, S2: { changeRateMultiplier: 5 } }
+traffic:
+  demandToBudget: 2
+  shape: constant
+  regionZipf: 1.0
+  comboZipf: 1.2
+  stayUniverse: 50
+  scrollMean: 3
+  checkoutRatio: 0.01
+  detailRatio: 0.1
+  dwellMean: 2m
+  repoll: 30s
+  partnerRatio: 0.1
+legacyModel: { callsPerListPage: 2, callsPerDetail: auto, callsPerPartnerRequest: 1, cacheHit: 0.7 }
+prices: { skew: 1.0 }
+sync: { policy: harmonic-optimal, packing: true }
+warmStays: 20
+warmup: 2m
+duration: 15m
+storeMemoryCapMb: 512
+assert: [I1, I2, I4, Q1, Q2, Q3, U1, U2, U4]

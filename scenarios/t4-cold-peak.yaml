@@ -1,0 +1,25 @@
+# 2-29 T4: 빈 저장소에서 피크. 시작 전 수집 없이 부하가 처음부터 비율 3으로 들어온다.
+name: t4-cold-peak
+seed: 20261129
+data: { properties: 5000, regions: 10, days: 180, losRuleRatio: 0.2 }
+suppliers: [S1, S2]
+traffic:
+  demandToBudget: 3
+  shape: constant
+  regionZipf: 1.0
+  comboZipf: 1.2
+  stayUniverse: 50
+  scrollMean: 3
+  checkoutRatio: 0.01
+  detailRatio: 0.1
+  dwellMean: 2m
+  repoll: 30s
+  partnerRatio: 0.1
+legacyModel: { callsPerListPage: 2, callsPerDetail: auto, callsPerPartnerRequest: 1, cacheHit: 0.7 }
+prices: { skew: 1.0 }
+sync: { policy: harmonic-optimal, packing: true }
+warmStays: 0
+warmup: 0s
+duration: 15m
+storeMemoryCapMb: 512
+assert: [I1, I2, I4, Q1, Q2, Q3, U1, U2, U4]
