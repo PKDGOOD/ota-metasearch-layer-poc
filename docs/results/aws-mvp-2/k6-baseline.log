@@ -1,0 +1,50 @@
+
+
+  █ THRESHOLDS 
+
+    http_req_duration{name:list,page:1}
+    ✓ 'p(95)>=0' p(95)=1.11s
+
+    http_req_duration{name:list,page:11+}
+    ✓ 'p(95)>=0' p(95)=11.96ms
+
+    http_req_duration{name:list,page:2-10}
+    ✓ 'p(95)>=0' p(95)=28.65ms
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 1095    3.512083/s
+    checks_succeeded...: 100.00% 1095 out of 1095
+    checks_failed......: 0.00%   0 out of 1095
+
+    ✓ partner 200
+    ✓ list 200
+    ✓ detail 200
+
+    CUSTOM
+    browse_quote_results...........: 3      0.009622/s
+
+    HTTP
+    http_req_duration..............: avg=163.93ms min=2.37ms med=7.95ms   max=1.41s   p(90)=1s      p(95)=1.03s  
+      { expected_response:true }...: avg=163.93ms min=2.37ms med=7.95ms   max=1.41s   p(90)=1s      p(95)=1.03s  
+      { name:list,page:1 }.........: avg=482.26ms min=2.72ms med=400.29ms max=1.41s   p(90)=1.06s   p(95)=1.11s  
+      { name:list,page:11+ }.......: avg=6.41ms   min=2.95ms med=5.65ms   max=18.29ms p(90)=7.61ms  p(95)=11.96ms
+      { name:list,page:2-10 }......: avg=9.52ms   min=2.96ms med=6.59ms   max=81.81ms p(90)=16.45ms p(95)=28.65ms
+    http_req_failed................: 0.00%  0 out of 1098
+    http_reqs......................: 1098   3.521705/s
+
+    EXECUTION
+    iteration_duration.............: avg=8.91s    min=2.72ms med=1.13s    max=2m6s    p(90)=30.47s  p(95)=48s    
+    iterations.....................: 401    1.28616/s
+    vus............................: 1      min=1         max=19
+    vus_max........................: 34     min=34        max=34
+
+    NETWORK
+    data_received..................: 4.6 MB 15 kB/s
+    data_sent......................: 283 kB 908 B/s
+
+
+
+k6 exit=0
+
