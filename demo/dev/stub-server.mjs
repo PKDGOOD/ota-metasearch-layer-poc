@@ -56,6 +56,15 @@ export function stubDetail({ propertyId, now = Date.now() } = {}) {
   };
 }
 
+// 품절 응답의 refreshed에는 방금 품절된 옵션이 없다. 처음 상세에는 남아 있어 첫 실패를 만들 수 있다.
+export function withoutOption(detail, supplierId, optionId) {
+  const suppliers = detail.suppliers.map((s) => (s.supplierId !== supplierId ? s : {
+    ...s,
+    rooms: s.rooms.map((r) => ({ ...r, options: r.options.filter((o) => o.optionId !== optionId) })).filter((r) => r.options.length > 0),
+  }));
+  return { ...detail, suppliers };
+}
+
 export function stubQuote(body, now = Date.now()) {
   const detail = stubDetail({ propertyId: body.propertyId, now });
   const supplier = detail.suppliers.find((s) => s.supplierId === body.supplierId);
@@ -63,7 +72,7 @@ export function stubQuote(body, now = Date.now()) {
   if (!option) return { status: 404, body: { error: 'UNKNOWN_OPTION' } };
   if (option.rateType === 'C') return { status: 503, body: { result: 'UNVERIFIED', reason: 'SUPPLIER_THROTTLED', retryAfterMs: 3000 } };
   const times = { currency: 'KRW', checkedAtMs: now, validUntilMs: now + 60000 };
-  if (option.rateType === 'B') return { status: 200, body: { result: 'SOLD_OUT', totalMinor: null, ...times, refreshed: detail } };
+  if (option.rateType === 'B') return { status: 200, body: { result: 'SOLD_OUT', totalMinor: null, ...times, refreshed: withoutOption(detail, body.supplierId, option.optionId) } };
   if (option.totalMinor === body.displayedTotalMinor) return { status: 200, body: { result: 'MATCH', totalMinor: option.totalMinor, ...times, refreshed: null } };
   return { status: 200, body: { result: 'CHANGED', totalMinor: option.totalMinor, ...times, refreshed: detail } };
 }

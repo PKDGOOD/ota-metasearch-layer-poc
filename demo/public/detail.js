@@ -23,7 +23,7 @@ export function suppliersHtml(detail, { changed = new Set(), traces = new Map(),
     return `<section class="supplier">
       <div class="supplier-head"><strong>${esc(s.supplierId)}</strong>
         <span class="badge badge-${badge.tone}">${esc(badge.text)}</span>
-        <span class="confirmed" data-confirmed="${s.confirmedAtMs}">확인 ${ageText(now, s.confirmedAtMs)}</span></div>
+        <span class="confirmed" data-confirmed="${Number(s.confirmedAtMs)}">확인 ${ageText(now, Number(s.confirmedAtMs))}</span></div>
       ${rooms}</section>`;
   }).join('');
 }

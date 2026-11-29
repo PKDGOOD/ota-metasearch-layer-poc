@@ -24,8 +24,8 @@ export function renderCheckout(root, { api, params }) {
 
   function renderSummary() {
     $('#summary').innerHTML = `<div>${esc(sel.name || sel.propertyId)} · ${esc(sel.supplierId)} · ${esc(sel.roomTypeId)} · 요금 ${esc(sel.rateType)}</div>
-      <div>표시 금액 ${formatPrice(sel.displayedTotalMinor, sel.currency || 'KRW')}</div>
-      <div class="hint">이 화면에서 가격 확인(quote)을 ${attempts}번 불렀습니다</div>`;
+      <div>표시 금액 ${esc(formatPrice(sel.displayedTotalMinor, sel.currency || 'KRW'))}</div>
+      <div class="hint">이 화면에서 가격 확인(quote)을 ${Number(attempts)}번 불렀습니다</div>`;
   }
 
   async function quote() {
@@ -61,7 +61,7 @@ export function renderCheckout(root, { api, params }) {
     const d = describeQuote(resp, sel.displayedTotalMinor, sel.currency || 'KRW');
     const times = resp.checkedAtMs ? `<div id="times"></div>` : '';
     const retry = resp.result === 'UNVERIFIED' ? '<button type="button" id="retry" disabled>다시 시도</button> <span id="retryin"></span>' : '';
-    $('#result').innerHTML = `<div class="quote quote-${d.tone}"><strong>${d.title}</strong> <span class="hint">응답 ${elapsedMs}ms</span>
+    $('#result').innerHTML = `<div class="quote quote-${d.tone}"><strong>${esc(d.title)}</strong> <span class="hint">응답 ${Number(elapsedMs)}ms</span>
       ${d.lines.map((l) => `<div>${esc(l)}</div>`).join('')}${times}${retry}</div>`;
     const btn = $('#retry');
     if (btn) btn.addEventListener('click', quote);
