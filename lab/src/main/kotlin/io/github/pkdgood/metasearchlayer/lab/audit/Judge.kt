@@ -293,14 +293,15 @@ object Judge {
         val unknown = mutableListOf<String>()
         limits.forEach { (sid, limit) ->
             val k = drops[sid] ?: 0
-            val limited = metrics.rateLimited[sid] ?: 0.0
+            // 카운터 증가량은 정수인데 Prometheus의 increase()는 외삽해 1.0보다 조금 크게 나올 수 있으므로 반올림해 센다
+            val limited = (metrics.rateLimited[sid] ?: 0.0).roundToLong()
             // 한도를 낮췄는데 차단하지 않는 공급사는 429 수의 상한을 3단계(NFR-3)에서 정하므로 이 비교를 건너뛴다
             if (k == 0 || sid in blocking) {
                 val allowed = if (k > 0) k else 0
-                if (limited > allowed) problems += "$sid rate_limited ${limited.toLong()}건(허용 $allowed)"
+                if (limited > allowed) problems += "$sid rate_limited ${limited}건(허용 $allowed)"
             }
-            val blocked = metrics.stage2.blocked[sid] ?: 0.0
-            if (blocked > 0) problems += "$sid 차단 중 호출(blocked) ${blocked.toLong()}건"
+            val blocked = (metrics.stage2.blocked[sid] ?: 0.0).roundToLong()
+            if (blocked > 0) problems += "$sid 차단 중 호출(blocked) ${blocked}건"
             if (k > 0 && sid !in blocking) unknown += "$sid(한도 하락 ${k}회, 차단하지 않는 공급사의 상한은 3단계에서 정함)"
             val max = metrics.windowRequestsMax[sid]
             if (max == null) unknown += "$sid 구간 최대 요청 수 지표 없음" else if (max > limit.permits) problems += "$sid 구간 최대 ${max.toLong()} > permits ${limit.permits}"

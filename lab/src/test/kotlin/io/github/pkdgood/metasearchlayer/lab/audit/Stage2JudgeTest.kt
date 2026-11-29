@@ -170,6 +170,19 @@ class Stage2JudgeTest {
     }
 
     @Test
+    fun `increase의 외삽으로 1건이 1점몇으로 읽혀도 정수로 반올림해 허용 건수와 비교한다`() {
+        val limits = mapOf("S1" to s1, "S2" to s2)
+
+        val one = Judge.i2(metrics(rateLimited = mapOf("S2" to 1.0333)), limits, mapOf("S2" to 1), setOf("S2"))
+        val two = Judge.i2(metrics(rateLimited = mapOf("S2" to 1.96)), limits, mapOf("S2" to 1), setOf("S2"))
+        val noise = Judge.i2(metrics(rateLimited = mapOf("S1" to 0.04)), limits)
+
+        assertThat(one.pass).isTrue()
+        assertThat(two.pass).isFalse()
+        assertThat(noise.pass).isTrue()
+    }
+
+    @Test
     fun `한도를 낮췄는데 차단하지 않는 공급사의 429는 수를 비교하지 않지만 차단 호출과 permits 초과는 그대로 실패다`() {
         val limits = mapOf("S1" to s1, "S2" to s2)
         val drops = mapOf("S1" to 1)
