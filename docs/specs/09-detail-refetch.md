@@ -73,6 +73,13 @@ interface ChangeRates {
 - 요청은 요청을 받은 때부터 `metasearchlayer.detail.wait-cap-ms`(기본 1000, 초안 값)까지 기다린다. 공급사가 여럿이면 재조회들을 동시에 진행하고 같은 상한을 함께 쓴다. 상한에 닿으면 끝나지 않은 재조회를 두고 돌아온다.
 - 돌아온 뒤 저장값을 다시 한 번 읽어 응답을 만든다. 저장값이 없는 공급사는 응답에서 뺀다(설계 3.9의 6항).
 
+**요청 하나의 마감 (2단계 바탕 실험 뒤 더함).** NFR-1의 "상한 + 100ms 안에 응답"을 구조로 보장한다. 요청을 받은 때를 `t0`라 하면:
+
+- 마감 `D = t0 + wait-cap-ms`, 꼬리 마감 `D' = D + metasearchlayer.detail.tail-ms`(기본 50).
+- 요청 스레드가 Redis를 부르는 모든 단계(첫 저장값 읽기, 판단의 `ChangeRates` 읽기, 합치기의 `flight` 읽기와 `SET NX`, 클라이언트 상한의 `INCR`, 두 번째 읽기)는 남은 시간(`D' − 지금`)을 제한 시간으로 쓴다. 그 단계가 제한 시간 안에 끝나지 않으면 그 단계를 건너뛴 것으로 본다: 재조회 시작 전이면 재조회를 시작하지 않고 그 공급사는 `TIMED_OUT`, 두 번째 읽기면 첫 읽기 값으로 응답한다.
+- 재조회를 기다리는 것은 `D`까지다. 두 번째 읽기는 `D'`까지만 기다리고, 넘으면 첫 읽기 값(과 그때까지 받은 반영)으로 응답한다.
+- 요청 하나가 `wait-cap-ms + 100ms`를 넘으면 단계별 경과 시간을 경고 로그 `[detail] 상한 초과: requestId= elapsedMs= stages=`로 남긴다. 프로세스 전체가 멈춘 경우(GC 등)는 이 보장 밖이고, 이 로그로 원인을 가린다.
+
 공급사별 `refetch` 값 (06 문서 4절의 응답 필드):
 
 | 값 | 뜻 | 응답에 실리는 것 |
@@ -89,7 +96,7 @@ interface ChangeRates {
 
 규칙:
 
-- 예산을 못 받으면 기다리지 않는다(EC-6). 게이트웨이는 예산이 없으면 어댑터를 부르지 않고 곧바로 `NoBudget`을 돌려주므로, 그 재조회는 Redis 왕복 몇 번 만에 끝난다.
+- 예산을 못 받으면 기다리지 않는다(EC-6). 게이트웨이는 예산이 없으면 어댑터를 부르지 않고 곧바로 `NoBudget`을 돌려준다. **요금 유형 중 하나라도 `NoBudget`이면 그 공급사의 재조회는 다른 요금 유형의 호출을 기다리지 않고 곧바로 `NO_BUDGET`으로 끝난다.** 이미 나간 호출은 실행기에서 끝까지 가서 발행된다(상한이 지난 호출과 같다). **기다리는 요청에 `NO_BUDGET`을 돌려주는 것과 재조회 실행이 끝나는 것은 다르다:** 합치기(4절)의 진행 중 기록은 나간 호출과 발행이 모두 끝날 때까지 `RUNNING`으로 두고 임대도 계속 늘린다. 끝나면 결과를 `NO_BUDGET`으로 적는다. 그 사이에 온 요청은 새 재조회를 시작하지 않고 합류한다(같은 대상에 호출이 겹치지 않게). 2단계 바탕 실험에서 한 유형은 `NoBudget`, 다른 유형은 실제 호출인 경우가 흔했고, 결과는 `NO_BUDGET`인데 호출이 끝날 때까지 기다려 765ms까지 걸렸다.
 - 공급사가 모두 멈추면(T2, EC-7) 어댑터가 연결 실패를 곧바로 돌려주거나 상한에 닿는다. 어느 쪽이든 응답은 상한 + 100ms 안에 저장값으로 나간다(NFR-1).
 - 발행이 실패하면 받은 값을 버리고 `FAILED`로 저장값을 싣는다. 설계 EC-13은 "받은 값을 그 요청에만 쓴다"인데, Kafka 중단은 3단계의 E3에서 다루므로 그때 더한다. 2단계에서 그 경로를 넣으면 저장소를 거치지 않는 응답 경로가 하나 더 생긴다.
 
@@ -102,7 +109,7 @@ interface ChangeRates {
 ```
 flight:{<pid>}:<sid>:<stayKey>     string  "<state>|<token>|<startedAtMs>|<endedAtMs>|<reason>"
                                            state = RUNNING | DONE | FAILED
-                                           reason = NO_BUDGET | THROTTLED | FAILED (FAILED일 때만. 아니면 "-")
+                                           reason = NO_BUDGET | THROTTLED | FAILED (FAILED일 때, 또는 RUNNING의 이른 결과(아래). 아니면 "-")
                                            endedAtMs = RUNNING이면 "-"
 ```
 
@@ -129,6 +136,7 @@ detail_flight_renew.lua
   KEYS[1] = flight:{<pid>}:<sid>:<stayKey>
   ARGV[1] = token
   ARGV[2] = leaseMs
+  ARGV[3] = earlyReason   "-" | "NO_BUDGET". RUNNING인 채로 reason 필드만 바꾼다(아래 "이른 결과")
   반환: 1(연장함) | 0(키가 없거나 token이 다름)
 
 detail_flight_finish.lua
@@ -146,7 +154,10 @@ detail_flight_finish.lua
 3. 못 잡으면 다른 인스턴스(또는 끝난 지 얼마 안 된 재조회)의 것이다. 새로 부르지 않고 `reflect-poll-ms`마다 키를 읽는다.
    - 키가 `DONE`이면 `REFRESHED`로 끝낸다.
    - 키가 `FAILED`면 키의 `reason`(`NO_BUDGET`, `THROTTLED`, `FAILED`)으로 끝낸다. 키가 사라졌으면 `FAILED`.
+   - 키가 `RUNNING`이고 `reason`이 `NO_BUDGET`이면 `NO_BUDGET`으로 끝낸다(이른 결과).
    - 상한에 닿으면 `TIMED_OUT`.
+
+   **이른 결과.** 3절 규칙대로 요금 유형 하나가 `NoBudget`이면 기다리는 요청에는 곧바로 `NO_BUDGET`을 돌려주지만, 나간 다른 호출이 끝날 때까지 실행은 끝나지 않는다. 소유자는 그때 `detail_flight_renew.lua`를 `earlyReason = NO_BUDGET`으로 불러 키를 `RUNNING`으로 둔 채 `reason`만 바꾸고, 임대는 호출과 발행이 끝날 때까지 계속 늘린다. 끝나면 1항대로 `FAILED|...|NO_BUDGET`으로 바꾼다. 이 인스턴스의 진행 중 표는 완료와 따로 "이른 결과"를 알리는 `CompletableFuture`를 두어 합류한 요청이 곧바로 돌아오게 한다. 다른 인스턴스는 위 3항대로 키의 `reason`을 보고 돌아온다. 그 사이 새로 온 요청도 키가 `RUNNING`이므로 새 호출을 내지 않는다.
 
    완료를 저장값의 변화로 알아보지 않는다. 반영 확인에는 발행한 관측의 버전과 `requestedAt`이 필요한데 그것을 아는 것은 소유자뿐이고, 합류한 쪽은 소유자가 키에 쓴 결과를 따른다.
 
@@ -259,6 +270,7 @@ metasearchlayer:
     wait-cap-ms: 1000
     fetch-timeout-ms: 5000
     reflect-poll-ms: 50
+    tail-ms: 50                 # 3절 요청 하나의 마감. 재조회 기다림 뒤 두 번째 읽기와 응답에 남겨 두는 시간
     refetch-threads: 32
     piggyback-max: 49
     client-refetch-per-minute: 20

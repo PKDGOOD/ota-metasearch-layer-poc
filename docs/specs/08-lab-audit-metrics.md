@@ -267,7 +267,7 @@ k6의 요약은 `--summary-export`로 파일에 남긴다.
 3. `DETAIL_RATIO`가 0이면 1단계의 결제 확인 흐름(3)을 그대로 한다. 끝.
 4. `DETAIL_RATIO`의 확률로 본 항목 중 하나를 고르게 골라 1 ~ 5초 쉰 뒤 상세를 부른다. 화면 ID(16자 무작위)를 새로 만들어 `X-Debug-Screen`에, 그 항목의 `price`와 경과 밀리초를 `X-Debug-Listed`에 붙인다(1.1).
 5. 머무는 시간 `D`를 뽑는다. `REPOLL`마다(남은 시간이 그보다 짧으면 남은 시간만큼 쉬고 끝) 같은 화면 ID로 상세를 다시 부른다. `X-Debug-Listed`는 붙이지 않는다. 마지막 응답을 화면 값으로 둔다.
-6. 머문 뒤 `CHECKOUT_RATIO ÷ DETAIL_RATIO`의 확률로 객실을 고른다: 화면 값에서 팔 수 있는 옵션 중 가장 싼 것(같으면 `supplierId`, `optionId` 순). 그 금액을 `displayedTotalMinor`로 결제 확인을 부르고 `X-Debug-Screen`을 붙인다. 고를 옵션이 없으면 끝.
+6. 머무름이 남은 실행 시간 때문에 잘렸으면(뽑은 `D`가 남은 시간보다 길었으면) 여기서 끝낸다. 잘린 머무름은 측정 경계일 뿐 사용자 행동이 아니고, 그대로 두면 부하가 끝나는 순간 상세에 머물던 사용자들이 한꺼번에 결제 확인을 보내 실제에 없는 몰림을 만든다(2단계 바탕 실험의 Q2: 같은 밀리초에 결제 확인 10건, 그중 5건 `NO_BUDGET`). 잘리지 않았으면 `CHECKOUT_RATIO ÷ DETAIL_RATIO`의 확률로 객실을 고른다: 화면 값에서 팔 수 있는 옵션 중 가장 싼 것(같으면 `supplierId`, `optionId` 순). 그 금액을 `displayedTotalMinor`로 결제 확인을 부르고 `X-Debug-Screen`을 붙인다. 고를 옵션이 없으면 끝.
 7. 결과가 `CHANGED`나 `SOLD_OUT`이고 `refreshed`에 팔 수 있는 옵션이 있으면 2 ~ 10초 쉰 뒤 다시 고른다: `refreshed`에서 같은 `roomTypeId`의 가장 싼 옵션, 없으면 전체에서 가장 싼 옵션. 같은 화면 ID로 결제 확인을 한 번 더 부른다. 세 번째는 없다(U2는 두 번째 실패만 본다).
 
 `CHECKOUT_RATIO`의 뜻은 1단계와 같다(리스트를 본 사용자 중 결제 확인으로 가는 비율). 그래서 4절의 계산선 식이 바뀌지 않는다. 7의 다시 고르기는 이 비율 밖이다.
@@ -349,7 +349,7 @@ legacyModel: { callsPerListPage: 2, callsPerDetail: auto, callsPerPartnerRequest
 prices: { skew: 1.0 }       # mock의 변경 빈도 편중
 sync: { policy: harmonic-optimal, packing: true }
 detail: { recheckThreshold: 0.1, waitCap: 1s }      # 선택. 앱 기본값을 덮어쓴다
-budget: { detailShare: 0.1, listWaitShare: 0.05 }   # 선택. 앱 기본값을 덮어쓴다
+budget: { detailShare: 0.1, listWaitShare: 0.15 }   # 선택. 앱 기본값을 덮어쓴다
 assert: [I1, I2, I4, Q1, Q2, Q3, U1, U2, U4]
 ```
 
