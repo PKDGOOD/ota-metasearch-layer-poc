@@ -27,6 +27,7 @@ class DefaultDetailService(
     private val gateway: SupplierGateway,
     private val judge: RefetchJudge,
     private val flights: RefetchFlights,
+    private val cap: ClientRefetchCap,
     private val props: DetailProperties,
     private val meters: MeterRegistry,
 ) : DetailService {
@@ -52,7 +53,7 @@ class DefaultDetailService(
         val targets = property.suppliers.filter {
             judge.needsRefetch(it, propertyId, stay, stored[it], gateway.capabilities(it).rateTypes)
         }
-        val results = refetch(property, stay, targets, BudgetClass.DETAIL, received)
+        val results = refetch(property, stay, targets, BudgetClass.DETAIL, received, clientId)
 
         meters.counter("metasearchlayer_detail_requests_total", "called", results.values.any { it.called }.toString()).increment()
         (property.suppliers - targets.toSet()).forEach { count(it, BudgetClass.DETAIL, RefetchOutcome.NOT_NEEDED) }
@@ -65,12 +66,14 @@ class DefaultDetailService(
     override fun refreshAll(propertyId: PropertyId, stay: StayQuery): DetailView {
         val received = System.nanoTime()
         val property = catalog.property(propertyId) ?: throw UnknownProperty(propertyId)
-        val results = refetch(property, stay, property.suppliers, BudgetClass.CHECKOUT, received)
+        val results = refetch(property, stay, property.suppliers, BudgetClass.CHECKOUT, received, clientId = null)
         return build(property, read(property, stay), results)
     }
 
     /**
-     * 공급사마다 재조회를 시작하고 요청을 받은 때부터 `wait-cap-ms`까지 함께 기다린다. 상한에 닿은 재조회는 TIMED_OUT이고
+     * 진행 중인 재조회에는 합류하고, 새로 시작할 것이 남으면 클라이언트 상한(09 문서 5절)을 거쳐 시작한다.
+     * [clientId]가 null이면(결제 확인의 전체 재조회) 상한을 쓰지 않는다.
+     * 재조회들을 요청을 받은 때부터 `wait-cap-ms`까지 함께 기다린다. 상한에 닿은 재조회는 TIMED_OUT이고
      * 호출은 계속 간다. 닿은 호출은 아직 결과를 모르므로 어댑터까지 갔다고 본다.
      */
     private fun refetch(
@@ -79,10 +82,18 @@ class DefaultDetailService(
         targets: List<SupplierId>,
         budgetClass: BudgetClass,
         received: Long,
+        clientId: String?,
     ): Map<SupplierId, RefetchResult> {
         if (targets.isEmpty()) return emptyMap()
-        val handles = targets.associateWith {
-            flights.find(it, property.id, stay) ?: flights.start(it, property.id, stay, budgetClass)
+        val handles = HashMap<SupplierId, Flight>()
+        val fresh = targets.filter { sid -> flights.find(sid, property.id, stay)?.also { handles[sid] = it } == null }
+        if (fresh.isNotEmpty()) {
+            if (clientId != null && overCap(clientId)) {
+                meters.counter("metasearchlayer_detail_client_capped_total").increment()
+                fresh.forEach { handles[it] = Flight(joined = false) { RefetchResult(RefetchOutcome.CLIENT_CAP, called = false) } }
+            } else {
+                fresh.forEach { handles[it] = flights.start(it, property.id, stay, budgetClass) }
+            }
         }
         val deadline = received + TimeUnit.MILLISECONDS.toNanos(props.waitCapMs)
 
@@ -91,6 +102,14 @@ class DefaultDetailService(
         results.forEach { (sid, result) -> count(sid, budgetClass, result.outcome, handles.getValue(sid).joined) }
         return results
     }
+
+    /** 새 재조회를 일으키는 요청 하나를 센다. Redis에 닿지 않으면 넘은 것으로 본다(호출을 늘리는 쪽으로 틀리지 않게). */
+    private fun overCap(clientId: String): Boolean =
+        try {
+            !cap.tryAcquire(clientId)
+        } catch (e: RuntimeException) {
+            true
+        }
 
     private fun count(supplierId: SupplierId, budgetClass: BudgetClass, outcome: RefetchOutcome, joined: Boolean = false) {
         meters.counter(

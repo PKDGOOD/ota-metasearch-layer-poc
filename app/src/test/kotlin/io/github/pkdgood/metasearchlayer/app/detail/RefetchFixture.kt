@@ -16,7 +16,7 @@ import java.util.concurrent.TimeUnit
 
 /** 재조회 판단과 실행(09 문서 2, 3절) 테스트의 조립. 게이트웨이와 발행기는 가짜, 저장소는 메모리다. */
 class RefetchFixture(
-    suppliers: List<SupplierId> = listOf(SUPPLIER_S1),
+    val suppliers: List<SupplierId> = listOf(SUPPLIER_S1),
     rateTypes: List<String> = listOf("A"),
     waitCapMs: Long = 200,
     executor: Executor = ThreadPoolExecutor(8, 8, 0, TimeUnit.SECONDS, ArrayBlockingQueue(64)),
@@ -25,10 +25,11 @@ class RefetchFixture(
     batchSize: Int = 250,
     piggybackMax: Int = 49,
     val piggyback: PiggybackQueue = EmptyPiggybackQueue,
+    cap: ClientRefetchCap = UnlimitedCap,
+    val clock: java.time.Clock = fixedClock(),
 ) {
     val p = pid(1)
     val query = DetailApiFixture.STAY
-    val clock = fixedClock()
     val store = MapPriceStore()
     val demand = RecordingDemand()
     val gateway = FakeDetailGateway(rateTypes, batchSize)
@@ -38,7 +39,7 @@ class RefetchFixture(
     val props = DetailProperties(waitCapMs = waitCapMs, reflectPollMs = 10, flightLeaseMs = flightLeaseMs, piggybackMax = piggybackMax)
 
     val service = buildDetailService(
-        FakeCatalog(listOf(property(1, suppliers))), store, demand, gateway, publisher, rates, props, clock, meters, executor, flightStore, piggyback,
+        FakeCatalog(listOf(property(1, suppliers))), store, demand, gateway, publisher, rates, props, clock, meters, executor, flightStore, piggyback, cap,
     )
 
     /** 조합의 저장값. 공급사마다 (유형 -> 가격, 확인한 지 얼마)를 준다. */

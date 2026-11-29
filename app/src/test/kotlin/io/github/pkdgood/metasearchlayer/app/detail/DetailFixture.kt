@@ -201,12 +201,18 @@ fun buildDetailService(
     executor: java.util.concurrent.Executor,
     flightStore: FlightStore = MemoryFlightStore(),
     piggyback: PiggybackQueue = EmptyPiggybackQueue,
+    cap: ClientRefetchCap = UnlimitedCap,
 ) = DefaultDetailService(
     catalog, store, demand, gateway,
     RefetchJudge(rates, clock, props),
     RefetchFlights(flightStore, Refetcher(gateway, publisher, store, props, executor, piggyback, meters), props, clock),
-    props, meters,
+    cap, props, meters,
 )
+
+/** 클라이언트 상한을 보지 않는 테스트의 기본값 */
+object UnlimitedCap : ClientRefetchCap {
+    override fun tryAcquire(clientId: String) = true
+}
 
 /** 수집 대기열이 비어 있는 것처럼 구는 가짜. 끼워 싣기를 보지 않는 테스트의 기본값 */
 object EmptyPiggybackQueue : PiggybackQueue {

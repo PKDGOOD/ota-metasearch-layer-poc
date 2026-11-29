@@ -50,12 +50,17 @@ class DetailConfig {
         RefetchFlights(store, Refetcher(gateway, publisher, priceStore, props, executor, piggyback, meters), props, clock)
 
     @Bean
+    fun clientRefetchCap(redis: StringRedisTemplate, props: DetailProperties, clock: Clock): ClientRefetchCap =
+        RedisClientRefetchCap(redis, props, clock)
+
+    @Bean
     fun detailService(
         catalog: Catalog,
         store: PriceStore,
         demand: DemandSignals,
         gateway: SupplierGateway,
         flights: RefetchFlights,
+        cap: ClientRefetchCap,
         changeRates: ChangeRates,
         props: DetailProperties,
         clock: Clock,
@@ -63,7 +68,7 @@ class DetailConfig {
     ): DetailService = DefaultDetailService(
         catalog, store, demand, gateway,
         RefetchJudge(changeRates, clock, props),
-        flights,
+        flights, cap,
         props, meters,
     )
 
