@@ -18,6 +18,7 @@ import io.github.pkdgood.metasearchlayer.core.supplier.RateRequest
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
 import org.slf4j.LoggerFactory
+import org.springframework.core.io.ClassPathResource
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.data.redis.core.script.DefaultRedisScript
 import java.time.Clock
@@ -72,8 +73,8 @@ class RedisListWait(
 
     private val waitTimer = Timer.builder("metasearchlayer.list.wait").register(meters)
 
-    private val renewScript = DefaultRedisScript(RENEW_LUA, Long::class.java)
-    private val finishScript = DefaultRedisScript(FINISH_LUA, Long::class.java)
+    private val renewScript = script("lua/listwait_renew.lua")
+    private val finishScript = script("lua/listwait_finish.lua")
 
     override fun await(regionId: RegionId, stay: StayQuery, filter: ListFilter, maxWait: Duration): ListWaitOutcome {
         val started = System.nanoTime()
@@ -325,28 +326,9 @@ class RedisListWait(
     companion object {
         const val QUEUE_CAPACITY = 64
 
-        /** `listwait_renew.lua`: 소유자(token)이고 RUNNING일 때만 TTL을 늘린다. */
-        private const val RENEW_LUA = """
-local v = redis.call('GET', KEYS[1])
-if not v then return 0 end
-local state, token = string.match(v, '^([^|]*)|([^|]*)|')
-if state == 'RUNNING' and token == ARGV[1] then
-  redis.call('PEXPIRE', KEYS[1], ARGV[2])
-  return 1
-end
-return 0
-"""
-
-        /** `listwait_finish.lua`: 소유자(token)이고 RUNNING일 때만 새 값과 TTL로 바꾼다. */
-        private const val FINISH_LUA = """
-local v = redis.call('GET', KEYS[1])
-if not v then return 0 end
-local state, token = string.match(v, '^([^|]*)|([^|]*)|')
-if state == 'RUNNING' and token == ARGV[1] then
-  redis.call('SET', KEYS[1], ARGV[2], 'PX', ARGV[3])
-  return 1
-end
-return 0
-"""
+        private fun script(path: String) = DefaultRedisScript<Long>().apply {
+            setLocation(ClassPathResource(path))
+            resultType = Long::class.java
+        }
     }
 }
