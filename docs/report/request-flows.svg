@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1020 700" width="1020" height="700" font-family="sans-serif" role="img" aria-label="화면별 요청 흐름: 리스트, 상세, 결제 확인">
+<title>화면별 요청 흐름: 리스트, 상세, 결제 확인</title>
+<defs><marker id="arr-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#666666"/></marker><marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#257de0"/></marker><marker id="arr-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f47230"/></marker></defs>
+<rect x="0" y="0" width="1020" height="700" fill="#ffffff"/>
+<text x="20" y="34" font-size="18" fill="#191919" text-anchor="start" font-weight="bold">화면별 요청 흐름: 결제에 가까울수록 실시간에 가깝게</text>
+<text x="20" y="56" font-size="12" fill="#666666" text-anchor="start" font-weight="normal">파란색은 저장소만 쓰는 단계, 주황색은 공급사를 부르는 단계(게이트웨이와 예산을 지남)</text>
+<rect x="20" y="72" width="310" height="610" rx="10" fill="none" stroke="#dddddd"/>
+<text x="175.0" y="96" font-size="16" fill="#191919" text-anchor="middle" font-weight="bold">리스트</text>
+<text x="175.0" y="116" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">공급사 호출 없음</text>
+<rect x="355" y="72" width="310" height="610" rx="10" fill="none" stroke="#dddddd"/>
+<text x="510.0" y="96" font-size="16" fill="#191919" text-anchor="middle" font-weight="bold">상세</text>
+<text x="510.0" y="116" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">필요할 때만, 상한 안에서</text>
+<rect x="690" y="72" width="310" height="610" rx="10" fill="none" stroke="#dddddd"/>
+<text x="845.0" y="96" font-size="16" fill="#191919" text-anchor="middle" font-weight="bold">결제 확인</text>
+<text x="845.0" y="116" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">늘 공급사</text>
+<rect x="45" y="130" width="260" height="40" rx="8" fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5"/>
+<text x="175.0" y="154.55" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">GET /api/properties</text>
+<path d="M175.0,170 L175.0,189" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<rect x="45" y="192" width="260" height="50" rx="8" fill="#eaf2fc" stroke="#257de0" stroke-width="1.5"/>
+<text x="175.0" y="212.05" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">저장소에서 읽기</text>
+<text x="175.0" y="231.05" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">예약 가능만, 20개씩</text>
+<path d="M175.0,242 L175.0,261" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<polygon points="175.0,264.0 300.0,312 175.0,360.0 50.0,312" fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5"/>
+<text x="175.0" y="308.2" font-size="12" fill="#191919" text-anchor="middle" font-weight="normal">첫 페이지가 비었고</text>
+<text x="175.0" y="324.2" font-size="12" fill="#191919" text-anchor="middle" font-weight="normal">처음 보는 (지역, 조합)?</text>
+<path d="M175.0,360 L175.0,399" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<text x="183.0" y="384" font-size="12" fill="#666666" text-anchor="start" font-weight="normal">예</text>
+<rect x="45" y="402" width="260" height="66" rx="8" fill="#fdeee6" stroke="#f47230" stroke-width="1.5"/>
+<text x="175.0" y="420.55" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">리스트 대기</text>
+<text x="175.0" y="439.55" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">LIST_WAIT 몫으로 상위 숙소를 물음</text>
+<text x="175.0" y="458.55" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">별도 실행기, 최대 1초</text>
+<path d="M175.0,468 L175.0,489" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<rect x="45" y="492" width="260" height="44" rx="8" fill="#eaf2fc" stroke="#257de0" stroke-width="1.5"/>
+<text x="175.0" y="518.55" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">다시 읽어 응답</text>
+<path d="M175.0,536 L175.0,577" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<path d="M300.0,312 L320,312 L320,600 L288,600" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<text x="303.0" y="304" font-size="12" fill="#666666" text-anchor="start" font-weight="normal">아니오</text>
+<rect x="60" y="580" width="230" height="40" rx="8" fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5"/>
+<text x="175.0" y="604.55" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">응답</text>
+<text x="175.0" y="648.0" font-size="11.5" fill="#666666" text-anchor="middle" font-weight="normal">요청 스레드는 공급사를 부르지 않는다</text>
+<text x="175.0" y="664.5" font-size="11.5" fill="#666666" text-anchor="middle" font-weight="normal">몫이 바닥나면 기다리지 않는다</text>
+<rect x="380" y="130" width="260" height="40" rx="8" fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5"/>
+<text x="510.0" y="154.55" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">GET /api/properties/{id}</text>
+<path d="M510.0,170 L510.0,189" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<rect x="380" y="192" width="260" height="50" rx="8" fill="#eaf2fc" stroke="#257de0" stroke-width="1.5"/>
+<text x="510.0" y="212.05" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">저장값 읽기</text>
+<text x="510.0" y="231.05" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">공급사마다 따로 판단</text>
+<path d="M510.0,242 L510.0,261" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<polygon points="510.0,264.0 635.0,312 510.0,360.0 385.0,312" fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5"/>
+<text x="510.0" y="308.2" font-size="12" fill="#191919" text-anchor="middle" font-weight="normal">바뀌었을 확률 &gt; 0.1</text>
+<text x="510.0" y="324.2" font-size="12" fill="#191919" text-anchor="middle" font-weight="normal">또는 값 없음?</text>
+<path d="M510.0,360 L510.0,399" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<text x="518.0" y="384" font-size="12" fill="#666666" text-anchor="start" font-weight="normal">예</text>
+<rect x="380" y="402" width="260" height="66" rx="8" fill="#fdeee6" stroke="#f47230" stroke-width="1.5"/>
+<text x="510.0" y="420.55" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">재조회 (DETAIL)</text>
+<text x="510.0" y="439.55" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">진행 중이면 합류</text>
+<text x="510.0" y="458.55" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">같은 조합의 숙소를 끼워 실음</text>
+<path d="M510.0,468 L510.0,489" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<rect x="380" y="492" width="260" height="44" rx="8" fill="#eaf2fc" stroke="#257de0" stroke-width="1.5"/>
+<text x="510.0" y="518.55" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">반영을 상한 1초까지 기다림</text>
+<path d="M510.0,536 L510.0,577" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<path d="M635.0,312 L655,312 L655,600 L623,600" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<text x="638.0" y="304" font-size="12" fill="#666666" text-anchor="start" font-weight="normal">아니오</text>
+<rect x="395" y="580" width="230" height="40" rx="8" fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5"/>
+<text x="510.0" y="604.55" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">저장소 값으로 응답</text>
+<text x="510.0" y="648.0" font-size="11.5" fill="#666666" text-anchor="middle" font-weight="normal">상한을 넘거나 몫이 없으면 저장값으로</text>
+<text x="510.0" y="664.5" font-size="11.5" fill="#666666" text-anchor="middle" font-weight="normal">저장값도 없으면 그 공급사를 뺀다</text>
+<rect x="715" y="130" width="260" height="40" rx="8" fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5"/>
+<text x="845.0" y="154.55" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">POST /api/checkout/quote</text>
+<path d="M845.0,170 L845.0,189" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<rect x="715" y="192" width="260" height="50" rx="8" fill="#fdeee6" stroke="#f47230" stroke-width="1.5"/>
+<text x="845.0" y="212.05" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">공급사 가격 확인</text>
+<text x="845.0" y="231.05" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">CHECKOUT 몫 (다른 칸도 가져감)</text>
+<path d="M845.0,242 L845.0,261" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<polygon points="845.0,264.0 930.0,312 845.0,360.0 760.0,312" fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5"/>
+<text x="845.0" y="316.2" font-size="12" fill="#191919" text-anchor="middle" font-weight="normal">결과</text>
+<path d="M760.0,312 L702,312 L702,600 L717,600" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<text x="706" y="304" font-size="11.5" fill="#666666" text-anchor="start" font-weight="normal">MATCH</text>
+<path d="M845.0,360 L845.0,378 L772,378 L772,399" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<text x="778" y="393" font-size="10.5" fill="#666666" text-anchor="start" font-weight="normal">CHANGED · SOLD_OUT</text>
+<rect x="722" y="402" width="125" height="80" rx="8" fill="#fdeee6" stroke="#f47230" stroke-width="1.5"/>
+<text x="784.5" y="419.2" font-size="12" fill="#191919" text-anchor="middle" font-weight="bold">전체 재조회</text>
+<text x="784.5" y="437.2" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">숙소·조합 전체</text>
+<text x="784.5" y="455.2" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">refreshed에 실어</text>
+<text x="784.5" y="473.2" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">화면을 한 번에 갱신</text>
+<path d="M930.0,312 L922,312 L922,399" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<text x="933.0" y="304" font-size="11.5" fill="#666666" text-anchor="start" font-weight="normal">무응답</text>
+<rect x="857" y="402" width="130" height="80" rx="8" fill="#fdeee6" stroke="#f47230" stroke-width="1.5"/>
+<text x="922.0" y="419.2" font-size="12" fill="#191919" text-anchor="middle" font-weight="bold">확인 못 함</text>
+<text x="922.0" y="437.2" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">503 UNVERIFIED</text>
+<text x="922.0" y="455.2" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">저장값으로</text>
+<text x="922.0" y="473.2" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">결제하지 않음</text>
+<path d="M784,482 L784,577" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<path d="M922,482 L922,577" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<rect x="715" y="580" width="260" height="40" rx="8" fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5"/>
+<text x="845.0" y="604.55" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">응답</text>
+<text x="845.0" y="648.0" font-size="11.5" fill="#666666" text-anchor="middle" font-weight="normal">확인되지 않은 가격으로 결제하지 않는다</text>
+<text x="845.0" y="664.5" font-size="11.5" fill="#666666" text-anchor="middle" font-weight="normal">실패 뒤 같은 화면의 두 번째 실패를 막는다</text>
+</svg>
