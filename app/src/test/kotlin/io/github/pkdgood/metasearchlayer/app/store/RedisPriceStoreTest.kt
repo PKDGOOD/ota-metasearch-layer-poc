@@ -126,6 +126,41 @@ class RedisPriceStoreTest(
     }
 
     @Test
+    fun `S11 같은 버전을 더 늦은 requestedAt으로 다시 쓰면 값은 그대로이고 확인 시각만 늦어진다`() {
+        val first = obs(5, options = listOf(option(1, a, 10_000, 5), option(2, a, 20_000, 5)))
+        writer.put(first)
+
+        val applied = writer.put(first.copy(options = listOf(option(1, a, 99_000, 5)), requestedAt = Instant.ofEpochMilli(9_000)))
+
+        assertThat(applied).isFalse()
+        val stayOfRate = read()!!
+        assertThat(stayOfRate.requestedAt).isEqualTo(Instant.ofEpochMilli(9_000))
+        assertThat(stayOfRate.version).isEqualTo(5)
+        assertThat(stayOfRate.options.map { it.totalMinor }).containsExactlyInAnyOrder(10_000L, 20_000L)
+    }
+
+    @Test
+    fun `S12 같은 버전을 더 이른 requestedAt으로 쓰면 아무것도 바뀌지 않는다`() {
+        writer.put(obs(5))
+        redis.expire("obs:{${pid.value}}:S1:${stay.key}", java.time.Duration.ofSeconds(10))
+
+        val applied = writer.put(obs(5).copy(requestedAt = Instant.ofEpochMilli(1_000)))
+
+        assertThat(applied).isFalse()
+        assertThat(read()!!.requestedAt).isEqualTo(Instant.ofEpochMilli(5_000))
+        assertThat(ttlOf()).isBetween(1L, 10L)
+    }
+
+    @Test
+    fun `S11 더 낮은 버전은 확인 시각을 늦추지 않는다`() {
+        writer.put(obs(5))
+
+        writer.put(obs(4).copy(requestedAt = Instant.ofEpochMilli(99_000)))
+
+        assertThat(read()!!.requestedAt).isEqualTo(Instant.ofEpochMilli(5_000))
+    }
+
+    @Test
     fun `S3 옵션 3개를 쓴 뒤 더 높은 버전으로 옵션 1개를 쓰면 1개만 남는다`() {
         writer.put(obs(1, options = (1..3).map { option(it, a, 100_000L * it, 1) }))
 
