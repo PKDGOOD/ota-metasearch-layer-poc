@@ -5,7 +5,14 @@ import io.github.pkdgood.metasearchlayer.core.model.PropertyId
 import io.github.pkdgood.metasearchlayer.core.model.RegionId
 import io.github.pkdgood.metasearchlayer.core.model.StayQuery
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
+import io.github.pkdgood.metasearchlayer.app.store.PriceStore
+import io.github.pkdgood.metasearchlayer.app.store.SupplierStay
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
+import org.slf4j.LoggerFactory
 import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -238,5 +245,97 @@ class UniformSchedulerTest(
         scheduler(propertyCount = 2).runOnce(sid)
 
         assertThat(items()).hasSize(2)
+    }
+
+    private fun meteredScheduler(instanceId: String, meters: SimpleMeterRegistry) = UniformScheduler(
+        redis, queue, FakeSeenStays(listOf(region to STAY)), FakeCatalog(mapOf(region to properties(region, 3, listOf(sid)))),
+        FakePriceStore(), gateway, budget, FakeDemandSignals(), FakeChangeRates(), SyncProperties(), clock, instanceId,
+        meters = meters,
+    )
+
+    private fun held(meters: SimpleMeterRegistry) = meters.get("metasearchlayer_sync_scorer_held").tag("sid", sid.value).gauge().value()
+
+    private fun scheduleGaugeCount(meters: SimpleMeterRegistry) =
+        listOf("metasearchlayer_sync_targets", "metasearchlayer_sync_observation_rate")
+            .count { meters.find(it).tag("sid", sid.value).gauge() != null }
+
+    @Test
+    fun `RP1 인스턴스 둘이 같은 Redis로 runOnce하면 하나만 true이고 scorer_held는 한쪽 1 다른 쪽 0이다`() {
+        val metersA = SimpleMeterRegistry()
+        val metersB = SimpleMeterRegistry()
+        val a = meteredScheduler("i-a", metersA)
+        val b = meteredScheduler("i-b", metersB)
+
+        val results = listOf(a.runOnce(sid), b.runOnce(sid))
+
+        assertThat(results).containsExactlyInAnyOrder(true, false)
+        assertThat(listOf(held(metersA), held(metersB))).containsExactlyInAnyOrder(1.0, 0.0)
+        assertThat(held(metersA)).isEqualTo(if (results[0]) 1.0 else 0.0)
+    }
+
+    @Test
+    fun `RP2 담당이 키를 잃고 다른 쪽이 잡으면 예전 담당은 held 0이 되고 일정 게이지 시리즈가 사라진다`() {
+        val metersA = SimpleMeterRegistry()
+        val metersB = SimpleMeterRegistry()
+        val a = meteredScheduler("i-a", metersA)
+        val b = meteredScheduler("i-b", metersB)
+        assertThat(a.runOnce(sid)).isTrue()
+        assertThat(b.runOnce(sid)).isFalse()
+        assertThat(scheduleGaugeCount(metersA)).isEqualTo(2)
+
+        redis.delete(SyncKeys.scorer(sid))
+        assertThat(b.runOnce(sid)).isTrue()
+        assertThat(a.runOnce(sid)).isFalse()
+
+        assertThat(held(metersA)).isEqualTo(0.0)
+        assertThat(held(metersB)).isEqualTo(1.0)
+        assertThat(scheduleGaugeCount(metersA)).isZero()
+        assertThat(scheduleGaugeCount(metersB)).isEqualTo(2)
+    }
+
+    @Test
+    fun `담당이었다가 되찾으면 일정 게이지가 다시 만들어진다`() {
+        val meters = SimpleMeterRegistry()
+        val a = meteredScheduler("i-a", meters)
+        val b = meteredScheduler("i-b", SimpleMeterRegistry())
+        a.runOnce(sid)
+        redis.delete(SyncKeys.scorer(sid))
+        b.runOnce(sid)
+        a.runOnce(sid)
+        assertThat(scheduleGaugeCount(meters)).isZero()
+
+        redis.delete(SyncKeys.scorer(sid))
+        assertThat(a.runOnce(sid)).isTrue()
+
+        assertThat(held(meters)).isEqualTo(1.0)
+        assertThat(scheduleGaugeCount(meters)).isEqualTo(2)
+    }
+
+    @Test
+    fun `일정 계산이 scorer TTL의 절반보다 길면 경고 로그를 남긴다`() {
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val logger = LoggerFactory.getLogger(UniformScheduler::class.java) as Logger
+        logger.addAppender(appender)
+        try {
+            val slowStore = object : PriceStore by FakePriceStore() {
+                override fun getMany(
+                    propertyIds: List<PropertyId>,
+                    stay: StayQuery,
+                    suppliersOf: (PropertyId) -> List<SupplierId>,
+                ): Map<PropertyId, Map<SupplierId, SupplierStay>> {
+                    Thread.sleep(60)
+                    return emptyMap()
+                }
+            }
+            UniformScheduler(
+                redis, queue, FakeSeenStays(listOf(region to STAY)), FakeCatalog(mapOf(region to properties(region, 3, listOf(sid)))),
+                slowStore, gateway, budget, FakeDemandSignals(), FakeChangeRates(), SyncProperties(), clock, "i-slow",
+                scorerTtl = Duration.ofMillis(100),
+            ).runOnce(sid)
+        } finally {
+            logger.detachAppender(appender)
+        }
+
+        assertThat(appender.list.map { it.formattedMessage }).anyMatch { it.startsWith("[sync] 일정 계산이 김: sid=${sid.value} ms=") }
     }
 }
