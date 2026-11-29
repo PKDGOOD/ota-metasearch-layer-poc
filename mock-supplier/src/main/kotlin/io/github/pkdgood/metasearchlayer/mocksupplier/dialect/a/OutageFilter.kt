@@ -9,7 +9,7 @@ import org.springframework.web.filter.OncePerRequestFilter
 import java.io.IOException
 
 /**
- * 공급사의 chaos `outage`가 true면 요청을 처리하지 않고 연결을 끊는다. 한도에도 지표에도 잡히지 않는다.
+ * 공급사의 chaos `outage`가 true면(방언 A의 `/a`, 방언 B의 `/b` 경로 모두) 요청을 처리하지 않고 연결을 끊는다. 한도에도 지표에도 잡히지 않는다.
  * 응답 머리를 내보낸 뒤 약속한 길이만큼 본문을 보내지 않고 중단해, 클라이언트가 응답 중간에 끊긴 것을 본다.
  */
 @Component
@@ -25,7 +25,7 @@ class OutageFilter(private val runtimes: SupplierRuntimes) : OncePerRequestFilte
 
     private fun sidOf(request: HttpServletRequest): String? {
         val parts = request.requestURI.split("/")
-        return if (parts.size >= 3 && parts[1] == "a") parts[2] else null
+        return if (parts.size >= 3 && parts[1] == "a" || parts[1] == "b") parts[2] else null
     }
 
     private companion object {

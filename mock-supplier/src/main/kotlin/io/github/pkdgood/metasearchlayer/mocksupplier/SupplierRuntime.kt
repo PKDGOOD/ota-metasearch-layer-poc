@@ -2,6 +2,7 @@ package io.github.pkdgood.metasearchlayer.mocksupplier
 
 import io.github.pkdgood.metasearchlayer.mocksupplier.dialect.a.FixedWindowLimiter
 import io.github.pkdgood.metasearchlayer.mocksupplier.dialect.a.PriceCheckBook
+import io.github.pkdgood.metasearchlayer.mocksupplier.dialect.b.BlockGate
 import io.github.pkdgood.metasearchlayer.mocksupplier.engine.LatencySampler
 import io.github.pkdgood.metasearchlayer.mocksupplier.profile.SupplierProfile
 
@@ -23,14 +24,16 @@ class SupplierRuntime(val profile: SupplierProfile) {
     val latency = LatencySampler(profile.latency.p50Ms, profile.latency.p99Ms)
     val limiter = FixedWindowLimiter()
     val priceChecks = PriceCheckBook()
+    val blockGate = BlockGate()
 
     @Volatile
     var chaos: Chaos = Chaos.defaults(profile)
 
-    /** 한도, 가격 확인 장부, 혼란 값을 처음으로 되돌린다. */
+    /** 한도, 차단, 가격 확인 장부, 혼란 값을 처음으로 되돌린다. */
     fun reset() {
         chaos = Chaos.defaults(profile)
         limiter.reset()
+        blockGate.reset()
         priceChecks.reset()
     }
 }

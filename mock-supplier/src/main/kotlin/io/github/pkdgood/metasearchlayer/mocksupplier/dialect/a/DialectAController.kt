@@ -60,7 +60,7 @@ class DialectAController(
     @PostMapping("/a/{sid}/price-check", produces = [MediaType.APPLICATION_JSON_VALUE])
     fun priceCheck(@PathVariable sid: String, request: HttpServletRequest, @RequestBody(required = false) body: String?): ResponseEntity<Any> =
         serve(sid, "price_check", request, body, ::parsePriceCheck) { profile, query ->
-            val runtime = runtimes[sid]!!
+            val runtime = runtimeOf(sid)!!
             val now = clock.millis()
             val key = "${query.hotelId}|${query.roomId}|${query.rateId}|${query.rateType.value}|${query.stay.key}"
             val record = runtime.priceChecks.pinOrIssue(key, now) {
@@ -89,7 +89,7 @@ class DialectAController(
     ): ResponseEntity<Any> {
         val start = System.nanoTime()
         val response = process(sid, request, body, parse, respond)
-        if (runtimes[sid] != null) metrics.record(sid, endpoint, response.statusCode.value(), System.nanoTime() - start)
+        if (runtimeOf(sid) != null) metrics.record(sid, endpoint, response.statusCode.value(), System.nanoTime() - start)
         return response
     }
 
@@ -100,19 +100,22 @@ class DialectAController(
         parse: (SupplierProfile, String?) -> T?,
         respond: (SupplierProfile, T) -> ResponseEntity<Any>,
     ): ResponseEntity<Any> {
-        val runtime = runtimes[sid] ?: return json(HttpStatus.NOT_FOUND, ErrorResponse("NOT_FOUND"))
+        val runtime = runtimeOf(sid) ?: return json(HttpStatus.NOT_FOUND, ErrorResponse("NOT_FOUND"))
         val profile = runtime.profile
         // 거부한 요청도 한도에서 차감하므로 인증과 본문 검사보다 먼저 센다
         if (!runtime.limiter.hit(clock.millis(), runtime.chaos.limitPermits, profile.limit.perMs)) {
             return json(HttpStatus.TOO_MANY_REQUESTS, ErrorResponse("RATE_LIMITED"))
         }
-        if (!signatures.verify(profile.auth.secret, request)) return json(HttpStatus.UNAUTHORIZED, ErrorResponse("UNAUTHORIZED"))
+        if (!signatures.verify(profile.authSecret, request)) return json(HttpStatus.UNAUTHORIZED, ErrorResponse("UNAUTHORIZED"))
         val parsed = parse(profile, body) ?: return badRequest()
         val chaos = runtime.chaos
         if (random.nextDouble() < chaos.errorRate) return json(HttpStatus.SERVICE_UNAVAILABLE, ErrorResponse("UNAVAILABLE"))
         delay(runtime)
         return respond(profile, parsed)
     }
+
+    /** 방언 B의 공급사는 `/a` 경로로 부를 수 없다. */
+    private fun runtimeOf(sid: String): SupplierRuntime? = runtimes[sid]?.takeIf { it.profile.dialect != SupplierProfile.DIALECT_B }
 
     private fun delay(runtime: SupplierRuntime) {
         val ms = runtime.latency.sampleMs(random, runtime.chaos.latencyMultiplier)
