@@ -94,7 +94,7 @@ GET /api/properties?region=&checkin=&nights=&adults=&children=&cursor=&stars=&mi
 | 가격의 "확인 n초 전" | `Date.now() - price.confirmedAtMs`를 1초마다 갱신. 리스트는 저장값이라 이 값이 크다는 것이 보인다 |
 | 응답 시간 표시 | 첫 페이지 요청의 경과 시간을 화면 위에 "첫 페이지 412ms"로 적는다 |
 | 리스트 대기 중 | 요청이 진행 중이면 스피너와 경과 시간을 보인다. 응답이 1초 안팎으로 늦으면 처음 보는 조합을 채우는 중일 수 있다. 응답에 대기 결과가 없어 화면은 추정만 할 수 있다(열린 질문 Q3) |
-| 빈 리스트 | `items`가 빈 채로 `nextCursor`가 null이면 "저장된 가격이 없고 채울 예산도 없었습니다"라고 적는다. 리스트 대기가 몫이 없어 기다리지 않은 경우(06 문서 1.2의 `NO_BUDGET`)다 |
+| 빈 리스트 | `items`가 빈 채로 `nextCursor`가 null이면 "조건에 맞는 결과가 없습니다"라고 중립적으로 적는다. 원인(필터 결과 없음, 모두 품절, 채우기 실패나 시간 초과, 최근 시도로 건너뜀, 몫 없음 등, 06 문서 1.2)은 응답으로 알 수 없으므로 단정하지 않는다(Q3). 원인을 보려면 계기판의 `metasearchlayer_list_wait_total{outcome}`를 본다 |
 | 호출 계기판 | 리스트를 아무리 내려도 공급사 호출이 늘지 않는 것이 보인다(4.4) |
 
 **하지 않는 것.** 카드를 눌러 가격을 새로 묻지 않는다. 리스트는 공급사를 부르지 않는다는 것이 주장이다.
@@ -289,7 +289,8 @@ POST /api/checkout/quote
 
 - 화면이 5초마다 `GET /prom/api/v1/query?query=<식>`을 부른다. 웹 서버가 `/prom/`을 `prometheus:9090`으로 넘긴다.
 - 보여 줄 값: `sum(rate(metasearchlayer_gateway_calls_total[1m])) by (class)`(등급별 공급사 호출/초), `sum(metasearchlayer_gateway_calls_on_browse_total)`(0이어야 함), `sum(metasearchlayer_list_wait_total) by (outcome)`. 지표 이름과 라벨은 08 문서 2절과 06 문서 1.2의 것 그대로다.
-- 화면은 "리스트 스크롤 중 `BACKGROUND` 외 호출/초는 0", "상세 진입 때만 `DETAIL`이 오른다", "결제 확인 때만 `CHECKOUT`이 오른다"가 보이게 시계열을 작은 막대로 그린다.
+- 탐색 중 호출 0의 근거는 `metasearchlayer_gateway_calls_on_browse_total`(08 문서 2절)이다. 리스트와 서버 간 조회를 처리하는 스레드에서 일어난 호출 수이고 늘 0이어야 한다. 계기판은 이 값을 "0 유지"로 크게 보인다.
+- 공급사 호출이 없다는 뜻은 아니다. 처음 보는 조합의 첫 페이지는 별도 스레드가 `LIST_WAIT` 등급으로 한정된 채우기를 한다(06 문서 1.2). 계기판은 등급별 호출을 따로 그려 "`LIST_WAIT`은 처음 보는 조합에서만 오르고, 그 뒤 같은 조합의 스크롤은 저장소만 읽어 오르지 않는다", "상세 진입 때만 `DETAIL`이 오른다", "결제 확인 때만 `CHECKOUT`이 오른다"를 구분해 보인다. `BACKGROUND`(수집 엔진)는 화면 조작과 무관하게 계속 오른다.
 - Prometheus가 없으면(예: 배포에서 뺀 경우) 계기판은 숨기고 나머지는 그대로 동작한다.
 
 이것은 데모의 핵심에 가깝지만 필수는 아니다. 승인자가 뺄 수 있다(Q4).
@@ -320,14 +321,16 @@ POST /api/checkout/quote
 ### 5.2 명령
 
 ```
-# 1) 스택과 데모를 띄운다 (처음에는 이미지 빌드로 몇 분 걸린다)
+# 1) 스택과 데모를 띄운다 (실험 결과를 보려면 3)을 먼저) (처음에는 이미지 빌드로 몇 분 걸린다)
 docker compose -f deploy/compose.yaml --profile demo up -d --build
 
 # 2) 브라우저로 연다
 open http://localhost:8088
 
-# 3) 실험 결과를 화면에 올리려면 (선택)
-lab run scenarios/relaxed.yaml                              # 결과가 results/ 에 쌓인다(08 문서 5절)
+# 3) 실험 결과를 화면에 올리려면 (선택). 1)보다 먼저 한다.
+#    lab run은 끝에 같은 Compose 스택을 down -v로 내리므로(08 문서 5절, --keep이면 안 내림)
+#    데모를 띄운 뒤에 돌리면 데모도 내려간다. 결과를 먼저 만들고 데모를 띄운다.
+lab run scenarios/relaxed.yaml                              # 결과가 results/ 에 쌓인다
 demo/scripts/make-results-index.sh                          # results/index.json 갱신 (5-x에서 이름과 언어 확정)
 
 # 4) 내린다
