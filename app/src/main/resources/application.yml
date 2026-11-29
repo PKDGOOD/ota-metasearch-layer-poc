@@ -1,6 +1,15 @@
 spring:
   application:
     name: metasearch-layer
+  data:
+    redis:
+      lettuce:
+        # 파이프라인(저장소 읽기, 변화율 읽기)의 전용 연결을 다시 쓴다. 보고서 7.3절
+        pool:
+          enabled: true
+          max-active: 16
+          max-idle: 16
+          min-idle: 0
 
 server:
   port: 8080

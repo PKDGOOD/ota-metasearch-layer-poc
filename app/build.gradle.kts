@@ -8,6 +8,8 @@ dependencies {
     implementation(libs.spring.boot.starter.webmvc)
     implementation(libs.spring.boot.starter.actuator)
     implementation(libs.spring.boot.starter.data.redis)
+    // 파이프라인은 전용 연결을 쓴다. 풀이 없으면 호출마다 연결을 새로 열어 버스트에서 임시 포트가 바닥났다(보고서 7.3절)
+    implementation(libs.commons.pool2)
     implementation(libs.spring.boot.starter.kafka)
     implementation(libs.micrometer.registry.prometheus)
     implementation(libs.jackson.module.kotlin)
