@@ -25,6 +25,9 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -60,26 +63,55 @@ class UniformScheduler(
     private val heldGauges = ConcurrentHashMap<String, AtomicReference<Double>>()
     private val holding = ConcurrentHashMap.newKeySet<String>()
 
+    /** 계산 중 임대 연장을 맡는 스레드(07 문서 3절). 계산하는 스레드가 오래 걸려도 연장은 제때 한다. */
+    private val renewer = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "sync-scorer-renew").apply { isDaemon = true }
+    }
+
     /**
      * 담당이면 일정을 한 번 계산하고 true. 다른 인스턴스가 담당이면 아무것도 하지 않고 false.
      * 담당 여부를 `scorer_held`에 쓴다. 담당을 놓치면 이 인스턴스의 일정 게이지를 지워 낡은 값이 남지 않게 한다(07 문서 3절).
+     * 계산하는 동안 임대를 늘리고, 늘리지 못하면 남은 조합을 쓰지 않고 멈춘 뒤 담당 놓침으로 처리한다.
      */
     fun runOnce(sid: SupplierId): Boolean {
         val held = holdsScorer(sid)
         gauge(heldGauges, SCORER_HELD, sid).set(if (held) 1.0 else 0.0)
         if (!held) {
-            if (holding.remove(sid.value)) {
-                log.info("[sync] 일정 계산 담당 놓침: sid={} instance={}", sid.value, instanceId)
-                dropScheduleGauges(sid)
-            }
+            release(sid)
             return false
         }
         holding.add(sid.value)
+        val lost = AtomicBoolean(false)
+        val periodMs = (scorerTtl.toMillis() / 3).coerceAtLeast(1)
+        val renewal = renewer.scheduleAtFixedRate({ if (!renew(sid)) lost.set(true) }, periodMs, periodMs, TimeUnit.MILLISECONDS)
         val startedAt = System.nanoTime()
-        schedule(sid)
+        try {
+            schedule(sid, lost)
+        } finally {
+            renewal.cancel(false)
+        }
         val elapsedMs = Duration.ofNanos(System.nanoTime() - startedAt).toMillis()
         if (elapsedMs > scorerTtl.toMillis() / 2) log.warn("[sync] 일정 계산이 김: sid={} ms={}", sid.value, elapsedMs)
+        if (lost.get()) {
+            gauge(heldGauges, SCORER_HELD, sid).set(0.0)
+            release(sid)
+            return false
+        }
         return true
+    }
+
+    private fun release(sid: SupplierId) {
+        if (!holding.remove(sid.value)) return
+        log.info("[sync] 일정 계산 담당 놓침: sid={} instance={}", sid.value, instanceId)
+        dropScheduleGauges(sid)
+    }
+
+    /** 내 임대면 늘리고 true. 키가 없거나 남의 것이거나 Redis 오류면 false */
+    private fun renew(sid: SupplierId): Boolean = try {
+        redis.execute(renewScript, listOf(SyncKeys.scorer(sid)), instanceId, scorerTtl.toMillis().toString()) == 1L
+    } catch (e: Exception) {
+        log.warn("[sync] 담당 임대 연장 실패: sid={} error={}", sid.value, e.toString())
+        false
     }
 
     private fun dropScheduleGauges(sid: SupplierId) {
@@ -99,7 +131,8 @@ class UniformScheduler(
         return redis.execute(renewScript, listOf(key), instanceId, scorerTtl.toMillis().toString()) == 1L
     }
 
-    private fun schedule(sid: SupplierId) {
+    /** [lost]가 서면 다음 조합을 쓰기 전에 멈춘다 */
+    private fun schedule(sid: SupplierId, lost: AtomicBoolean) {
         val now = clock.millis()
         val today = LocalDate.now(clock.withZone(ZoneOffset.UTC))
         removeUnseen(now)
@@ -126,7 +159,9 @@ class UniformScheduler(
         val rhos = policy.rates(policyTargets.flatten(), rate, props.maxRatePerSec)
 
         var offset = 0
-        entries.forEachIndexed { k, (stayKey, target) ->
+        for ((k, entry) in entries.withIndex()) {
+            if (lost.get()) return
+            val (stayKey, target) = entry
             val (stay, propertyIds) = target
             val ids = propertyIds.toList()
             val confirmed = store.getMany(ids, stay) { listOf(sid) }

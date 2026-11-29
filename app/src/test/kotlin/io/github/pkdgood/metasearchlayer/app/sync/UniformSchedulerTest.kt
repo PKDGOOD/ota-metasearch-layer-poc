@@ -338,4 +338,64 @@ class UniformSchedulerTest(
 
         assertThat(appender.list.map { it.formattedMessage }).anyMatch { it.startsWith("[sync] 일정 계산이 김: sid=${sid.value} ms=") }
     }
+
+    /** getMany가 불릴 때마다 [onGetMany]를 부르는 저장소. 계산 한 번을 길게 만든다 */
+    private fun slowStore(onGetMany: (StayQuery) -> Unit) = object : PriceStore by FakePriceStore() {
+        override fun getMany(
+            propertyIds: List<PropertyId>,
+            stay: StayQuery,
+            suppliersOf: (PropertyId) -> List<SupplierId>,
+        ): Map<PropertyId, Map<SupplierId, SupplierStay>> {
+            onGetMany(stay)
+            return emptyMap()
+        }
+    }
+
+    private fun leasedScheduler(instanceId: String, store: PriceStore, meters: SimpleMeterRegistry, stays: List<StayQuery> = listOf(STAY)) =
+        UniformScheduler(
+            redis, queue, FakeSeenStays(stays.map { region to it }), FakeCatalog(mapOf(region to properties(region, 3, listOf(sid)))),
+            store, gateway, budget, FakeDemandSignals(), FakeChangeRates(), SyncProperties(), clock, instanceId,
+            scorerTtl = Duration.ofMillis(300), meters = meters,
+        )
+
+    @Test
+    fun `RP12 계산이 TTL보다 길어도 담당은 임대를 늘려 다른 인스턴스가 끼어들지 못한다`() {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val a = leasedScheduler("i-a", slowStore { entered.countDown(); Thread.sleep(1200) }, SimpleMeterRegistry())
+        val b = leasedScheduler("i-b", FakePriceStore(), SimpleMeterRegistry())
+        val resultA = java.util.concurrent.CompletableFuture.supplyAsync { a.runOnce(sid) }
+        assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue()
+
+        Thread.sleep(600) // TTL(300ms)의 두 배가 지나도록 기다린다
+        val resultB = b.runOnce(sid)
+
+        assertThat(resultB).isFalse()
+        assertThat(resultA.get(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue()
+        assertThat(redis.opsForValue().get(SyncKeys.scorer(sid))).isEqualTo("i-a")
+    }
+
+    @Test
+    fun `RP13 계산 도중 임대를 잃으면 남은 조합을 쓰지 않고 false와 held 0이다`() {
+        val second = StayQuery.parse("2027-01-20:2:2-0")
+        val meters = SimpleMeterRegistry()
+        val a = leasedScheduler(
+            "i-a",
+            slowStore { stay ->
+                if (stay == STAY) {
+                    redis.opsForValue().set(SyncKeys.scorer(sid), "i-other", Duration.ofSeconds(10))
+                    Thread.sleep(500) // 연장(100ms마다)이 실패를 알아챌 시간
+                }
+            },
+            meters,
+            stays = listOf(STAY, second),
+        )
+
+        val result = a.runOnce(sid)
+
+        assertThat(result).isFalse()
+        assertThat(held(meters)).isEqualTo(0.0)
+        assertThat(scheduleGaugeCount(meters)).isZero()
+        assertThat(items(second)).isEmpty()
+        assertThat(redis.opsForValue().get(SyncKeys.scorer(sid))).isEqualTo("i-other")
+    }
 }
