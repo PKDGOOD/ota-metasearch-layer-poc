@@ -47,7 +47,7 @@
 | `DETAIL` | `detailShare`가 0이면 0. 아니면 `capD = min(max(1, detailShare × burst), room − capC)` |
 | `LIST_WAIT` | `listWaitShare`가 0이면 0. 아니면 `capL = min(max(1, listWaitShare × burst), room − capC − capD)` |
 | `BACKGROUND` | `capB = burst − capC − capD − capL` (1 이상) |
-| 공용(`pool`) | 등급 칸이 가득 차서 넘친 토큰. 크기는 `burst − (등급 칸 넷의 합)` |
+| 공용(`pool`) | 등급 칸이 가득 차서 넘친 토큰. 크기는 `burst − (등급 칸 넷의 지금 값의 합)`. 칸 다섯의 값을 더하면 늘 `burst` 이하다(칸 넷의 **크기** 합은 늘 `burst`이므로 크기로 읽으면 공용 칸이 0이 된다) |
 
 칸 다섯의 합은 언제나 `burst` 이하다. 그래서 등급을 나눠도 1단계의 상한(어느 구간에서든 `burst + ratePerSec × 경과초` 이하)이 그대로 성립한다.
 

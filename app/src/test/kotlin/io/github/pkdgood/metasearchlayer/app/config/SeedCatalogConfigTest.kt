@@ -22,7 +22,7 @@ class SeedCatalogConfigTest(
 ) {
     @Test
     fun `저장소의 공급사 프로필로 카탈로그와 어댑터 레지스트리를 만든다`() {
-        assertThat(registry.supplierIds()).containsExactly(SupplierId("S1"))
+        assertThat(registry.supplierIds()).containsExactly(SupplierId("S1"), SupplierId("S2"))
         assertThat(catalog.regions()).isNotEmpty.allMatch { it.value.matches(Regex("rg\\d{3,}")) }
         assertThat(catalog.propertiesOfSupplier(SupplierId("S1"))).hasSize(20000)
     }
