@@ -185,6 +185,24 @@ class RequestDeadlineTest {
     }
 
     @Test
+    fun `이른 NO_BUDGET은 키 갱신이 느려도 기다리는 요청을 먼저 깨운다`() {
+        val real = MemoryFlightStore()
+        val slowEarlyRenew = object : FlightStore by real {
+            override fun renew(key: String, token: String, earlyReason: RefetchOutcome?): Boolean {
+                if (earlyReason != null) Thread.sleep(1500)
+                return real.renew(key, token, earlyReason)
+            }
+        }
+        val rig = Rig(flightStore = slowEarlyRenew)
+        rig.gateway.respond = { _, _, _ -> io.github.pkdgood.metasearchlayer.app.gateway.GatewayResult.NoBudget }
+
+        val (view, elapsedMs) = rig.detail()
+
+        assertThat(view.outcome()).isEqualTo(RefetchOutcome.NO_BUDGET)
+        assertThat(elapsedMs).isLessThan(120)
+    }
+
+    @Test
     fun `두 번째 읽기가 늦으면 첫 읽기 값으로 응답한다`() {
         val rig = Rig(slowSecondReadMs = 2000)
 

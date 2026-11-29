@@ -314,6 +314,8 @@ class RefetchFlightTest(
         val started = System.nanoTime()
         val first = f.detail()
         val firstMs = (System.nanoTime() - started) / 1_000_000
+        // 키 갱신은 기다리는 요청을 깨운 뒤에 한다
+        assertThat(eventually { redis.opsForValue().get(key(f))?.endsWith("|NO_BUDGET") == true }).isTrue()
         val running = FlightRecord.parse(redis.opsForValue().get(key(f))!!)!!
         val secondStarted = System.nanoTime()
         val second = f.detail()

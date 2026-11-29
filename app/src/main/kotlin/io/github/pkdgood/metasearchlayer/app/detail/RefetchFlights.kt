@@ -110,8 +110,8 @@ class RefetchFlights(
         val earlySent = AtomicBoolean(false)
         val onNoBudget = {
             if (earlySent.compareAndSet(false, true)) {
-                renew(key, token, RefetchOutcome.NO_BUDGET)
                 running.early.complete(RefetchResult(RefetchOutcome.NO_BUDGET, called = false))
+                renew(key, token, RefetchOutcome.NO_BUDGET)
             }
         }
         refetcher.start(supplierId, propertyId, stay, budgetClass, guard, onNoBudget).whenComplete { result, error ->

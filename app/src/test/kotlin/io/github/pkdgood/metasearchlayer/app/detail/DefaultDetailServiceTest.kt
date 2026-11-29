@@ -327,7 +327,11 @@ class DefaultDetailServiceTest {
         f.gateway.respond = { sid, req, _ ->
             when (req.rateType.value) {
                 "A" -> GatewayResult.Ok(req.propertyIds.map { observed(sid, it, req, 99_000, version = 6) })
-                else -> GatewayResult.NoBudget
+                else -> {
+                    // NoBudget은 이른 결과로 곧바로 돌아가므로, A의 반영을 보려면 A가 반영된 뒤에 NoBudget을 돌려준다
+                    eventually { f.store.get(f.p, f.query, listOf(s1)).containsKey(s1) }
+                    GatewayResult.NoBudget
+                }
             }
         }
 
