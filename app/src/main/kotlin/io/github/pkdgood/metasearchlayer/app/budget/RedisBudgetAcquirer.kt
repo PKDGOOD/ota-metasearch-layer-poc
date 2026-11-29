@@ -24,6 +24,7 @@ class RedisBudgetAcquirer(private val redis: StringRedisTemplate) : BudgetAcquir
             params.adapt.minRatio.toString(),
             params.adapt.recoverStepRatio.toString(),
             params.adapt.recoverIntervalMs.toString(),
+            params.rateTypes.toString(),
         )
         return Acquired(
             granted = (result!![0] as Number).toInt(),

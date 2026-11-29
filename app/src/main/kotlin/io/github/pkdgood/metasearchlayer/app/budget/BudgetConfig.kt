@@ -14,9 +14,10 @@ import java.time.Clock
 /** 공급사의 능력 선언과 설정에서 예산 설정값을 만든다. 한도는 부를 때 어댑터에서 읽는다. */
 class BudgetParamsResolver(private val registry: AdapterRegistry, private val properties: BudgetProperties) {
     fun paramsOf(supplierId: SupplierId): BudgetParams {
-        val limit = registry.adapter(supplierId).capabilities.limit
+        val capabilities = registry.adapter(supplierId).capabilities
+        val limit = capabilities.limit
         require(limit is LimitSpec.Rate) { "2단계는 rate 종류 한도만 지원한다: $supplierId" }
-        return BudgetParams.from(limit, properties.checkoutFloorOf(supplierId), properties.share.detail, properties.share.listWait, properties.adaptParams())
+        return BudgetParams.from(limit, properties.checkoutFloorOf(supplierId), properties.share.detail, properties.share.listWait, properties.adaptParams(), capabilities.rateTypes.size)
     }
 }
 
@@ -28,7 +29,7 @@ class BudgetStartupCheck(private val registry: AdapterRegistry, private val reso
             val params = resolver.paramsOf(sid)
             val empty = params.classesWithoutCap()
             if (empty.isNotEmpty()) {
-                log.warn("[budget] 몫이 있는데 칸이 0인 등급: sid={} classes={} burst={}", sid.value, empty, params.burst())
+                log.warn("[budget] 몫이 있는데 칸이 0인 등급: sid={} classes={} burst={} rateTypes={}", sid.value, empty, params.burst(), params.rateTypes)
             }
         }
     }

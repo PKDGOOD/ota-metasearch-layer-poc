@@ -48,6 +48,25 @@ class RedisBudgetAcquirerTest(
     }
 
     @Test
+    fun `B1a rateTypes가 2인 S1은 DETAIL, LIST_WAIT 칸이 2, 2로 잘리고 rateTypes가 1이면 1과 1_5로 잘린다`() {
+        fun capsAfterOversized(rateTypes: Int): List<Double> {
+            val sid = newSupplier()
+            val withTypes = BudgetParams.from(LimitSpec.Rate(600, Duration.ofSeconds(60), windowAligned = true), checkoutFloor = 2, rateTypes = rateTypes)
+            acquirer.acquire(sid, BudgetClass.CHECKOUT, 1, withTypes)
+            redis.opsForHash<String, String>().putAll(RedisBudgetAcquirer.budgetKey(sid), mapOf("c:DETAIL" to "5", "c:LIST_WAIT" to "5"))
+            acquirer.acquire(sid, BudgetClass.CHECKOUT, 1, withTypes)
+            return cellsOf(sid).subList(1, 3)
+        }
+
+        val two = capsAfterOversized(2)
+        val one = capsAfterOversized(1)
+        assertThat(two[0]).isCloseTo(2.0, within(0.05))
+        assertThat(two[1]).isCloseTo(2.0, within(0.05))
+        assertThat(one[0]).isCloseTo(1.0, within(0.05))
+        assertThat(one[1]).isCloseTo(1.5, within(0.05))
+    }
+
+    @Test
     fun `B2 BACKGROUND가 burst만큼 요청하면 결제 최소치를 뺀 만큼만 받는다`() {
         val sid = newSupplier()
 

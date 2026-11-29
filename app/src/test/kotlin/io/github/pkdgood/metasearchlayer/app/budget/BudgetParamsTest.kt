@@ -29,12 +29,12 @@ class BudgetParamsTest {
     private fun capsOf(params: BudgetParams) = params.caps().let { listOf(it.checkout, it.detail, it.listWait, it.background) }
 
     @Test
-    fun `P1 S1 한도는 burst 10, ratePerSec 9_83이고 칸은 2, 1, 1, 6이다`() {
-        val params = BudgetParams.from(s1, checkoutFloor = 2)
+    fun `P1 S1 한도는 burst 10, ratePerSec 9_83이고 칸은 2, 2, 2, 4이다`() {
+        val params = BudgetParams.from(s1, checkoutFloor = 2, rateTypes = 2)
 
         assertThat(params.burst()).isEqualTo(10)
         assertThat(params.ratePerSec()).isCloseTo(9.83, within(0.01))
-        assertThat(capsOf(params)).containsExactly(2.0, 1.0, 1.0, 6.0)
+        assertThat(capsOf(params)).containsExactly(2.0, 2.0, 2.0, 4.0)
         assertThat(params.alignedWindowMs).isEqualTo(60_000L)
     }
 

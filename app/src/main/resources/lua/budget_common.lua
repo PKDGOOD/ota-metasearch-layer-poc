@@ -34,11 +34,11 @@ local function capsOf(burst, cfg)
   local capC = math.min(cfg.checkoutFloor, room)
   local capD = 0
   if cfg.detailShare > 0 then
-    capD = math.min(math.max(1, cfg.detailShare * burst), room - capC)
+    capD = math.min(math.max(cfg.rateTypes, cfg.detailShare * burst), room - capC)
   end
   local capL = 0
   if cfg.listWaitShare > 0 then
-    capL = math.min(math.max(1, cfg.listWaitShare * burst), room - capC - capD)
+    capL = math.min(math.max(cfg.rateTypes, cfg.listWaitShare * burst), room - capC - capD)
   end
   return { C = capC, D = capD, L = capL, B = burst - capC - capD - capL }
 end

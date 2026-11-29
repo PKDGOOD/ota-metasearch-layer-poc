@@ -26,11 +26,11 @@ class BudgetPropertiesTest {
     }
 
     @Test
-    fun `share 기본값은 detail 0_1, list-wait 0_05이다`() {
+    fun `share 기본값은 detail 0_1, list-wait 0_15이다`() {
         val share = BudgetProperties().share
 
         assertThat(share.detail).isEqualTo(0.1)
-        assertThat(share.listWait).isEqualTo(0.05)
+        assertThat(share.listWait).isEqualTo(0.15)
     }
 
     @Test
