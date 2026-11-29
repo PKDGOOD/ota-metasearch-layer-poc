@@ -25,8 +25,9 @@ class ListAuditor(
 ) {
     private val log = LoggerFactory.getLogger(ListAuditor::class.java)
 
-    fun record(requestId: String, clientId: String, regionId: RegionId, stay: StayQuery, firstPage: Boolean, page: ListPage) {
-        if (sampled(requestId, "list", listSampleRate)) {
+    fun record(requestId: String, clientId: String, regionId: RegionId, stay: StayQuery, firstPage: Boolean, page: ListPage, filtered: Boolean = false) {
+        // 필터가 걸린 요청은 ListSample을 남기지 않는다. ListSample에 필터가 없어 사후 대조가 빈 페이지를 결함으로 센다(06 문서 1.1).
+        if (!filtered && sampled(requestId, "list", listSampleRate)) {
             safely("리스트 표본", requestId) {
                 recorder.listSample(
                 ListSample(

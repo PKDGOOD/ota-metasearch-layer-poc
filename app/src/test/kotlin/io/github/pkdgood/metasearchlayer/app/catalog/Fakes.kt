@@ -5,7 +5,12 @@ import io.github.pkdgood.metasearchlayer.app.gateway.BrowseMarker
 import io.github.pkdgood.metasearchlayer.app.store.PriceStore
 import io.github.pkdgood.metasearchlayer.app.store.RateTypeStay
 import io.github.pkdgood.metasearchlayer.app.store.SupplierStay
-import io.github.pkdgood.metasearchlayer.app.sync.SeenStays
+import io.github.pkdgood.metasearchlayer.app.listwait.ListFilter
+import io.github.pkdgood.metasearchlayer.app.listwait.ListWait
+import io.github.pkdgood.metasearchlayer.app.listwait.ListWaitOutcome
+import io.github.pkdgood.metasearchlayer.app.sync.DemandChannel
+import io.github.pkdgood.metasearchlayer.app.sync.DemandSignals
+import io.github.pkdgood.metasearchlayer.app.sync.StayDemand
 import io.github.pkdgood.metasearchlayer.core.event.CoverageSnapshot
 import io.github.pkdgood.metasearchlayer.core.event.ListSample
 import io.github.pkdgood.metasearchlayer.core.event.QuoteRecord
@@ -19,7 +24,9 @@ import io.github.pkdgood.metasearchlayer.core.model.RegionId
 import io.github.pkdgood.metasearchlayer.core.model.RoomTypeId
 import io.github.pkdgood.metasearchlayer.core.model.StayQuery
 import io.github.pkdgood.metasearchlayer.core.model.StockState
+import io.github.pkdgood.metasearchlayer.core.model.SubRegionId
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -30,8 +37,14 @@ val CONFIRMED_AT: Instant = Instant.ofEpochMilli(1_795_889_123_456)
 
 fun pid(rank: Int) = PropertyId("p%06d".format(rank))
 
-fun property(rank: Int, suppliers: List<SupplierId> = listOf(S1), region: RegionId = REGION) =
-    PropertyInfo(pid(rank), "숙소 $rank", region, 4, 4.3, rank, suppliers)
+fun property(
+    rank: Int,
+    suppliers: List<SupplierId> = listOf(S1),
+    region: RegionId = REGION,
+    stars: Int = 4,
+    review: Double = 4.3,
+    subRegion: String = "${region.value}-s01",
+) = PropertyInfo(pid(rank), "숙소 $rank", region, stars, review, rank, suppliers, SubRegionId(subRegion))
 
 fun option(propertyId: PropertyId, totalMinor: Long, rateType: String = "A") = OptionPrice(
     RoomTypeId("${propertyId.value}-r01"), OptionId("${propertyId.value}-r01-o01"),
@@ -64,6 +77,7 @@ class FakePriceStore(
 ) : PriceStore {
     var failure: RuntimeException? = null
     val readSizes = CopyOnWriteArrayList<Int>()
+    val readIds = CopyOnWriteArrayList<PropertyId>()
 
     fun put(propertyId: PropertyId, vararg stays: SupplierStay) {
         data[propertyId] = stays.associateBy { it.supplierId }
@@ -79,24 +93,36 @@ class FakePriceStore(
     ): Map<PropertyId, Map<SupplierId, SupplierStay>> {
         failure?.let { throw it }
         readSizes += propertyIds.size
+        readIds += propertyIds
         return propertyIds.mapNotNull { id ->
             data[id]?.let { id to it.filterKeys { s -> s in suppliersOf(id) } }
         }.toMap()
     }
 }
 
-class RecordingSeenStays : SeenStays {
-    val touched = CopyOnWriteArrayList<Pair<RegionId, StayQuery>>()
+/** 요청 하나가 DemandSignals.record를 어떻게 불렀는지 남긴다. 부른 시점의 탐색 표시도 함께. */
+class RecordingDemandSignals : DemandSignals {
+    data class Record(
+        val clientId: String,
+        val channel: DemandChannel,
+        val stay: StayQuery,
+        val regionId: RegionId?,
+        val propertyIds: List<PropertyId>,
+        val marker: String?,
+    )
 
-    /** touch가 불린 시점에 탐색 표시가 달려 있었는지 */
-    val markerAtTouch = CopyOnWriteArrayList<String?>()
+    val records = CopyOnWriteArrayList<Record>()
 
-    override fun touch(regionId: RegionId, stay: StayQuery) {
-        touched += regionId to stay
-        markerAtTouch += BrowseMarker.current()
+    override fun record(clientId: String, channel: DemandChannel, stay: StayQuery, regionId: RegionId?, propertyIds: List<PropertyId>) {
+        records += Record(clientId, channel, stay, regionId, propertyIds, BrowseMarker.current())
     }
 
-    override fun all() = touched.toList()
+    override fun read(stay: StayQuery) = StayDemand(emptyMap(), emptyMap())
+}
+
+/** 아무것도 채우지 않는 리스트 대기. 1단계의 A6, A7 조건. */
+object NoopListWait : ListWait {
+    override fun await(regionId: RegionId, stay: StayQuery, filter: ListFilter, maxWait: Duration) = ListWaitOutcome.DISABLED
 }
 
 class RecordingAuditRecorder : AuditRecorder {
