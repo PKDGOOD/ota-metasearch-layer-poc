@@ -1,10 +1,16 @@
 package io.github.pkdgood.metasearchlayer.app.budget
 
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.core.read.ListAppender
 import io.github.pkdgood.metasearchlayer.core.model.BudgetClass
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
+import org.slf4j.LoggerFactory
+import java.time.Instant
 
 class LeasingBudgetClientTest {
     private val sid = SupplierId("S1")
@@ -21,8 +27,28 @@ class LeasingBudgetClientTest {
         Acquired(redisReplies.removeFirst(), redisNowMs)
     }
 
+    private val reports = mutableListOf<Triple<LimitSignal, Long, BudgetParams>>()
+    private var reportResult: ReportResult? = ReportResult(effectivePermits = 1, blockedUntilMs = 0, nowMs = 0, lowered = false)
+
+    private val reporter = BudgetReporter { _, signal, untilMs, params ->
+        reports.add(Triple(signal, untilMs, params))
+        reportResult ?: throw IllegalStateException("connection refused")
+    }
+
     private fun client(ttlMs: Long = 2000, acquirer: BudgetAcquirer = this.acquirer, params: BudgetParams = this.params) =
-        LeasingBudgetClient(acquirer, { params }, ttlMs, meters) { nowNanos }
+        LeasingBudgetClient(acquirer, reporter, { params }, ttlMs, meters) { nowNanos }
+
+    private fun captureWarnings(block: () -> Unit): List<String> {
+        val appender = ListAppender<ILoggingEvent>().apply { start() }
+        val logger = LoggerFactory.getLogger(LeasingBudgetClient::class.java) as Logger
+        logger.addAppender(appender)
+        try {
+            block()
+        } finally {
+            logger.detachAppender(appender)
+        }
+        return appender.list.filter { it.level == Level.WARN }.map { it.formattedMessage }
+    }
 
     @Test
     fun `L1 임대를 받은 뒤 lease-ttl-ms가 지나면 남은 임대를 버리고 Lua를 다시 실행한다`() {
@@ -191,5 +217,76 @@ class LeasingBudgetClientTest {
         assertThat(redisCalls).containsExactly(
             BudgetClass.DETAIL to 1, BudgetClass.DETAIL to 1, BudgetClass.LIST_WAIT to 1, BudgetClass.LIST_WAIT to 1,
         )
+    }
+
+    @Test
+    fun `L6 BACKGROUND 임대가 남은 상태에서 Throttled를 보고하면 다음 호출은 남은 임대를 쓰지 않고 Lua를 다시 실행한다`() {
+        redisReplies.addAll(listOf(3, 3))
+        val client = client()
+        assertThat(client.tryAcquire(sid, BudgetClass.BACKGROUND)).isTrue()
+        assertThat(redisCalls).hasSize(1)
+
+        client.report(sid, LimitSignal.Throttled)
+        val after = client.tryAcquire(sid, BudgetClass.BACKGROUND)
+
+        assertThat(after).isTrue()
+        assertThat(redisCalls).hasSize(2)
+        assertThat(reports.map { it.first }).containsExactly(LimitSignal.Throttled)
+    }
+
+    @Test
+    fun `L7 보고할 때 Redis에 닿지 않아도 임대는 버려지고 예외 없이 경고 로그를 남긴다`() {
+        redisReplies.addAll(listOf(3, 0))
+        val client = client()
+        client.tryAcquire(sid, BudgetClass.BACKGROUND)
+        reportResult = null
+
+        val warnings = captureWarnings { client.report(sid, LimitSignal.Blocked(null)) }
+        val after = client.tryAcquire(sid, BudgetClass.BACKGROUND)
+
+        assertThat(after).isFalse()
+        assertThat(redisCalls).hasSize(2)
+        assertThat(warnings).anyMatch { it.contains("한도 신호 기록 실패") }
+    }
+
+    @Test
+    fun `L9 Blocked를 보고하면 until의 epoch 밀리초를 넘기고 until이 null이면 0을 넘긴다`() {
+        val client = client()
+        val until = Instant.parse("2027-01-01T00:00:00Z")
+
+        client.report(sid, LimitSignal.Blocked(until))
+        client.report(sid, LimitSignal.Blocked(null))
+        client.report(sid, LimitSignal.Throttled)
+
+        assertThat(reports.map { it.second }).containsExactly(until.toEpochMilli(), 0L, 0L)
+    }
+
+    @Test
+    fun `보고는 지표와 게이지를 갱신하고 하향과 바닥을 로그로 남긴다`() {
+        reportResult = ReportResult(effectivePermits = 1, blockedUntilMs = 123, nowMs = 0, lowered = true)
+        val client = client()
+
+        val warnings = captureWarnings {
+            client.report(sid, LimitSignal.Throttled)
+            client.report(sid, LimitSignal.Blocked(null))
+        }
+
+        assertThat(meters.counter("metasearchlayer_budget_limit_signals_total", "sid", "S1", "signal", "throttled").count()).isEqualTo(1.0)
+        assertThat(meters.counter("metasearchlayer_budget_limit_signals_total", "sid", "S1", "signal", "blocked").count()).isEqualTo(1.0)
+        assertThat(meters.get("metasearchlayer_budget_effective_permits").tag("sid", "S1").gauge().value()).isEqualTo(1.0)
+        assertThat(meters.get("metasearchlayer_budget_blocked_until_ms").tag("sid", "S1").gauge().value()).isEqualTo(123.0)
+        assertThat(warnings).anyMatch { it.startsWith("[budget] 실효 한도 하향: sid=S1") }
+        assertThat(warnings).anyMatch { it.startsWith("[budget] 실효 한도 바닥: sid=S1") }
+        assertThat(warnings).anyMatch { it.startsWith("[budget] 차단: sid=S1") }
+    }
+
+    @Test
+    fun `Lua가 돌려준 실효 한도와 차단 시각이 게이지에 반영된다`() {
+        val acquirer = BudgetAcquirer { _, _, _, _ -> Acquired(1, 0, effectivePermits = 300, blockedUntilMs = 5) }
+
+        client(acquirer = acquirer).tryAcquire(sid, BudgetClass.CHECKOUT)
+
+        assertThat(meters.get("metasearchlayer_budget_effective_permits").tag("sid", "S1").gauge().value()).isEqualTo(300.0)
+        assertThat(meters.get("metasearchlayer_budget_blocked_until_ms").tag("sid", "S1").gauge().value()).isEqualTo(5.0)
     }
 }

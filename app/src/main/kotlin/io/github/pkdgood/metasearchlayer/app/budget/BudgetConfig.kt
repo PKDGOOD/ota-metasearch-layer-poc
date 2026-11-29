@@ -61,11 +61,13 @@ class BudgetConfig {
     @Bean
     fun budgetClient(
         acquirer: BudgetAcquirer,
+        reporter: BudgetReporter,
         resolver: BudgetParamsResolver,
         properties: BudgetProperties,
         meters: MeterRegistry,
     ): BudgetClient = LeasingBudgetClient(
         acquirer = acquirer,
+        reporter = reporter,
         paramsOf = resolver::paramsOf,
         leaseTtlMs = properties.leaseTtlMs,
         meters = meters,

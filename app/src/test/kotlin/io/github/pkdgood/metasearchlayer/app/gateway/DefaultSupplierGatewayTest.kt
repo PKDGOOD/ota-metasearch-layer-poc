@@ -1,6 +1,7 @@
 package io.github.pkdgood.metasearchlayer.app.gateway
 
 import io.github.pkdgood.metasearchlayer.app.budget.BudgetClient
+import io.github.pkdgood.metasearchlayer.app.budget.LimitSignal
 import io.github.pkdgood.metasearchlayer.core.model.BudgetClass
 import io.github.pkdgood.metasearchlayer.core.model.Observation
 import io.github.pkdgood.metasearchlayer.core.model.ObservationSource
@@ -59,6 +60,12 @@ class DefaultSupplierGatewayTest {
         override fun tryAcquire(supplierId: SupplierId, budgetClass: BudgetClass): Boolean {
             asked.add(budgetClass)
             return allow
+        }
+
+        val reports = mutableListOf<Pair<SupplierId, LimitSignal>>()
+
+        override fun report(supplierId: SupplierId, signal: LimitSignal) {
+            reports.add(supplierId to signal)
         }
     }
 
@@ -154,6 +161,73 @@ class DefaultSupplierGatewayTest {
 
         assertThat(budget.asked).containsExactly(BudgetClass.CHECKOUT)
         assertThat(count("metasearchlayer_gateway_calls_total", "sid", "S1", "op", "price_check", "class", "CHECKOUT", "outcome", "failed")).isEqualTo(1.0)
+    }
+
+    private fun priceCheckRequest() = PriceCheckRequest(
+        propertyId = PropertyId("P1"),
+        roomTypeId = io.github.pkdgood.metasearchlayer.core.model.RoomTypeId("R1"),
+        optionId = io.github.pkdgood.metasearchlayer.core.model.OptionId("O1"),
+        rateType = RateType("RO"),
+        stay = rateRequest().stay,
+        timeout = Duration.ofSeconds(5),
+    )
+
+    @Test
+    fun `G4 어댑터가 Throttled면 예산에 Throttled를 한 번 보고한다`() {
+        val adapter = FakeAdapter(sid, capabilities, AdapterResult.Throttled(Duration.ofSeconds(3)))
+        val budget = FakeBudget(allow = true)
+
+        val result = gateway(adapter, budget).fetchRates(sid, rateRequest(), BudgetClass.DETAIL)
+
+        assertThat(result).isEqualTo(GatewayResult.Throttled(null))
+        assertThat(budget.reports).containsExactly(sid to LimitSignal.Throttled)
+    }
+
+    @Test
+    fun `G5 어댑터가 Blocked면 Throttled에 until을 싣고 예산에 Blocked를 한 번 보고한다`() {
+        val until = Instant.parse("2027-01-01T00:00:00Z")
+        val adapter = FakeAdapter(sid, capabilities, AdapterResult.Blocked(until))
+        val budget = FakeBudget(allow = true)
+
+        val result = gateway(adapter, budget).fetchRates(sid, rateRequest(), BudgetClass.BACKGROUND)
+
+        assertThat(result).isEqualTo(GatewayResult.Throttled(until))
+        assertThat(budget.reports).containsExactly(sid to LimitSignal.Blocked(until))
+    }
+
+    @Test
+    fun `G6 어댑터가 Ok나 Failed면 보고하지 않는다`() {
+        val budget = FakeBudget(allow = true)
+
+        gateway(FakeAdapter(sid, capabilities, AdapterResult.Ok(emptyList())), budget)
+            .fetchRates(sid, rateRequest(), BudgetClass.BACKGROUND)
+        gateway(FakeAdapter(sid, capabilities, AdapterResult.Failed(FailureKind.TIMEOUT, "slow")), budget)
+            .fetchRates(sid, rateRequest(), BudgetClass.BACKGROUND)
+
+        assertThat(budget.reports).isEmpty()
+    }
+
+    @Test
+    fun `G6 예산이 없어 어댑터를 부르지 않았으면 보고하지 않는다`() {
+        val budget = FakeBudget(allow = false)
+
+        gateway(FakeAdapter(sid, capabilities, AdapterResult.Throttled(null)), budget)
+            .fetchRates(sid, rateRequest(), BudgetClass.BACKGROUND)
+
+        assertThat(budget.reports).isEmpty()
+    }
+
+    @Test
+    fun `G7 priceCheck에서 어댑터가 Blocked면 G5와 같고 예산은 CHECKOUT으로 한 번만 받는다`() {
+        val until = Instant.parse("2027-01-01T00:00:00Z")
+        val adapter = FakeAdapter(sid, capabilities, AdapterResult.Ok(emptyList()), priceCheckResult = AdapterResult.Blocked(until))
+        val budget = FakeBudget(allow = true)
+
+        val result = gateway(adapter, budget).priceCheck(sid, priceCheckRequest())
+
+        assertThat(result).isEqualTo(GatewayResult.Throttled(until))
+        assertThat(budget.reports).containsExactly(sid to LimitSignal.Blocked(until))
+        assertThat(budget.asked).containsExactly(BudgetClass.CHECKOUT)
     }
 
     @Test
