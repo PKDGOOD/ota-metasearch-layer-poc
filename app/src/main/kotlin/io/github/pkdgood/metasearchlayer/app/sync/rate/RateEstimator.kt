@@ -86,7 +86,7 @@ class RateEstimator(
                     continue
                 }
                 if (records.isEmpty) continue
-                if (processAll(records.map { r -> r.value() })) commit(it)
+                if (processAll(records.map { r -> r.value() as String? })) commit(it)
             }
         }
     }
@@ -101,7 +101,7 @@ class RateEstimator(
     }
 
     /** 모두 처리했으면 true. 처리 도중 멈추면 false이고 커밋하지 않는다. */
-    private fun processAll(values: List<String>): Boolean {
+    private fun processAll(values: List<String?>): Boolean {
         var next = 0
         while (next < values.size) {
             if (!running.get()) return false
@@ -116,7 +116,8 @@ class RateEstimator(
         return true
     }
 
-    private fun process(value: String) {
+    /** 해석 실패(값이 null인 것 포함)는 unreadable로 세고 넘어간다. 재시도 대상은 Redis 호출 실패뿐이다. */
+    private fun process(value: String?) {
         val event = decode(value)
         if (event == null) {
             unreadable.increment()
@@ -139,8 +140,8 @@ class RateEstimator(
         }
     }
 
-    private fun decode(value: String): PriceObservedEvent? =
-        try {
+    private fun decode(value: String?): PriceObservedEvent? =
+        if (value == null) null else try {
             EventJson.read(value)
         } catch (e: Exception) {
             log.warn("[rate] 메시지 건너뜀: error={}", e.javaClass.simpleName)

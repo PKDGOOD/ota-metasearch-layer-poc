@@ -236,6 +236,20 @@ class RateEstimatorTest(
     }
 
     @Test
+    fun `값이 null인 레코드는 unreadable로 세고 넘어가 뒤의 이벤트를 처리한다`() {
+        val pid = "null-$run"
+        kafka.send(topic, "tombstone", null)
+        send(rateEvent(sid, pid, BASE_AT))
+        send(rateEvent(sid, pid, BASE_AT + QUARTER_HOUR_MS))
+
+        val estimator = estimator().also { it.start() }
+        awaitSum(sid, 1)
+        estimator.stop()
+
+        assertThat(skipped("unreadable")).isEqualTo(1.0)
+    }
+
+    @Test
     fun `같은 이벤트를 다시 받으면 통계가 같고 stale 지표가 오른다`() {
         val pid = "dup-$run"
         val second = rateEvent(sid, pid, BASE_AT + QUARTER_HOUR_MS, total = 1)
