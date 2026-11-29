@@ -134,3 +134,4 @@ html, body { overflow-x: hidden; }
   .slide { flex-basis: 88%; height: 240px; }
   .summary { flex-direction: column; } .summary-photo { width: 100%; }
 }
+.more { display: inline-block; margin-top: 12px; font-size: 14px; font-weight: 700; }

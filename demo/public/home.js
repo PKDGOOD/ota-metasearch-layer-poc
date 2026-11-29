@@ -1,6 +1,6 @@
 import { defaultCheckin, validateSearch, STAY_KEYS } from './search.js';
 import { buildQuery } from './api.js';
-import { fakeRegionName, fakeName, photoUri } from './fake-logic.js';
+import { fakeRegionName, fakeName, fakeProperty, photoUri } from './fake-logic.js';
 
 function options(from, to, selected) {
   let html = '';
@@ -19,13 +19,13 @@ function renderCuration(root, regions, checkin) {
     return `<a class="pcard${big ? ' big' : ''}" href="${link(r)}">
       <span class="ph"><img alt="" src="${photoUri(pid)}"><i class="heart" aria-hidden="true">&#9825;</i></span>
       <span class="pname">${fakeName(pid)}</span><span class="psub">${fakeRegionName(r.regionId)} <small>${r.regionId}</small></span>
-      <b class="pprice">${r.propertyCount}개 숙소 보기</b></a>`;
+      <span class="psub">${fakeProperty(pid).type}</span></a>`;
   };
   root.querySelector('#hero').innerHTML = regions.slice(0, 6).map((r, i) => `<a class="slide" href="${link(r)}">
     <img alt="" src="${photoUri(`${r.regionId}-hero`)}"><span class="shade"></span>
     <span class="slide-text"><em>CURATION</em><b>${fakeRegionName(r.regionId)},<br>${CURATION[i % CURATION.length]}</b></span></a>`).join('');
   root.querySelector('#sections').innerHTML = regions.slice(0, 3).map((r, k) => `<section class="band">
-    <div class="band-text"><h2>${fakeRegionName(r.regionId)}</h2><p>${CURATION[(k + 1) % CURATION.length]}. 이 지역 숙소 ${r.propertyCount}곳을 둘러보세요.</p></div>
+    <div class="band-text"><h2>${fakeRegionName(r.regionId)}</h2><p>${CURATION[(k + 1) % CURATION.length]}.</p><a class="more" href="${link(r)}">${r.propertyCount}개 숙소 보기 &rarr;</a></div>
     <div class="band-cards">${[1, 2, 3].map((i) => card(r, i)).join('')}</div></section>`).join('');
 }
 

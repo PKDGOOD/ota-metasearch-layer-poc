@@ -22,8 +22,17 @@ export const FORBIDDEN_WORDS = ['신라', '롯데', '하얏트', '메리어트',
   '그랜드', '워커힐', '소노', '한화', '코오롱', '홀리데이', '노보텔', '아코르', '호텔스', '에어비앤비', '야놀자', '여기어때'];
 
 const AREA_NAMES = ['바다마을', '구시가지', '달빛항', '솔바람골', '푸른나루', '해뜰녘', '은행나무길', '돌다리마을', '별빛언덕', '물빛호반',
-  '새벽시장', '꽃내음골', '갈대섬', '종소리고개', '노을포구', '안개숲'];
-const SUB_NAMES = ['중앙', '동쪽', '서쪽', '남쪽', '북쪽', '해안', '언덕', '역 앞', '호숫가', '골목길'];
+  '새벽시장', '꽃내음골', '갈대섬', '종소리고개', '노을포구', '안개숲', '느티나무골', '이끼바위', '조약돌해변', '청보리밭',
+  '풍등마을', '작은포구', '비단강', '억새언덕'];
+const SUB_NAMES = ['중앙', '동쪽', '서쪽', '남쪽', '북쪽', '해안', '언덕', '역 앞', '호숫가', '골목길', '시장 옆', '숲 앞'];
+
+// ID 끝의 번호(rg003 -> 3, rg001-s05 -> 5). 번호가 없으면 해시로 대신한다.
+const idNumber = (id) => {
+  const m = /(\d+)$/.exec(String(id));
+  return m ? Number(m[1]) : hash(id, 'num');
+};
+// 번호로 목록을 돌며 고르고, 목록을 넘으면 "이름 2"처럼 붙여 번호가 다르면 이름도 다르게 한다.
+const pick = (names, n) => `${names[n % names.length]}${n >= names.length ? ` ${Math.floor(n / names.length) + 1}` : ''}`;
 
 // FNV-1a 32비트에 마무리 섞기를 더한다. 비슷한 ID도 값이 퍼진다.
 export function hash(text, salt = '') {
@@ -49,16 +58,14 @@ export function fakeProperty(propertyId) {
 
 export const fakeName = (propertyId) => fakeProperty(propertyId).name;
 
-export function fakeRegionName(regionId) {
-  return AREA_NAMES[hash(regionId, 'region') % AREA_NAMES.length];
-}
+export const fakeRegionName = (regionId) => pick(AREA_NAMES, idNumber(regionId));
 
 // 하위 지역 ID는 "rg001-s02"처럼 지역 ID가 앞에 붙은 모양이거나 "s02" 한 조각이다.
 export function fakeSubRegionName(subRegionId) {
   const id = String(subRegionId);
   const i = id.indexOf('-');
   const area = i > 0 ? `${fakeRegionName(id.slice(0, i))} ` : '';
-  return `${area}${SUB_NAMES[hash(id, 'sub') % SUB_NAMES.length]}`;
+  return `${area}${pick(SUB_NAMES, idNumber(id.slice(i + 1)))}`;
 }
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

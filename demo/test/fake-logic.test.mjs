@@ -37,3 +37,17 @@ test('하위 지역 ID는 "지역-하위" 모양이든 하위 한 조각이든 �
   assert.ok(fakeSubRegionName('rg000-s01').startsWith(fakeRegionName('rg000')));
   assert.ok(fakeSubRegionName('s01').length > 0);
 });
+
+test('지역 0 ~ 9와 한 지역의 하위 지역 s01 ~ s08은 이름이 모두 다르다', () => {
+  const regions = Array.from({ length: 10 }, (_, i) => fakeRegionName(`rg${String(i).padStart(3, '0')}`));
+  assert.equal(new Set(regions).size, 10);
+  for (const r of ['rg000', 'rg001', 'rg009']) {
+    const subs = Array.from({ length: 8 }, (_, i) => fakeSubRegionName(`${r}-s${String(i + 1).padStart(2, '0')}`));
+    assert.equal(new Set(subs).size, 8);
+  }
+});
+
+test('지역 번호가 이름 목록보다 커도 이름이 겹치지 않는다', () => {
+  const names = Array.from({ length: 60 }, (_, i) => fakeRegionName(`rg${i}`));
+  assert.equal(new Set(names).size, 60);
+});
