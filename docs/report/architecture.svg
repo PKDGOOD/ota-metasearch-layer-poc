@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 690" width="1000" height="690" font-family="sans-serif" role="img" aria-label="구조: 조회와 수집을 나누고, 공급사를 부르는 길은 게이트웨이 하나">
+<title>구조: 조회와 수집을 나누고, 공급사를 부르는 길은 게이트웨이 하나</title>
+<defs><marker id="arr-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#666666"/></marker><marker id="arr-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#257de0"/></marker><marker id="arr-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f47230"/></marker></defs>
+<rect x="0" y="0" width="1000" height="690" fill="#ffffff"/>
+<text x="30" y="34" font-size="18" fill="#191919" text-anchor="start" font-weight="bold">구조: 조회와 수집을 나누고, 공급사를 부르는 길은 게이트웨이 하나</text>
+<rect x="650" y="178" width="330" height="420" rx="12" fill="#fdeee6" fill-opacity="0.45" stroke="#f47230" stroke-width="1.5" stroke-dasharray="8 5"/>
+<text x="815" y="200" font-size="13" fill="#f47230" text-anchor="middle" font-weight="bold">공급사 쪽 (게이트웨이로만 들어온다)</text>
+<text x="30" y="70" font-size="13" fill="#666666" text-anchor="start" font-weight="normal">사람 트래픽</text>
+<rect x="40" y="82" width="300" height="64" rx="8" fill="#eaf2fc" stroke="#257de0" stroke-width="1.5"/>
+<text x="190.0" y="109.05" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">리스트 · 상세 · 서버 간 조회</text>
+<text x="190.0" y="128.05" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">탐색 화면</text>
+<rect x="715" y="82" width="200" height="64" rx="8" fill="#fdeee6" stroke="#f47230" stroke-width="1.5"/>
+<text x="815.0" y="109.05" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">결제 확인</text>
+<text x="815.0" y="128.05" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">quote</text>
+<rect x="40" y="262" width="300" height="76" rx="8" fill="#eaf2fc" stroke="#257de0" stroke-width="1.5"/>
+<text x="190.0" y="295.05" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">가격 저장소 (Redis)</text>
+<text x="190.0" y="314.05" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">리스트·정렬·상세가 같은 값을 읽음</text>
+<rect x="415" y="270" width="190" height="60" rx="8" fill="#f4f4f4" stroke="#8a8a8a" stroke-width="1.5"/>
+<text x="510.0" y="295.05" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">관측 이벤트 (Kafka)</text>
+<text x="510.0" y="314.05" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">반영기만 저장소에 씀</text>
+<rect x="680" y="215" width="270" height="150" rx="8" fill="#ffffff" stroke="#f47230" stroke-width="1.5"/>
+<text x="815" y="240" font-size="14" fill="#191919" text-anchor="middle" font-weight="bold">게이트웨이 + 공급사별 예산</text>
+<text x="815" y="260" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">토큰 버킷을 등급별 칸으로 나눔</text>
+<rect x="692" y="274" width="60" height="34" rx="4" fill="#fdeee6" stroke="#f47230" stroke-width="1"/>
+<text x="722.0" y="295" font-size="9.5" fill="#191919" text-anchor="middle" font-weight="normal">CHECKOUT</text>
+<rect x="755" y="274" width="60" height="34" rx="4" fill="#fdeee6" stroke="#f47230" stroke-width="1"/>
+<text x="785.0" y="295" font-size="9.5" fill="#191919" text-anchor="middle" font-weight="normal">DETAIL</text>
+<rect x="818" y="274" width="60" height="34" rx="4" fill="#fdeee6" stroke="#f47230" stroke-width="1"/>
+<text x="848.0" y="295" font-size="9.5" fill="#191919" text-anchor="middle" font-weight="normal">LIST_WAIT</text>
+<rect x="881" y="274" width="60" height="34" rx="4" fill="#fdeee6" stroke="#f47230" stroke-width="1"/>
+<text x="911.0" y="295" font-size="9.5" fill="#191919" text-anchor="middle" font-weight="normal">BACKGROUND</text>
+<text x="815" y="328" font-size="11.5" fill="#666666" text-anchor="middle" font-weight="normal">우선순위 CHECKOUT &gt; … &gt; BACKGROUND</text>
+<text x="815" y="348" font-size="11.5" fill="#666666" text-anchor="middle" font-weight="normal">한도 초과·차단 신호로 실효 한도를 낮춤</text>
+<rect x="680" y="410" width="130" height="60" rx="8" fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5"/>
+<text x="745.0" y="435.2" font-size="12" fill="#191919" text-anchor="middle" font-weight="bold">어댑터 · 방언 A</text>
+<text x="745.0" y="453.2" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">묶음 조회, 버전</text>
+<rect x="820" y="410" width="130" height="60" rx="8" fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5"/>
+<text x="885.0" y="435.2" font-size="12" fill="#191919" text-anchor="middle" font-weight="bold">어댑터 · 방언 B</text>
+<text x="885.0" y="453.2" font-size="11" fill="#666666" text-anchor="middle" font-weight="normal">단건, 200 속 오류</text>
+<rect x="680" y="520" width="130" height="50" rx="8" fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5"/>
+<text x="745.0" y="549.55" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">공급사 S1</text>
+<rect x="820" y="520" width="130" height="50" rx="8" fill="#ffffff" stroke="#8a8a8a" stroke-width="1.5"/>
+<text x="885.0" y="549.55" font-size="13" fill="#191919" text-anchor="middle" font-weight="bold">공급사 S2</text>
+<path d="M745,365 L745,407" fill="none" stroke="#f47230" stroke-width="1.8" marker-end="url(#arr-orange)"/>
+<path d="M745,470 L745,517" fill="none" stroke="#f47230" stroke-width="1.8" marker-end="url(#arr-orange)"/>
+<path d="M885,365 L885,407" fill="none" stroke="#f47230" stroke-width="1.8" marker-end="url(#arr-orange)"/>
+<path d="M885,470 L885,517" fill="none" stroke="#f47230" stroke-width="1.8" marker-end="url(#arr-orange)"/>
+<rect x="40" y="450" width="440" height="100" rx="8" fill="#f4f4f4" stroke="#8a8a8a" stroke-width="1.5"/>
+<text x="260" y="478" font-size="14" fill="#191919" text-anchor="middle" font-weight="bold">수집 엔진</text>
+<text x="260" y="502" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">수요 신호 → 대상별 변경 빈도 추정 → 정책이 갱신 빈도를 정함</text>
+<text x="260" y="524" font-size="12" fill="#666666" text-anchor="middle" font-weight="normal">마감이 이른 것부터, 같은 조합을 묶음으로 채워 미리 묻는다</text>
+<path d="M150,146 L150,259" fill="none" stroke="#257de0" stroke-width="2.4" marker-end="url(#arr-blue)"/>
+<text x="162" y="196" font-size="13" fill="#257de0" text-anchor="start" font-weight="bold">읽기만</text>
+<text x="162" y="214" font-size="12" fill="#257de0" text-anchor="start" font-weight="normal">리스트는 저장소만 읽는다</text>
+<text x="162" y="230" font-size="11.5" fill="#666666" text-anchor="start" font-weight="normal">(요청 처리 중 공급사 호출 0)</text>
+<path d="M340,136 L362,136 L362,447" fill="none" stroke="#666666" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arr-ink)"/>
+<text x="370" y="420" font-size="12" fill="#666666" text-anchor="start" font-weight="normal">수요 신호</text>
+<path d="M340,100 L620,100 L620,232 L677,232" fill="none" stroke="#f47230" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arr-orange)"/>
+<text x="398" y="160" font-size="11.5" fill="#f47230" text-anchor="start" font-weight="normal">상세 재조회 (DETAIL)</text>
+<text x="398" y="176" font-size="11.5" fill="#f47230" text-anchor="start" font-weight="normal">처음 보는 조합의 리스트 대기 (LIST_WAIT)</text>
+<text x="398" y="192" font-size="11.5" fill="#f47230" text-anchor="start" font-weight="normal">몫 안에서만, 상한 시간까지만</text>
+<path d="M815,146 L815,212" fill="none" stroke="#f47230" stroke-width="1.8" marker-end="url(#arr-orange)"/>
+<text x="825" y="172" font-size="11.5" fill="#f47230" text-anchor="start" font-weight="normal">늘 공급사에 물음</text>
+<path d="M480,500 L634,500 L634,350 L677,350" fill="none" stroke="#f47230" stroke-width="1.8" marker-end="url(#arr-orange)"/>
+<text x="500" y="492" font-size="11.5" fill="#f47230" text-anchor="start" font-weight="normal">BACKGROUND (묶음 임대)</text>
+<path d="M680,300 L608,300" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<text x="644" y="292" font-size="11.5" fill="#666666" text-anchor="middle" font-weight="normal">관측</text>
+<path d="M415,300 L343,300" fill="none" stroke="#666666" stroke-width="1.8" marker-end="url(#arr-ink)"/>
+<text x="390" y="292" font-size="11.5" fill="#666666" text-anchor="middle" font-weight="normal">반영</text>
+<line x1="40" y1="640" x2="80" y2="640" stroke="#257de0" stroke-width="2.4"/>
+<text x="88" y="644" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">저장소만 읽는 길</text>
+<line x1="230" y1="640" x2="270" y2="640" stroke="#f47230" stroke-width="2"/>
+<text x="278" y="644" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">공급사를 부르는 길 (모두 게이트웨이와 예산을 지남)</text>
+<line x1="630" y1="640" x2="670" y2="640" stroke="#666666" stroke-width="1.8" stroke-dasharray="6 4"/>
+<text x="678" y="644" font-size="12" fill="#191919" text-anchor="start" font-weight="normal">점선: 조건부 · 신호</text>
+<text x="40" y="668" font-size="11" fill="#666666" text-anchor="start" font-weight="normal">수치 없는 구조도다. 공급사 S1, S2와 방언 A, B는 가상이다.</text>
+</svg>
