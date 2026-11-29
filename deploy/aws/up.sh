@@ -66,7 +66,7 @@ launch() { # <역할> <타입> <user-data 파일>
     --instance-initiated-shutdown-behavior terminate --metadata-options HttpTokens=required,HttpEndpoint=enabled \
     --block-device-mappings 'DeviceName=/dev/sda1,Ebs={VolumeSize=40,VolumeType=gp3,DeleteOnTermination=true}' \
     --user-data "file://$3" \
-    --tag-specifications "ResourceType=instance,Tags=[$TAGS,{Key=role,Value=$1}]" "ResourceType=volume,Tags=[$TAGS,{Key=role,Value=$1}]" \
+    --tag-specifications "ResourceType=instance,Tags=[$TAGS,{Key=role,Value=$1},{Key=Name,Value=metasearch-layer-$1}]" "ResourceType=volume,Tags=[$TAGS,{Key=role,Value=$1},{Key=Name,Value=metasearch-layer-$1}]" \
     --query 'Instances[0].InstanceId' --output text
 }
 
@@ -102,7 +102,7 @@ AMI=$(aws_ ami-fake ssm get-parameter --name /aws/service/canonical/ubuntu/serve
   --query Parameter.Value --output text)
 
 SG_ID=$(aws_ sg-fake ec2 create-security-group --group-name "metasearch-layer-$RUN_ID" --description "metasearch-layer mvp $RUN_ID" \
-  --vpc-id "$VPC" --tag-specifications "ResourceType=security-group,Tags=[$TAGS]" --query GroupId --output text)
+  --vpc-id "$VPC" --tag-specifications "ResourceType=security-group,Tags=[$TAGS,{Key=Name,Value=metasearch-layer-sg}]" --query GroupId --output text)
 # 들어오는 규칙: 실행하는 사람의 IP의 8080, 8088과 같은 보안 그룹끼리의 통신뿐. SSH 포트는 없다.
 aws_ "" ec2 authorize-security-group-ingress --group-id "$SG_ID" --ip-permissions \
   "IpProtocol=tcp,FromPort=8080,ToPort=8080,IpRanges=[{CidrIp=$ALLOW_CIDR}]" \

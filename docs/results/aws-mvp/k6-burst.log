@@ -1,0 +1,54 @@
+
+
+  █ THRESHOLDS 
+
+    http_req_duration{name:list,page:1}
+    ✓ 'p(95)>=0' p(95)=3.77s
+
+    http_req_duration{name:list,page:11+}
+    ✓ 'p(95)>=0' p(95)=1.21s
+
+    http_req_duration{name:list,page:2-10}
+    ✓ 'p(95)>=0' p(95)=1.89s
+
+
+  █ TOTAL RESULTS 
+
+    checks_total.......: 20207  82.120826/s
+    checks_succeeded...: 81.69% 16508 out of 20207
+    checks_failed......: 18.30% 3699 out of 20207
+
+    ✗ list 200
+      ↳  81% — ✓ 12714 / ✗ 2851
+    ✗ partner 200
+      ↳  79% — ✓ 2372 / ✗ 607
+    ✗ detail 200
+      ↳  85% — ✓ 1422 / ✗ 241
+
+    CUSTOM
+    browse_quote_results...........: 40     0.162559/s
+
+    HTTP
+    http_req_duration..............: avg=524.82ms min=1.68ms med=32.98ms  max=25.34s p(90)=1.59s    p(95)=2.47s 
+      { expected_response:true }...: avg=503.95ms min=1.68ms med=45.65ms  max=21.82s p(90)=1.49s    p(95)=2.42s 
+      { name:list,page:1 }.........: avg=755.38ms min=2.36ms med=34.33ms  max=25.34s p(90)=2.13s    p(95)=3.77s 
+      { name:list,page:11+ }.......: avg=296.72ms min=2.65ms med=35.59ms  max=3.17s  p(90)=973.05ms p(95)=1.21s 
+      { name:list,page:2-10 }......: avg=343.02ms min=2.2ms  med=33.32ms  max=5.19s  p(90)=1.26s    p(95)=1.89s 
+    http_req_failed................: 18.26% 3699 out of 20247
+    http_reqs......................: 20247  82.283386/s
+
+    EXECUTION
+    dropped_iterations.............: 1031   4.189962/s
+    iteration_duration.............: avg=4.61s    min=1.92ms med=490.03ms max=2m59s  p(90)=10.19s   p(95)=23.15s
+    iterations.....................: 11168  45.386519/s
+    vus............................: 1      min=0             max=1026
+    vus_max........................: 1046   min=34            max=1046
+
+    NETWORK
+    data_received..................: 63 MB  255 kB/s
+    data_sent......................: 5.4 MB 22 kB/s
+
+
+
+k6 exit=0
+
