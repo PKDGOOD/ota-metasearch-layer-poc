@@ -61,6 +61,20 @@
 - ADPB(#59): 기존 테스트 변경 — 02가 예고한 검증 세트 변경(`AdapterContractTest`의 요청 숙소 수 `min(2, batchSize)`, C1, C2, C3, C8, `soldOutIsExplicit` 설명). **경로 밖 변경 1줄**: `SeedCatalogConfigTest`의 공급사 목록 기대 `[S1]` → `[S1, S2]`(S2.yaml을 더하는 것이 이 WP의 일이라 빌드에 필요. 오케스트레이터가 받아들임). `SupplierProfile.kt` 방언별 필수 필드 검사(02 "방언 B를 붙이는 순서"). 정한 것: 객실 0개 숙소는 관측 없음(A12), 방언 B의 `unmapped`는 숙소 단위. compose는 `SUPPLIERS` 비면 S2도 뜨나 1단계 시나리오는 `[S1]`이라 영향 없음.
 - 1단계 관문 판정(1-48): 관문 문장의 "리스트 포함률"을 `listInclusionTop80` 기준으로 읽어 통과로 판정. Q1 전체는 `emptyListWithBookable`(차가운 시작) 때문에 모든 실행에서 실패했고 2단계 2-12와 T4로 넘김. T1 재실행은 2단계 코드가 섞이지 않게 #40 머지 커밋(`c4b29b8`)에서 돌림.
 - Codex 리뷰 사용 한도(2026-11-29 12:13 KST쯤): #55 ~ #59의 리뷰가 `failed`로 끝남. 리뷰 없이 머지하지 않는 규칙대로 머지를 멈추고 사용자에게 알림. 대기 스크립트가 한도 안내 댓글을 알아보게 고침.
+- Codex 한도 동안 #55, #60을 오케스트레이터(Opus 에이전트)가 미리 검토. #60: 마감 계산 Long 넘침(ρ가 아주 작으면 음수 마감으로 계속 수집, high), λ 탐색 NaN, 차단 중 warn 반복. #55: 04 3.2와 다른 바닥 처리(앞서 받아들인 "이미 바닥이면 lowered=0"을 거두고 명세대로), 차단 로그 반복, cooldown 기본값, TTL inf. 각 WP 에이전트가 고침.
+- Codex 한도는 약 40분 뒤(12:53 KST) 풀림. 대기 스크립트가 같은 커밋 재요청 때 이전 `failed`를 읽고 끝나던 문제를 고침(요청 시각 뒤에 갱신된 상태만 인정).
+- 07 11절 워커 수는 `backgroundRatePerSec`로 명세를 고침(#62, 인터페이스 규약은 그대로).
+- #58, #56의 "빈 없음/등급 미지원" 지적은 #50, #55가 main에 들어와 해결 → 브랜치에 main을 병합.
+- 1단계 결과 #61: Codex 지적으로 T1 NO_BUDGET 근거(quoteCounts, 0건)와 B1 재현 커밋(626ec00)을 바로잡음.
+- 데모 화면 설계 #63: 저장소 오너 승인 대기.
+- LAB(#57)에 `deploy/compose.yaml`, `deploy/entrypoint.sh` 경로를 허용(원래 H2 범위). 시나리오의 2단계 설정이 컨테이너에 닿지 않아 실험이 설정과 다르게 도는 문제를 Codex가 지적해, 판정 코드와 같은 PR에서 고치는 것이 맞다고 판단.
+- DETAIL(#58): Codex 지적으로 `refetched` 라벨을 "재조회를 시작했는지"(대상 목록 기준)로 바꾸고 타이머를 서비스로 옮김. 이 PR에서 만든 `DetailApiTest`의 "재조회 없음 라벨" 테스트에 저장값 시드를 더함(기대값 그대로). 반영 확인 시각은 밀리초로 맞춰 비교.
+- CHECKOUT(#64): 기존 테스트 변경 — `QuoteServiceTest`의 `DefaultQuoteService` 생성 두 곳에 `DetailService` 가짜를 넘김(검증 그대로). Q13은 재조회 합치기(DETAIL2) 뒤에야 통과해 `@Disabled`로 두고 DETAIL2 머지 뒤 켬. 정한 것: `refreshAll`이 예외(모르는 숙소, 저장소 장애)를 던지면 판정은 그대로 응답하고 `refreshed`는 null, 경고 로그(06 2.1이 이 경우를 정하지 않음).
+- G2(#65): 기존 R5 테스트를 2단계 문장(catalog는 gateway, adapter, budget, detail, partner 금지, listwait는 ListWait·ListWaitOutcome·ListFilter만)으로 바꿈(00 문서가 R5를 고친 것). R7, R8 새로. 값 클래스 인자 때문에 메서드 이름이 `priceCheck-<해시>`로 바뀌는 것을 처리. main은 R1 ~ R8을 모두 지킴.
+- H2a(#66): lab 이론 한계에 core.policy 연결(M29 값 그대로), 스윕 새 열과 그래프, 2단계 시나리오 15개. 기존 테스트 변경 — `SweepTest` 머리글·행 검증에 새 열, `Stage2ScenarioTest` M37에 1단계 파일만 보도록 필터(이 테스트는 #57에서 만든 것). 정한 것: A3·A4 파일의 name을 파일 이름과 같게(결과 디렉터리가 섞이지 않게), A3·A4에 A1과 같은 부하(비율 2, 변경 5배)를 넣음(오케스트레이터 결정, 기본값이면 정책 차이가 안 드러날 수 있음), T3 listRps는 B1 결과로 고침, `traffic.subRegionMax` 필드. 2단계 실험 합계 약 11시간.
+- DETAIL2(#67): 재조회 합치기(flight 키), 끼워 싣기, 클라이언트 상한. 기존 테스트 케이스는 그대로, 생성자 변경으로 조립 도우미 `DetailFixture.buildDetailService`, `RefetchFixture`만 고침. 정한 것: flight 연장은 RUNNING일 때만, 실행기 거절 뒤 이미 받은 호출은 끝까지 가도록 소유자가 끝낸 뒤엔 호출 직전 임대 확인을 건너뜀, 상한 확인 뒤 SET NX에서 지면 카운터는 올라간 채로 둠, `take` 실패면 대상만 실음.
+- main CI가 연달아 머지할 때 `cancelled`로 사라짐(b20a41a). 같은 동시 실행 그룹에 대기 실행이 하나만 남는 GitHub 규칙 때문. main은 커밋마다 그룹을 따로 둠(#69).
+- 2단계 실험은 구현이 모두 들어간 `eba3577`에 고정한 작업 디렉터리에서 돌림. 11시간짜리 묶음 전에 바탕 설정을 한 번 돌려 점검.
 
 ## 규칙에서 벗어난 것
 
@@ -134,11 +148,26 @@
 | #51 | WP MOCKB mock 방언 B (Codex 지적 1: 경로 길이 검사) | 12:04 |
 | #53 | WP PARTNER 서버 간 조회 | 12:04 |
 | #54 | WP K6 부하 스크립트 확장 (Codex 지적 1: 머무름 마감) | 12:13 |
-| #55 ~ #59 | WP BUD, LIST, LAB, DETAIL, ADPB: Codex 사용 한도로 리뷰 대기 중 | - |
+| #55 | WP BUD: 예산 등급 넷, 한도 적응, 임대 폐기 | 12:58 |
+| #56 | WP LIST: 리스트 필터와 리스트 대기 | 13:12 |
+| #57 | WP LAB: 이상선, 사후 대조, 고객 경험 판정(U1, U2, U4) | 13:10 |
+| #58 | WP DETAIL: 상세 API와 재조회 판단, 실행 (2-13 ~ 2-15) | 13:27 |
+| #59 | WP ADPB: 방언 B 어댑터와 S2 프로필 | 12:58 |
+| #60 | WP POLICY: 수집 정책 다섯, 마감 규칙, 워커 수 자동, PiggybackQueue | 13:05 |
+| #61 | docs: 1단계 결과와 관문 판정 (1-48) | 13:00 |
+| #62 | docs: 2단계 WP 보고에서 나온 명세 정리 | 12:53 |
+| #64 | WP CHECKOUT: 결제 실패 뒤 전체 재조회, 대조 기록 필드 | 13:37 |
+| #65 | WP G2: 2단계 의존 규칙 (R5, R7, R8) | 13:38 |
+| #66 | WP H2a: lab 조립과 2단계 실험 설정 | 13:41 |
+| #67 | WP DETAIL2: 재조회 합치기, 끼워 싣기, 클라이언트 상한 | 13:53 |
+| #68 | docs: 08 실험 설정에 subRegionMax와 A3·A4 파일 구성 | 13:43 |
+| #69 | ci: main 실행은 커밋마다 따로 돌게 함 | 13:53 |
+| #63 | 데모 화면 설계(5-1): 저장소 오너 승인 대기 | - |
 
 ## 다음에 할 것
 
-- Codex 한도가 풀리면 #55 ~ #59 재리뷰, 머지. 그 뒤 CHECKOUT(#58 뒤), DETAIL2(#58 뒤), G2, H2
-- WP POLICY 작업 중
-- 명세 정리 PR: 06 5절의 낡은 "미정" 삭제, 04 1절 공용 칸 크기 문장, 08 3.1의 `SUB_REGION_MAX`, 09 8절 `called` 정의, 08의 `metasearchlayer.store.memory-poll-interval-ms`, 어댑터 검증 세트의 고정 날짜를 상대 날짜로
-- H2: lab에 정책 구현 연결, compose의 2단계 환경 변수 연결, lab sweep 새 열, k6에 `SUB_REGION_MAX` 넘기기
+- 2단계 실험 2-25 ~ 2-33(합계 약 11시간, `eba3577` 고정): 바탕 설정 점검 뒤 B1 전체, A1, T4, T6, D1, D2, D3, L5, A3, A4, T3(B1 결과로 listRps 정한 뒤) 순서
+- CHECKOUT Q13 켜기(DETAIL2 머지 뒤)
+- 2단계 결과 문서 2-34, 2단계 관문
+- 데모 설계(#63) 승인 대기. 승인 뒤 5-2
+- 3 ~ 4단계, 6-1 배포 설계 문서
