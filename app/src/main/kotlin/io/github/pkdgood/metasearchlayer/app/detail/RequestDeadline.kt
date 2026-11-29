@@ -41,7 +41,7 @@ internal object BoundedCall {
  */
 class RequestDeadline(private val startedNanos: Long, private val props: DetailProperties) {
     val waitUntilNanos: Long = startedNanos + TimeUnit.MILLISECONDS.toNanos(props.waitCapMs)
-    private val tailUntilNanos: Long = waitUntilNanos + TimeUnit.MILLISECONDS.toNanos(props.tailMs)
+    val tailUntilNanos: Long =waitUntilNanos + TimeUnit.MILLISECONDS.toNanos(props.tailMs)
     private val stages = ArrayList<String>()
 
     /** 남은 시간 안에 [block]이 끝나지 않으면 [Staged.TimedOut]. 이미 마감이 지났으면 부르지 않는다. */

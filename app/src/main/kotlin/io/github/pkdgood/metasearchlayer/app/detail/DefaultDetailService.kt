@@ -168,7 +168,7 @@ class DefaultDetailService(
                     fresh.forEach { handles[it] = Flight(joined = false) { RefetchResult(RefetchOutcome.CLIENT_CAP, called = false) } }
                 } else {
                     fresh.forEach { sid ->
-                        val started = deadline.stage("start:${sid.value}") { flights.start(sid, property.id, stay, budgetClass) }
+                        val started = deadline.stage("start:${sid.value}") { flights.start(sid, property.id, stay, budgetClass, deadline.tailUntilNanos) }
                         handles[sid] = (started as? Staged.Done)?.value ?: skipped()
                     }
                 }

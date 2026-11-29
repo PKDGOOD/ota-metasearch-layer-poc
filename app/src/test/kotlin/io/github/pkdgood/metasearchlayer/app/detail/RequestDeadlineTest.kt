@@ -163,6 +163,28 @@ class RequestDeadlineTest {
     }
 
     @Test
+    fun `마감을 넘긴 뒤에야 flight 키를 잡으면 공급사를 부르지 않고 키를 FAILED로 끝낸다`() {
+        val real = MemoryFlightStore()
+        val acquired = java.util.concurrent.CountDownLatch(1)
+        val slow = object : FlightStore by real {
+            override fun tryStart(key: String, record: FlightRecord): Boolean {
+                Thread.sleep(500)
+                return real.tryStart(key, record).also { acquired.countDown() }
+            }
+        }
+        val rig = Rig(flightStore = slow)
+
+        val (view, elapsedMs) = rig.detail()
+        assertThat(view.outcome()).isEqualTo(RefetchOutcome.TIMED_OUT)
+        assertThat(elapsedMs).isLessThan(limitMs)
+        assertThat(acquired.await(3, TimeUnit.SECONDS)).isTrue()
+
+        assertThat(eventually { real.read(flightKey(p, s1, query)) == null }).isTrue()
+        Thread.sleep(100)
+        assertThat(rig.gateway.calls).isEmpty()
+    }
+
+    @Test
     fun `두 번째 읽기가 늦으면 첫 읽기 값으로 응답한다`() {
         val rig = Rig(slowSecondReadMs = 2000)
 

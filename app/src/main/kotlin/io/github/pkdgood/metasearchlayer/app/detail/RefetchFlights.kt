@@ -67,8 +67,18 @@ class RefetchFlights(
         }
     }
 
-    /** 키를 잡아 재조회를 시작한다. 그 사이 남이 잡았으면 합류한다. Redis에 닿지 않으면 FAILED다. */
-    fun start(supplierId: SupplierId, propertyId: PropertyId, stay: StayQuery, budgetClass: BudgetClass): Flight {
+    /**
+     * 키를 잡아 재조회를 시작한다. 그 사이 남이 잡았으면 합류한다. Redis에 닿지 않으면 FAILED다.
+     * 키를 잡은 때 [notAfterNanos](요청의 마감 D', `System.nanoTime` 기준)가 이미 지났으면 요청은 이 재조회를 포기하고 돌아갔다.
+     * 호출을 내지 않고 키를 FAILED로 끝낸다(09 문서 3절, 재조회 시작 전에 마감을 넘으면 시작하지 않는다).
+     */
+    fun start(
+        supplierId: SupplierId,
+        propertyId: PropertyId,
+        stay: StayQuery,
+        budgetClass: BudgetClass,
+        notAfterNanos: Long = Long.MAX_VALUE,
+    ): Flight {
         val key = flightKey(propertyId, supplierId, stay)
         val token = "$instanceId-${UUID.randomUUID()}"
         val startedAtMs = clock.millis()
@@ -79,6 +89,11 @@ class RefetchFlights(
             return Flight(joined = false) { RefetchResult(RefetchOutcome.FAILED, called = false) }
         }
         if (!acquired) return remoteJoin(key)
+        if (System.nanoTime() - notAfterNanos > 0) {
+            log.warn("[detail] 마감을 넘겨 재조회를 시작하지 않음: key={}", key)
+            finish(key, token, startedAtMs, RefetchOutcome.FAILED)
+            return Flight(joined = false) { RefetchResult(RefetchOutcome.FAILED, called = false) }
+        }
 
         val running = Running()
         inflight[key] = running
@@ -90,7 +105,8 @@ class RefetchFlights(
         val guard = { ended.get() || renew(key, token) }
         // 요금 유형 하나가 NoBudget이면 기다리는 요청에 곧바로 NO_BUDGET을 돌려주고, 키는 RUNNING인 채로 reason만 바꾼다.
         // 나간 호출은 끝까지 가고 임대도 계속 늘린다. 끝나면 아래에서 FAILED|...|NO_BUDGET으로 바꾼다.
-        // 다른 인스턴스와 이어서 온 요청이 키에서 같은 것을 보도록 키를 먼저 바꾸고 이 인스턴스의 요청을 깨운다.
+        // 이 인스턴스의 기다리는 요청을 먼저 깨운다. Redis가 느려도 요청이 막히지 않게 키 갱신은 그 뒤에 한다.
+        // 다른 인스턴스의 합류자는 키가 늦게 바뀌면 자기 마감에서 TIMED_OUT으로 끝난다.
         val earlySent = AtomicBoolean(false)
         val onNoBudget = {
             if (earlySent.compareAndSet(false, true)) {
