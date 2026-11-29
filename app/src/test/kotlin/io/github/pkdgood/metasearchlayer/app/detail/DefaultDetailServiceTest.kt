@@ -452,4 +452,29 @@ class DefaultDetailServiceTest {
         assertThat(eventually { f.publisher.published.size == 1 }).isTrue()
         executor.shutdown()
     }
+
+    @Test
+    fun `제출이 거절돼 곧바로 FAILED여도 앞서 받은 호출이 어댑터에 닿았으면 called true다`() {
+        val pool = ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, ArrayBlockingQueue(8))
+        lateinit var f: RefetchFixture
+        var submitted = 0
+        // 셋째 제출은 앞의 호출이 어댑터에 닿은 뒤에 거절한다
+        val rejecting = java.util.concurrent.Executor { task ->
+            if (++submitted == 3) {
+                eventually { f.gateway.calls.isNotEmpty() }
+                Thread.sleep(50)
+                throw java.util.concurrent.RejectedExecutionException()
+            }
+            pool.execute(task)
+        }
+        f = RefetchFixture(rateTypes = listOf("A", "B", "C"), waitCapMs = 1000, executor = rejecting)
+        f.gateway.respond = { _, _, _ -> GatewayResult.Failed(FailureKind.SERVER_ERROR, "500") }
+        f.seed(f.stored(s1, "A", 150_000, stale))
+
+        val view = f.detail()
+
+        assertThat(f.refetchOf(view, s1)).isEqualTo(RefetchOutcome.FAILED)
+        assertThat(f.meters.get("metasearchlayer_detail_requests_total").tag("called", "true").counter().count()).isEqualTo(1.0)
+        pool.shutdown()
+    }
 }

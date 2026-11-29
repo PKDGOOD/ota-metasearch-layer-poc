@@ -17,6 +17,7 @@ import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** 재조회 하나의 끝. [called]는 게이트웨이가 `NoBudget`이 아닌 결과를 돌려줬는지(어댑터까지 갔는지) */
 data class RefetchResult(val outcome: RefetchOutcome, val called: Boolean)
@@ -38,12 +39,14 @@ class Refetcher(
 
     /** 실행기가 가득 차면 그 호출은 곧바로 FAILED다. 상한에 닿아도 호출은 끝까지 간다. */
     fun start(supplierId: SupplierId, propertyId: PropertyId, stay: StayQuery, budgetClass: BudgetClass): CompletableFuture<RefetchResult> {
+        // 받아들인 호출 중 하나라도 어댑터에 닿았는지. 거절로 곧바로 끝낼 때 called에 쓴다(그 시점까지 닿은 것만 센다)
+        val reached = AtomicBoolean(false)
         val calls = try {
-            gateway.capabilities(supplierId).rateTypes.map { submit(supplierId, propertyId, stay, it, budgetClass) }
+            gateway.capabilities(supplierId).rateTypes.map { submit(supplierId, propertyId, stay, it, budgetClass, reached) }
         } catch (e: RejectedExecutionException) {
             // 제출 하나라도 거절되면 기다리지 않고 FAILED다. 이미 받은 호출은 끝까지 가서 관측을 발행한다.
             log.warn("[detail] 재조회 실행기가 가득 참: sid={} propertyId={}", supplierId.value, propertyId.value)
-            return CompletableFuture.completedFuture(RefetchResult(RefetchOutcome.FAILED, called = false))
+            return CompletableFuture.completedFuture(RefetchResult(RefetchOutcome.FAILED, called = reached.get()))
         }
         return CompletableFuture.allOf(*calls.toTypedArray()).thenApply { merge(calls.map { it.join() }) }
     }
@@ -54,8 +57,9 @@ class Refetcher(
         stay: StayQuery,
         rateType: RateType,
         budgetClass: BudgetClass,
+        reached: AtomicBoolean,
     ): CompletableFuture<RefetchResult> =
-        CompletableFuture.supplyAsync({ call(supplierId, propertyId, stay, rateType, budgetClass) }, executor)
+        CompletableFuture.supplyAsync({ call(supplierId, propertyId, stay, rateType, budgetClass, reached) }, executor)
 
     private fun call(
         supplierId: SupplierId,
@@ -63,11 +67,14 @@ class Refetcher(
         stay: StayQuery,
         rateType: RateType,
         budgetClass: BudgetClass,
+        reached: AtomicBoolean,
     ): RefetchResult {
         val source = if (budgetClass == BudgetClass.CHECKOUT) ObservationSource.CHECKOUT else ObservationSource.DETAIL
         val request = RateRequest(stay, listOf(propertyId), rateType, source, Duration.ofMillis(props.fetchTimeoutMs))
         return try {
-            when (val result = gateway.fetchRates(supplierId, request, budgetClass)) {
+            val result = gateway.fetchRates(supplierId, request, budgetClass)
+            if (result != GatewayResult.NoBudget) reached.set(true)
+            when (result) {
                 is GatewayResult.Ok -> publishAndReflect(result.value, propertyId)
                 GatewayResult.NoBudget -> RefetchResult(RefetchOutcome.NO_BUDGET, called = false)
                 is GatewayResult.Throttled -> RefetchResult(RefetchOutcome.THROTTLED, called = true)
