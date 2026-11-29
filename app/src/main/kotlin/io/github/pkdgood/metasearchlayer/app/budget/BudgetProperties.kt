@@ -15,7 +15,7 @@ data class BudgetProperties(
     /** 채워지는 토큰 중 DETAIL, LIST_WAIT의 몫 */
     val share: Share = Share(),
     /** 한도 적응(04 문서 3.3절). `metasearchlayer.budget.adapt.*` */
-    val adapt: AdaptParams = AdaptParams(cooldownMs = leaseTtlMs),
+    val adapt: AdaptParams = AdaptParams(),
 ) {
     data class Share(
         val detail: Double = BudgetParams.DEFAULT_DETAIL_SHARE,
@@ -34,6 +34,9 @@ data class BudgetProperties(
             require(floor >= 0) { "metasearchlayer.budget.checkout-floor-by-supplier.${sid}는 0 이상이어야 한다: $floor" }
         }
     }
+
+    /** cooldown을 비워 두면 lease-ttl-ms를 쓴다(04 문서 3.3절) */
+    fun adaptParams(): AdaptParams = adapt.copy(cooldownMs = adapt.cooldownMs ?: leaseTtlMs)
 
     fun checkoutFloorOf(supplierId: SupplierId): Int = checkoutFloorBySupplier[supplierId.value] ?: checkoutFloor
 }

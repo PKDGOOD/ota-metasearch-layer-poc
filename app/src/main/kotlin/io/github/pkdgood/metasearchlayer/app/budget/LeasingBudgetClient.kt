@@ -76,15 +76,16 @@ class LeasingBudgetClient(
             val result = reporter.report(supplierId, signal, untilMs, params)
             // 하향 전 값은 이 인스턴스가 마지막으로 본 값이다. 회복이 그 사이에 올렸다면 실제와 조금 다를 수 있다.
             val from = effectivePermitsGauges[supplierId]?.get()?.toInt() ?: params.permits
+            val blockedChanged = blockedUntilGauges[supplierId]?.get() != result.blockedUntilMs
             recordLimitState(supplierId, result.effectivePermits, result.blockedUntilMs)
-            logReport(supplierId, signal, params, result, from)
+            logReport(supplierId, signal, params, result, from, blockedChanged)
         } catch (e: Exception) {
             log.warn("[budget] 한도 신호 기록 실패: sid={} signal={} error={}", supplierId.value, signalName, e.toString())
         }
     }
 
-    private fun logReport(supplierId: SupplierId, signal: LimitSignal, params: BudgetParams, result: ReportResult, from: Int) {
-        if (signal is LimitSignal.Blocked) {
+    private fun logReport(supplierId: SupplierId, signal: LimitSignal, params: BudgetParams, result: ReportResult, from: Int, blockedChanged: Boolean) {
+        if (signal is LimitSignal.Blocked && blockedChanged) {
             log.warn("[budget] 차단: sid={} until={}", supplierId.value, result.blockedUntilMs)
         }
         if (!result.lowered) return

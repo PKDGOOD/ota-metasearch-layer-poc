@@ -22,7 +22,7 @@ class RedisBudgetReporter(private val redis: StringRedisTemplate) : BudgetReport
             params.adapt.minRatio.toString(),
             params.adapt.recoverStepRatio.toString(),
             params.adapt.recoverIntervalMs.toString(),
-            params.adapt.cooldownMs.toString(),
+            (params.adapt.cooldownMs ?: DEFAULT_COOLDOWN_MS).toString(),
             params.adapt.defaultBlockMs.toString(),
         )
         return ReportResult(
@@ -31,5 +31,9 @@ class RedisBudgetReporter(private val redis: StringRedisTemplate) : BudgetReport
             nowMs = (result[2] as Number).toLong(),
             lowered = (result[3] as Number).toInt() == 1,
         )
+    }
+
+    private companion object {
+        const val DEFAULT_COOLDOWN_MS = 2000L
     }
 }

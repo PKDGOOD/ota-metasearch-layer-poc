@@ -27,12 +27,9 @@ recover(s, now, cfg)
 
 local lowered = 0
 if now - s.decreasedAtMs >= cooldownMs then
-  local lowerTo = math.min(s.eff, math.max(minPermitsOf(cfg), math.floor(s.eff / 2)))
-  if lowerTo < s.eff then
-    s.eff = lowerTo
-    s.decreasedAtMs = now
-    lowered = 1
-  end
+  s.eff = math.max(minPermitsOf(cfg), math.floor(s.eff / 2))
+  s.decreasedAtMs = now
+  lowered = 1
 end
 
 -- 공급사가 방금 거절했으므로 쌓인 토큰을 곧바로 쓰지 않는다.

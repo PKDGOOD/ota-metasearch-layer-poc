@@ -70,7 +70,7 @@ class RedisBudgetReporterTest(
 
         assertThat(results.map { it.effectivePermits }.take(5)).containsExactly(300, 150, 75, 37, 30)
         assertThat(results.map { it.effectivePermits }.min()).isEqualTo(s1.minPermits()).isEqualTo(30)
-        assertThat(results.last().lowered).isFalse()
+        assertThat(results.last().lowered).isTrue()
     }
 
     @Test
@@ -84,6 +84,28 @@ class RedisBudgetReporterTest(
 
         assertThat(params.minPermits()).isEqualTo(2)
         assertThat(results.map { it.effectivePermits }).containsExactly(5, 2, 2, 2)
+    }
+
+    @Test
+    fun `실효 한도가 바닥보다 낮게 저장돼 있어도 cooldown이 지나면 바닥으로 올리고 lowered는 1이다`() {
+        val sid = newSupplier()
+        redis.opsForHash<String, String>().put(RedisBudgetAcquirer.budgetKey(sid), "effectivePermits", "10")
+
+        val result = reporter.report(sid, LimitSignal.Throttled, 0, s1)
+
+        assertThat(result.effectivePermits).isEqualTo(30)
+        assertThat(result.lowered).isTrue()
+    }
+
+    @Test
+    fun `채워지는 양이 0인 설정에서도 키의 TTL은 유한한 값이다`() {
+        val sid = newSupplier()
+        redis.opsForHash<String, String>().put(RedisBudgetAcquirer.budgetKey(sid), "effectivePermits", "1")
+
+        val result = acquirer.acquireAt(sid, BudgetClass.CHECKOUT, 1, s1)
+
+        assertThat(result.effectivePermits).isEqualTo(1)
+        assertThat(redis.getExpire(RedisBudgetAcquirer.budgetKey(sid))).isBetween(3000L, 100_000L)
     }
 
     @Test

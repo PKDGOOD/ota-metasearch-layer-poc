@@ -37,8 +37,12 @@ class BudgetPropertiesTest {
     fun `adapt 기본값은 문서와 같고 cooldown은 lease-ttl-ms를 따른다`() {
         val adapt = BudgetProperties().adapt
 
-        assertThat(adapt).isEqualTo(AdaptParams(0.05, 0.05, 10_000, 2000, 60_000))
-        assertThat(BudgetProperties(leaseTtlMs = 500).adapt.cooldownMs).isEqualTo(500)
+        assertThat(BudgetProperties().adaptParams()).isEqualTo(AdaptParams(0.05, 0.05, 10_000, 2000, 60_000))
+        assertThat(adapt.cooldownMs).isNull()
+        assertThat(BudgetProperties(leaseTtlMs = 500).adaptParams().cooldownMs).isEqualTo(500)
+        val others = BudgetProperties(leaseTtlMs = 500, adapt = AdaptParams(recoverIntervalMs = 1000)).adaptParams()
+        assertThat(others.cooldownMs).isEqualTo(500)
+        assertThat(BudgetProperties(adapt = AdaptParams(cooldownMs = 7)).adaptParams().cooldownMs).isEqualTo(7)
     }
 
     @Test

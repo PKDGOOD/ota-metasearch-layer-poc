@@ -16,7 +16,7 @@ class BudgetParamsResolver(private val registry: AdapterRegistry, private val pr
     fun paramsOf(supplierId: SupplierId): BudgetParams {
         val limit = registry.adapter(supplierId).capabilities.limit
         require(limit is LimitSpec.Rate) { "2단계는 rate 종류 한도만 지원한다: $supplierId" }
-        return BudgetParams.from(limit, properties.checkoutFloorOf(supplierId), properties.share.detail, properties.share.listWait, properties.adapt)
+        return BudgetParams.from(limit, properties.checkoutFloorOf(supplierId), properties.share.detail, properties.share.listWait, properties.adaptParams())
     }
 }
 

@@ -19,8 +19,8 @@ data class AdaptParams(
     /** 회복 한 번에 올리는 비율 */
     val recoverStepRatio: Double = 0.05,
     val recoverIntervalMs: Long = 10_000,
-    /** 이 시간 안의 두 번째 보고는 한도를 다시 낮추지 않는다 */
-    val cooldownMs: Long = 2000,
+    /** 이 시간 안의 두 번째 보고는 한도를 다시 낮추지 않는다. 비우면 lease-ttl-ms(BudgetParamsResolver가 채운다) */
+    val cooldownMs: Long? = null,
     /** BLOCKED인데 풀리는 시각을 모를 때 쓰는 차단 시간 */
     val defaultBlockMs: Long = 60_000,
 ) {
@@ -28,7 +28,7 @@ data class AdaptParams(
         require(minRatio > 0 && minRatio <= 1) { "min-ratio는 0 초과 1 이하여야 한다: $minRatio" }
         require(recoverStepRatio > 0 && recoverStepRatio <= 1) { "recover-step-ratio는 0 초과 1 이하여야 한다: $recoverStepRatio" }
         require(recoverIntervalMs > 0) { "recover-interval-ms는 0보다 커야 한다: $recoverIntervalMs" }
-        require(cooldownMs >= 0) { "cooldown-ms는 0 이상이어야 한다: $cooldownMs" }
+        require((cooldownMs ?: 0) >= 0) { "cooldown-ms는 0 이상이어야 한다: $cooldownMs" }
         require(defaultBlockMs > 0) { "default-block-ms는 0보다 커야 한다: $defaultBlockMs" }
     }
 }

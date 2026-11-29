@@ -267,8 +267,8 @@ class LeasingBudgetClientTest {
         val client = client()
 
         val warnings = captureWarnings {
-            client.report(sid, LimitSignal.Throttled)
             client.report(sid, LimitSignal.Blocked(null))
+            client.report(sid, LimitSignal.Throttled)
         }
 
         assertThat(meters.counter("metasearchlayer_budget_limit_signals_total", "sid", "S1", "signal", "throttled").count()).isEqualTo(1.0)
@@ -278,6 +278,18 @@ class LeasingBudgetClientTest {
         assertThat(warnings).anyMatch { it.startsWith("[budget] 실효 한도 하향: sid=S1") }
         assertThat(warnings).anyMatch { it.startsWith("[budget] 실효 한도 바닥: sid=S1") }
         assertThat(warnings).anyMatch { it.startsWith("[budget] 차단: sid=S1") }
+    }
+
+    @Test
+    fun `같은 차단 시각을 다시 보고하면 차단 로그는 한 번만 남는다`() {
+        reportResult = ReportResult(effectivePermits = 300, blockedUntilMs = 99, nowMs = 0, lowered = false)
+        val client = client()
+
+        val warnings = captureWarnings {
+            repeat(3) { client.report(sid, LimitSignal.Blocked(null)) }
+        }
+
+        assertThat(warnings.count { it.startsWith("[budget] 차단") }).isEqualTo(1)
     }
 
     @Test

@@ -148,8 +148,14 @@ local function take(s, budgetClass, want)
   return granted
 end
 
-local function ttlSeconds(burst, rate, blockedUntilMs, now)
-  local ttl = math.max(3600, ceilEps(2 * burst / rate))
+local function ttlSeconds(burst, rate, blockedUntilMs, now, perMs)
+  local ttl = 3600
+  if rate > 0 then
+    ttl = math.max(ttl, ceilEps(2 * burst / rate))
+  else
+    -- 채워지는 양이 0이면 구간 길이의 두 배를 쓴다.
+    ttl = math.max(ttl, ceilEps(2 * perMs / 1000))
+  end
   if blockedUntilMs > now then
     ttl = math.max(ttl, ceilEps((blockedUntilMs - now) / 1000) + 60)
   end
@@ -172,5 +178,5 @@ local function saveState(key, s, cfg, now, burst, rate)
     'perMs', string.format('%d', cfg.perMs),
     'windowAligned', cfg.aligned and '1' or '0')
   redis.call('HDEL', key, 'tokens', 'ratePerSec', 'burst', 'checkoutFloor')
-  redis.call('EXPIRE', key, string.format('%d', ttlSeconds(burst, rate, s.blockedUntilMs, now)))
+  redis.call('EXPIRE', key, string.format('%d', ttlSeconds(burst, rate, s.blockedUntilMs, now, cfg.perMs)))
 end
