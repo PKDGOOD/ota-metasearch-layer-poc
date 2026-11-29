@@ -30,3 +30,9 @@ button { cursor: pointer; }
 .trace { color: #777; font-size: 12px; }
 .option.changed { animation: flash 3s ease-out; }
 @keyframes flash { from { background: #ffe58a; } to { background: transparent; } }
+.summary { padding: 10px 12px; background: #fff; border: 1px solid #ddd; border-radius: 6px; margin-bottom: 8px; }
+.quote { padding: 10px 12px; border-radius: 6px; border: 1px solid #ccc; margin-bottom: 12px; }
+.quote-green { background: #dff3e3; border-color: #8cc79a; }
+.quote-yellow { background: #fff3c4; border-color: #e0c45c; }
+.quote-red { background: #fbd9d9; border-color: #e08a8a; }
+.quote-gray { background: #eee; }
