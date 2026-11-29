@@ -69,6 +69,51 @@ class SyncEngineTest(
     }
 }
 
+class SyncEngineErrorTest {
+    private val sid = SupplierId("S1")
+    private val props = SyncProperties(workers = 1, scheduleIntervalMs = 20)
+    private val sizer = WorkerSizer(props, { 8.0 })
+
+    @Test
+    fun `일정 계산이 Error를 던져도 다음 주기가 돈다`() {
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val scheduler = org.mockito.Mockito.mock(UniformScheduler::class.java)
+        org.mockito.Mockito.`when`(scheduler.runOnce(sid)).thenAnswer {
+            if (calls.incrementAndGet() == 1) throw OutOfMemoryError("test")
+            null
+        }
+        val worker = org.mockito.Mockito.mock(SyncWorker::class.java)
+        org.mockito.Mockito.`when`(worker.runOnce(sid)).thenReturn(1_000L)
+        val engine = SyncEngine(listOf(sid), scheduler, worker, props, sizer)
+
+        engine.start()
+        try {
+            await().atMost(Duration.ofSeconds(5)).until { calls.get() >= 3 }
+        } finally {
+            engine.stop()
+        }
+    }
+
+    @Test
+    fun `워커가 Error를 만나도 다음 작업을 처리한다`() {
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val scheduler = org.mockito.Mockito.mock(UniformScheduler::class.java)
+        val worker = org.mockito.Mockito.mock(SyncWorker::class.java)
+        org.mockito.Mockito.`when`(worker.runOnce(sid)).thenAnswer {
+            if (calls.incrementAndGet() == 1) throw OutOfMemoryError("test")
+            1L
+        }
+        val engine = SyncEngine(listOf(sid), scheduler, worker, props, sizer)
+
+        engine.start()
+        try {
+            await().atMost(Duration.ofSeconds(10)).until { calls.get() >= 2 }
+        } finally {
+            engine.stop()
+        }
+    }
+}
+
 class SyncConfigTest {
     @Configuration
     @EnableConfigurationProperties(SyncProperties::class)

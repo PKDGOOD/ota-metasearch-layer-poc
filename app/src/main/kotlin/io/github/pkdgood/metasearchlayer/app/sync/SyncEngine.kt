@@ -56,9 +56,9 @@ class SyncEngine(
         try {
             sizer.refresh(sid)
             scheduler.runOnce(sid)
-        } catch (e: Exception) {
-            // 예외가 새면 주기 실행이 멈추므로 여기서 막는다.
-            log.warn("[sync] 일정 계산 실패: sid={} error={}", sid.value, e.toString())
+        } catch (e: Throwable) {
+            // 예외나 Error가 새면 주기 실행이 멈추므로 여기서 막는다.
+            log.error("[sync] 일정 계산 실패: sid={} error={}", sid.value, e.toString(), e)
         }
     }
 
@@ -66,8 +66,10 @@ class SyncEngine(
         while (!Thread.currentThread().isInterrupted) {
             val pause = try {
                 if (index >= sizer.current(sid)) SyncWorker.IDLE_PAUSE_MS else worker.runOnce(sid)
-            } catch (e: Exception) {
-                log.warn("[sync] 워커 실패: sid={} error={}", sid.value, e.toString())
+            } catch (e: InterruptedException) {
+                return
+            } catch (e: Throwable) {
+                log.error("[sync] 워커 실패: sid={} error={}", sid.value, e.toString(), e)
                 SyncWorker.ERROR_PAUSE_MS
             }
             if (pause > 0) {

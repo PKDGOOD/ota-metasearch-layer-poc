@@ -141,6 +141,66 @@ class LabRunTest {
         assertThat(Files.exists(dir.resolve("summary.json"))).isFalse()
     }
 
+    private fun diagnosticAnswer(command: List<String>): CommandResult = when {
+        command.contains("up") -> CommandResult(1, "no docker")
+        command.contains("ps") -> CommandResult(0, "id-${command.last()}\n")
+        command.contains("inspect") -> CommandResult(0, "{\"OOMKilled\":true,\"ExitCode\":137}")
+        command.contains("logs") -> CommandResult(0, "log of ${command.last()}")
+        else -> CommandResult(0, "")
+    }
+
+    @Test
+    fun `실행이 실패하면 스택을 내리기 전에 서비스별 상태와 app과 mock-supplier 로그를 남긴다`() {
+        val pause = VirtualPause()
+        val root = repo()
+        val file = root.resolve("s.yaml").also { Files.writeString(it, relaxed) }
+        val commands = FakeCommands(pause, answer = ::diagnosticAnswer)
+        val steps = LabSteps(root, commands, pause, FakeAdmin(), Metrics(0.0), Audit(emptyList()), emptyMap())
+
+        LabRun(root, steps, FakeGroundTruth(), pause, commands).run(file, keep = false) { }
+
+        val dir = Files.list(root.resolve("results")).use { it.toList() }.single().resolve("diagnostics")
+        assertThat(Files.readString(dir.resolve("app-state.json"))).contains("OOMKilled").contains("137")
+        assertThat(Files.exists(dir.resolve("redis-state.json"))).isTrue()
+        assertThat(Files.readString(dir.resolve("app.log"))).isEqualTo("log of app")
+        assertThat(Files.exists(dir.resolve("mock-supplier.log"))).isTrue()
+        assertThat(Files.exists(dir.resolve("redis.log"))).isFalse()
+        val logsCommand = commands.ran.map { it.first }.first { it.contains("logs") && it.last() == "app" }
+        assertThat(logsCommand).containsSequence("--tail", "500")
+        val collectedAt = commands.ran.indexOfFirst { it.first.contains("inspect") }
+        assertThat(collectedAt).isLessThan(commands.ran.indexOfFirst { it.first.contains("down") })
+    }
+
+    @Test
+    fun `판정이 실패해도 진단을 남긴다`() {
+        val (code, commands, _) = run(relaxed.replace("warmup: 2m", "warmup: 1s"))
+
+        assertThat(code).isEqualTo(1)
+        assertThat(commands.ran.any { it.first.contains("logs") }).isTrue()
+    }
+
+    @Test
+    fun `판정이 모두 통과하면 진단을 남기지 않는다`() {
+        val (code, commands, _) = run(relaxed.replace("assert: [I1, I2, I4, Q1, Q2, Q3]", passing).replace("warmup: 2m", "warmup: 1s"))
+
+        assertThat(code).isEqualTo(0)
+        assertThat(commands.ran.none { it.first.contains("logs") }).isTrue()
+    }
+
+    @Test
+    fun `진단을 모으는 명령이 던져도 실행 결과는 그대로다`() {
+        val pause = VirtualPause()
+        val root = repo()
+        val file = root.resolve("s.yaml").also { Files.writeString(it, relaxed) }
+        val commands = FakeCommands(pause, answer = { if (it.contains("ps")) throw IllegalStateException("boom") else diagnosticAnswer(it) })
+        val steps = LabSteps(root, commands, pause, FakeAdmin(), Metrics(0.0), Audit(emptyList()), emptyMap())
+
+        val code = LabRun(root, steps, FakeGroundTruth(), pause, commands).run(file, keep = false) { }
+
+        assertThat(code).isEqualTo(2)
+        assertThat(commands.ran.last().first).contains("down")
+    }
+
     @Test
     fun `설정 오류는 결과 디렉터리가 없으므로 error txt를 쓰지 않는다`() {
         val (_, _, results) = run(relaxed.replace("warmStays: 20", "warmStays: 20\nwhat: 1"))

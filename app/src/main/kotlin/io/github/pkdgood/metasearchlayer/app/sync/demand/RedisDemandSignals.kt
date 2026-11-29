@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.pow
 
 /**
+ * 서버 간 조회(PARTNER)는 `p:` 수요만 더하고 `touch`하지 않는다(07 문서 7절, Y16).
  * 수요 신호를 Redis `demand:{<stayKey>}`에 감쇠해 더한다(07 문서 7절).
  * `record`는 신호를 인스턴스 안의 실행기(스레드 하나, 큐 10,000)에 넘기고 곧바로 돌아온다. 큐가 차면 버린다.
  */
@@ -90,7 +91,7 @@ class RedisDemandSignals(
             propertyIds.forEach { id ->
                 val property = catalog.property(id) ?: return@forEach
                 fields += "p:${id.value}"
-                if (channel != DemandChannel.LIST) regions += property.regionId
+                if (channel == DemandChannel.DETAIL) regions += property.regionId
             }
             if (fields.isNotEmpty()) {
                 val args = buildList {

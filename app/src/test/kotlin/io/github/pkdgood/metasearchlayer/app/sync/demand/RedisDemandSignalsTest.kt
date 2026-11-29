@@ -110,10 +110,12 @@ class RedisDemandSignalsTest(
     }
 
     @Test
-    fun `Y16 서버 간 조회는 숙소마다 더하고 숙소가 속한 지역마다 조합을 기록한다`() {
+    fun `Y16 서버 간 조회는 숙소마다 더하되 조합을 기록하지 않는다`() {
         val demand = signals()
         val q = stay(4)
         val other = region2[0].id
+
+        val seenBefore = seen.all()
 
         demand.record(id, DemandChannel.PARTNER, q, null, listOf(pid(0), other))
         demand.drain()
@@ -121,7 +123,7 @@ class RedisDemandSignalsTest(
         val read = demand.read(q)
         assertThat(read.byProperty).containsEntry(pid(0), 0.5).containsEntry(other, 0.5).hasSize(2)
         assertThat(read.byRegion).isEmpty()
-        assertThat(seen.all()).contains(r1 to q, r2 to q)
+        assertThat(seen.all()).isEqualTo(seenBefore)
     }
 
     @Test
