@@ -41,12 +41,14 @@ class SyncConfig {
         @Value("\${metasearchlayer.gateway.timeout-ms:5000}") timeoutMs: Long,
     ): SyncEngine {
         val queue = SyncQueue(redis)
-        val fetcher = CellFetcher(gateway, publisher, meters, Duration.ofMillis(timeoutMs))
+        val sizer = WorkerSizer(props, budget::backgroundRatePerSec, meters)
+        val fetcher = CellFetcher(gateway, publisher, meters, Duration.ofMillis(timeoutMs), sizer)
         return SyncEngine(
             registry.supplierIds(),
             UniformScheduler(redis, queue, seen, catalog, store, gateway, budget, demand, changeRates, props, clock, meters = meters),
             SyncWorker(queue, fetcher, gateway, props, clock),
             props,
+            sizer,
         )
     }
 

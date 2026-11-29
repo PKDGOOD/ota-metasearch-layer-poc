@@ -13,7 +13,10 @@ data class SyncProperties(
     /** uniform, change-proportional, demand-only, binary-optimal, harmonic-optimal. 이 밖의 값이면 기동이 실패한다. */
     val policy: String = "uniform",
     val packing: Boolean = true,
-    val workers: Int = 4,
+    /** 0이면 공급사마다 자동(07 문서 11절). 1 이상이면 그 수로 고정 */
+    val workers: Int = 0,
+    val workersMax: Int = 64,
+    val initialLatencyMs: Long = 1000,
     val seenTtlMs: Long = 604_800_000,
     val scheduleIntervalMs: Long = 5000,
     val minPeriodMs: Long = 10000,
@@ -21,7 +24,9 @@ data class SyncProperties(
 ) {
     init {
         SyncPolicies.byName(policy)
-        require(workers >= 1) { "workers는 1 이상이어야 한다: $workers" }
+        require(workers >= 0) { "workers는 0 이상이어야 한다: $workers" }
+        require(workersMax >= 1) { "workers-max는 1 이상이어야 한다: $workersMax" }
+        require(initialLatencyMs > 0) { "initial-latency-ms는 0보다 커야 한다: $initialLatencyMs" }
         require(seenTtlMs > 0) { "seen-ttl-ms는 0보다 커야 한다: $seenTtlMs" }
         require(minPeriodMs > 0) { "min-period-ms는 0보다 커야 한다: $minPeriodMs" }
     }
