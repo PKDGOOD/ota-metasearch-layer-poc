@@ -1,6 +1,6 @@
 # 00. 공통 규칙
 
-범위: 0단계와 1단계. 2단계 이후에 필요한 규칙은 그 단계를 시작할 때 이 문서에 더한다.
+범위: 0단계 ~ 2단계. 2단계에서 더한 것은 패키지 `app.listwait`, `app.detail`, `app.partner`와 의존 규칙 R5(고침), R7, R8이다. 3단계 이후에 필요한 규칙은 그 단계를 시작할 때 이 문서에 더한다.
 
 ## 모듈
 
@@ -35,7 +35,10 @@
 | `app.budget` | Lua 스크립트, 임대 클라이언트 | 04 |
 | `app.store` | 가격 저장소 읽기와 쓰기 | 05 |
 | `app.projector` | 이벤트 소비와 저장소 반영 | 05 |
-| `app.catalog` | 리스트 API | 06 |
+| `app.catalog` | 리스트 API, 필터 | 06 |
+| `app.listwait` | 리스트 대기: 빈 첫 페이지를 채우는 `LIST_WAIT` 호출과 반영 대기 (2단계) | 06 |
+| `app.detail` | 상세 API, 상세 재조회, 결제 실패 뒤 전체 재조회 (2단계) | 06, 09 |
+| `app.partner` | 서버 간 조회 API (2단계) | 06 |
 | `app.checkout` | 결제 확인 API | 06 |
 | `app.sync` | 갱신 일정, 묶음 채우기, 워커 | 07 |
 | `app.audit` | 대조용 기록 발행 | 08 |
@@ -53,8 +56,23 @@
 | R2 | `app.adapter.<방언>` 패키지를 참조할 수 있는 것은 `app.adapter.registry`뿐이다 |
 | R3 | `SupplierAdapter`의 공급사를 부르는 메서드(`fetchRates`, `priceCheck`)를 부르는 것은 `app.gateway`뿐이다. 능력 선언(`capabilities`)을 읽는 것은 공급사로 나가지 않으므로 막지 않는다(예산은 능력 선언에서 한도를 읽는다, 04 문서 1절). 어댑터 구현이 자기 메서드를 안에서 부르는 것도 막지 않는다 |
 | R4 | 가격 저장소에 쓰는 클래스(`PriceStoreWriter`)를 참조하는 것은 `app.projector`뿐이다. 예외는 인터페이스와 그 구현을 두는 `app.store` 자신이다 |
-| R5 | `app.catalog`는 `app.gateway`, `app.adapter..`, `app.budget`을 참조하지 않는다. 예외는 `app.gateway.BrowseMarker`로, 공급사를 부르는 기능이 없는 탐색 스레드 표시라서 리스트 API의 요청 필터가 쓴다(04 문서 5절, 06 문서 1절) (1단계 기준. 상세 재조회가 들어오는 2단계에 고친다) |
+| R5 | `app.catalog`는 `app.gateway`, `app.adapter..`, `app.budget`, `app.detail`, `app.partner`를 참조하지 않는다. 예외는 `app.gateway.BrowseMarker`로, 공급사를 부르는 기능이 없는 탐색 스레드 표시라서 리스트 API의 요청 필터가 쓴다(04 문서 5절, 06 문서 1절). `app.listwait`에서 참조할 수 있는 것은 `ListWait`, `ListWaitOutcome`, `ListFilter`뿐이다(06 문서 1.2) |
 | R6 | `core`는 Spring, Redis, Kafka, HTTP 라이브러리를 참조하지 않는다 |
+| R7 | `app.partner`는 `app.gateway`, `app.adapter..`, `app.budget`, `app.listwait`, `app.detail`을 참조하지 않는다. 예외는 `app.gateway.BrowseMarker`다(06 문서 5절) |
+| R8 | `SupplierGateway`의 공급사를 부르는 메서드(`fetchRates`, `priceCheck`)를 부르는 것은 `app.sync`, `app.checkout`, `app.detail`, `app.listwait`뿐이다. 넷은 예산 등급 넷(`BACKGROUND`, `CHECKOUT`, `DETAIL`, `LIST_WAIT`)의 쓰는 곳이다. 능력 선언(`capabilities`)을 읽는 것은 막지 않는다 |
+
+R5는 1단계에서 "`app.catalog`는 게이트웨이, 어댑터, 예산을 참조하지 않는다"였다. 2단계에서 리스트가 공급사 호출을 일으키는 경로(리스트 대기)가 생기므로 이렇게 고친다.
+
+**리스트 대기와 불변식 I1.** I1은 "리스트와 서버 간 조회는 공급사를 부르지 않는다"이고 FR-1도 같다. 리스트 대기(작업 2-12, FR-5)는 첫 페이지가 빈 조합(대개 처음 보는 조합)에서 리스트 요청이 공급사 호출을 일으키게 한다. 둘을 함께 지키는 방법은 다음 넷이고, 자세한 것은 06 문서 1.2에 있다.
+
+| 무엇으로 | 어떻게 |
+| --- | --- |
+| 별도 패키지 | 호출은 `app.listwait`이 한다. `app.catalog`는 여전히 게이트웨이를 참조하지 않고(R5), `ListWait` 인터페이스만 부른다. 게이트웨이를 부를 수 있는 패키지는 R8의 넷뿐이다 |
+| 별도 스레드 | `app.listwait`은 자기 실행기에서 게이트웨이를 부른다. 리스트 요청 스레드에서는 게이트웨이가 불리지 않으므로 실행 중 확인(`metasearchlayer_gateway_calls_on_browse_total = 0`, 08 문서 2절)이 그대로 성립한다 |
+| 예산 등급 | 호출은 `LIST_WAIT` 등급으로만 나간다(04 문서). 그 몫이 리스트가 일으킬 수 있는 호출의 상한이라, 리스트 트래픽이 늘어도 호출은 몫을 넘지 않는다(G1). 몫이 없으면 기다리지 않는다 |
+| 상한 | 기다림은 `metasearchlayer.listwait.wait-cap-ms`까지다. 채우기는 (지역, 조합)마다 한 번이고 실패하면 일정 시간 다시 하지 않는다. 리스트가 응답하는 값은 늘 저장소에서 읽는다 |
+
+`app.partner`(서버 간 조회)는 이 경로도 타지 않는다(R7). 서버 간 조회가 일으키는 공급사 호출은 0이다(T3).
 
 ## 기술 선택
 
