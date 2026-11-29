@@ -18,19 +18,21 @@ export function parseTruth(body) {
 
 // 커서가 없을 때까지 페이지를 넘겨 가격이 붙은 숙소 ID를 모은다. fetchPage(cursor) -> { items, nextCursor }.
 // 같은 커서가 다시 나오거나 MAX_PAGES를 넘으면 멈추고 truncated로 알린다.
-export async function collectListed(fetchPage, { onProgress = () => {}, maxPages = MAX_PAGES } = {}) {
+// isCancelled()가 참이면 다음 페이지를 요청하지 않고 cancelled로 끝낸다(화면을 떠난 뒤 숨은 요청이 측정에 섞이지 않게).
+export async function collectListed(fetchPage, { onProgress = () => {}, maxPages = MAX_PAGES, isCancelled = () => false } = {}) {
   const listed = new Set();
   const seen = new Set();
   let cursor = null;
   let pages = 0;
   for (;;) {
+    if (isCancelled()) return { listed, pages, truncated: false, cancelled: true };
     const data = await fetchPage(cursor);
     pages++;
     for (const item of data.items || []) if (item && item.price) listed.add(item.propertyId);
     onProgress({ pages, listed: listed.size });
     const next = data.nextCursor;
-    if (next === null || next === undefined) return { listed, pages, truncated: false };
-    if (seen.has(next) || pages >= maxPages) return { listed, pages, truncated: true };
+    if (next === null || next === undefined) return { listed, pages, truncated: false, cancelled: false };
+    if (seen.has(next) || pages >= maxPages) return { listed, pages, truncated: true, cancelled: false };
     seen.add(next);
     cursor = next;
   }

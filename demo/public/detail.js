@@ -71,24 +71,34 @@ export function renderDetail(root, { api, propertyId, params }) {
     $('#note').innerHTML = parts.join(' · ');
   }
 
-  // 정답 대조. 지역을 알 때만 한 번 정답을 받아 두고, 상세가 갱신될 때마다 다시 견준다.
+  // 정답 대조. 지역을 알 때만, 상세를 다시 받을 때마다 정답도 다시 받아 그 시각끼리 견준다.
   let truth = null;
+  let truthAt = null;
   function renderTruth() {
     const el = $('#truth');
     const c = detailCheck(truth, propertyId, detail);
     if (!c) { el.textContent = ''; return; }
-    el.innerHTML = c.match
+    const at = truthAt ? ` <small>${esc(truthAt.toLocaleTimeString())} 기준</small>` : '';
+    el.innerHTML = (c.match
       ? `정답 대조 ✓ 정답 ${c.inTruth ? '있음' : '없음'} · 화면 판매 가능 요금 ${c.sellable ? '있음' : '없음'}`
-      : `정답 대조 ✗ 정답 ${c.inTruth ? '있음' : '없음'} · 화면 판매 가능 요금 ${c.sellable ? '있음' : '없음'} <small>(${esc(c.reason)})</small>`;
+      : `정답 대조 ✗ 정답 ${c.inTruth ? '있음' : '없음'} · 화면 판매 가능 요금 ${c.sellable ? '있음' : '없음'} <small>(${esc(c.reason)})</small>`) + at;
   }
-  if (params.region) {
-    fetch(truthUrl({ ...stay, region: params.region })).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((body) => { truth = parseTruth(body); if (!closed) renderTruth(); }).catch(() => { /* 정답을 못 받으면 줄을 비워 둔다 */ });
+  async function fetchTruth() {
+    if (!params.region) return;
+    try {
+      const r = await fetch(truthUrl({ ...stay, region: params.region }));
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      truth = parseTruth(await r.json());
+      truthAt = new Date();
+    } catch { truth = null; truthAt = null; /* 정답을 못 받으면 줄을 비워 둔다 */ }
   }
 
   async function fetchOnce() {
     try {
-      const res = await api.get(`/api/properties/${encodeURIComponent(propertyId)}`, { checkin: stay.checkin, nights: stay.nights, adults: stay.adults, children: stay.children });
+      const [res] = await Promise.all([
+        api.get(`/api/properties/${encodeURIComponent(propertyId)}`, { checkin: stay.checkin, nights: stay.nights, adults: stay.adults, children: stay.children }),
+        fetchTruth(),
+      ]);
       if (closed) return;
       error = null;
       elapsedMs = res.elapsedMs;

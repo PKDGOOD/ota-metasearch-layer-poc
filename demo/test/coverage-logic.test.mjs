@@ -79,3 +79,20 @@ test('HUD는 점검 전에는 노출률을 "—", 점검 뒤에는 퍼센트로 
   assert.equal(hudModel({}, { ratio: 0.9321 }).coverage, '93.2%');
   assert.equal(hudModel({}, { ratio: null }).coverage, '—');
 });
+
+test('취소되면 다음 페이지를 요청하지 않고 cancelled로 끝낸다', async () => {
+  let calls = 0;
+  let cancel = false;
+  const fetchPage = async (cursor) => { calls++; cancel = true; return { items: [{ propertyId: 'p1', price: {} }], nextCursor: `c${calls}` }; };
+  const r = await collectListed(fetchPage, { isCancelled: () => cancel });
+  assert.equal(calls, 1);
+  assert.equal(r.cancelled, true);
+  assert.equal(r.pages, 1);
+});
+
+test('시작 전에 이미 취소됐으면 한 페이지도 요청하지 않는다', async () => {
+  let calls = 0;
+  const r = await collectListed(async () => { calls++; return { items: [], nextCursor: null }; }, { isCancelled: () => true });
+  assert.equal(calls, 0);
+  assert.equal(r.cancelled, true);
+});

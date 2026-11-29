@@ -123,12 +123,16 @@ export function renderList(root, { api, params }) {
       const res = await fetch(truthUrl(stay));
       if (!res.ok) throw new Error(`정답 조회 HTTP ${res.status}`);
       const truth = parseTruth(await res.json());
-      const checkApi = createApi({ clientId: 'coverage-check' });
-      const { listed, pages, truncated } = await collectListed(
-        async (cursor) => (await checkApi.get('/api/properties', { ...stay, cursor })).data,
-        { onProgress: (p) => { if (!closed) out.innerHTML = `<span class="spinner"></span> 리스트 ${p.pages}쪽, 숙소 ${p.listed}곳 (정답 ${truth.size}곳)`; } },
-      );
       if (closed) return;
+      const checkApi = createApi({ clientId: 'coverage-check' });
+      const { listed, pages, truncated, cancelled } = await collectListed(
+        async (cursor) => (await checkApi.get('/api/properties', { ...stay, cursor })).data,
+        {
+          onProgress: (p) => { if (!closed) out.innerHTML = `<span class="spinner"></span> 리스트 ${p.pages}쪽, 숙소 ${p.listed}곳 (정답 ${truth.size}곳)`; },
+          isCancelled: () => closed,
+        },
+      );
+      if (closed || cancelled) return;
       const c = computeCoverage(truth, listed);
       const seconds = ((performance.now() - started) / 1000).toFixed(1);
       setLastCoverage({ ratio: c.ratio, at: Date.now() });
