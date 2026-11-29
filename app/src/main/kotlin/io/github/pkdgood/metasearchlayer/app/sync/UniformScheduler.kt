@@ -55,6 +55,7 @@ class UniformScheduler(
         resultType = Long::class.java
     }
     private val targetGauges = ConcurrentHashMap<String, AtomicReference<Double>>()
+    private val skipping = ConcurrentHashMap.newKeySet<String>()
     private val rateGauges = ConcurrentHashMap<String, AtomicReference<Double>>()
 
     /** 담당이면 일정을 한 번 계산하고 true. 다른 인스턴스가 담당이면 아무것도 하지 않고 false. */
@@ -91,9 +92,10 @@ class UniformScheduler(
         val rate = observationsPerSec(sid)
         gauge(rateGauges, "metasearchlayer_sync_observation_rate", sid).set(rate)
         if (rate <= 0.0) {
-            log.warn("[sync] 초당 관측 수를 구하지 못해 일정을 건너뜀: sid={}", sid.value)
+            if (skipping.add(sid.value)) log.warn("[sync] 초당 관측 수를 구하지 못해 일정을 건너뜀: sid={}", sid.value)
             return
         }
+        if (skipping.remove(sid.value)) log.info("[sync] 일정 계산 다시 시작: sid={}", sid.value)
 
         val entries = targets.entries.toList()
         val policyTargets = entries.map { (_, target) -> policyTargetsOf(sid, target.first, target.second) }
@@ -121,11 +123,7 @@ class UniformScheduler(
     }
 
     /** 값이 없으면 지금, ρ = 0이면 오지 않는 마감, 아니면 `confirmedAt + 1/ρ`(07 문서 10절). */
-    private fun deadlineMs(confirmedAt: Instant?, rho: Double, now: Long): Long = when {
-        confirmedAt == null -> now
-        rho <= 0.0 -> SyncQueue.NEVER
-        else -> confirmedAt.toEpochMilli() + Math.round(1000.0 / rho)
-    }
+    private fun deadlineMs(confirmedAt: Instant?, rho: Double, now: Long): Long = deadlineOf(confirmedAt, rho, now)
 
     /** 조합 키별로 (조합, 이 공급사가 파는 숙소)를 모은다. 같은 조합이 여러 지역에서 조회됐으면 합친다. */
     private fun targetsOf(
@@ -167,6 +165,16 @@ class UniformScheduler(
     }
 
     companion object {
+        /** ρ가 NaN이거나 무한이거나 0 이하, 또는 1/ρ가 Long 범위를 넘거나 더하면 넘치면 오지 않는 마감이다. */
+        internal fun deadlineOf(confirmedAt: Instant?, rho: Double, now: Long): Long {
+            if (confirmedAt == null) return now
+            if (!rho.isFinite() || rho <= 0.0) return SyncQueue.NEVER
+            val periodMs = 1000.0 / rho
+            val base = confirmedAt.toEpochMilli()
+            if (!periodMs.isFinite() || periodMs >= (Long.MAX_VALUE - base).toDouble()) return SyncQueue.NEVER
+            return base + Math.round(periodMs)
+        }
+
         val SCORER_TTL: Duration = Duration.ofSeconds(10)
     }
 }

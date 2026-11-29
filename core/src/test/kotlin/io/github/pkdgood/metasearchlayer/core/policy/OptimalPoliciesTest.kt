@@ -148,6 +148,24 @@ class OptimalPoliciesTest {
     }
 
     @Test
+    fun `극단 입력에서도 harmonic-optimal의 값에 NaN이 없고 합이 R이다`() {
+        val targets = listOf(
+            PolicyTarget(1e-300, 1e-300),
+            PolicyTarget(1e300, 1e300),
+            PolicyTarget(2.0.pow(-66), 1e10),
+            PolicyTarget(1.0, 1.0),
+        )
+
+        for (budget in listOf(1e-12, 1.0, 1e12)) {
+            val rates = HarmonicOptimalPolicy.rates(targets, budget, unbounded)
+
+            assertThat(rates.toList()).allMatch { !it.isNaN() && it >= 0.0 }
+            assertThat(rates.sum()).isCloseTo(budget, Percentage.withPercentage(1e-3))
+        }
+        assertThat(HarmonicOptimalPolicy.rhoOf(1.0, 1.0, 0.0)).isEqualTo(0.0)
+    }
+
+    @Test
     fun `Y39 다섯 정책이 모두 이름으로 골라진다`() {
         assertThat(SyncPolicies.names)
             .containsExactly("uniform", "change-proportional", "demand-only", "binary-optimal", "harmonic-optimal")

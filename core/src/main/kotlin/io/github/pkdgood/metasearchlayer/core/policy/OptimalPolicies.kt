@@ -56,8 +56,11 @@ internal object HarmonicOptimalPolicy : DemandBasedPolicy() {
      * 대상 하나의 빈도. `(−Δ + √(Δ² + 4μΔ/λ)) ÷ 2`와 같은 값이지만, μ가 아주 작을 때 비슷한 두 수의 뺄셈이
      * 0이 되지 않게 분자를 유리화한 꼴로 계산한다.
      */
-    fun rhoOf(demand: Double, changeRate: Double, lambda: Double): Double =
-        2 * demand * changeRate / (lambda * (changeRate + sqrt(changeRate * changeRate + 4 * demand * changeRate / lambda)))
+    fun rhoOf(demand: Double, changeRate: Double, lambda: Double): Double {
+        val rho = 2 * demand * changeRate / (lambda * (changeRate + sqrt(changeRate * changeRate + 4 * demand * changeRate / lambda)))
+        // λ가 0이나 무한대에 닿아 0 x ∞ 같은 계산이 NaN이 되면 이분 탐색이 틀린 쪽으로 가므로 0으로 둔다.
+        return if (rho.isNaN()) 0.0 else rho
+    }
 
     override fun allocate(targets: List<PolicyTarget>, active: List<Int>, budget: Double): DoubleArray {
         val result = DoubleArray(active.size)
@@ -86,14 +89,14 @@ internal object HarmonicOptimalPolicy : DemandBasedPolicy() {
             hi = 1.0
             while (hi < LN_LIMIT && total(exp(hi)) > budget) {
                 lo = hi
-                hi *= 2
+                hi = (hi * 2).coerceAtMost(LN_LIMIT)
             }
         } else {
             hi = 0.0
             lo = -1.0
             while (lo > -LN_LIMIT && total(exp(lo)) < budget) {
                 hi = lo
-                lo *= 2
+                lo = (lo * 2).coerceAtLeast(-LN_LIMIT)
             }
         }
         var mid = (lo + hi) / 2
