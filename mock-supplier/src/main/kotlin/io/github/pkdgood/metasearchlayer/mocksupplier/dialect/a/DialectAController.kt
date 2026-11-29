@@ -9,6 +9,7 @@ import io.github.pkdgood.metasearchlayer.core.model.SupplierId
 import io.github.pkdgood.metasearchlayer.core.seed.SeedCatalog
 import io.github.pkdgood.metasearchlayer.core.supplier.SupplierOptionRef
 import io.github.pkdgood.metasearchlayer.mocksupplier.engine.PriceEngine
+import io.github.pkdgood.metasearchlayer.mocksupplier.engine.SalesWindow
 import io.github.pkdgood.metasearchlayer.mocksupplier.MockMetrics
 import io.github.pkdgood.metasearchlayer.mocksupplier.SupplierRuntime
 import io.github.pkdgood.metasearchlayer.mocksupplier.SupplierRuntimes
@@ -31,6 +32,7 @@ class DialectAController(
     private val runtimes: SupplierRuntimes,
     private val catalog: SeedCatalog,
     private val engine: PriceEngine,
+    private val window: SalesWindow,
     private val clock: Clock,
     private val mapper: JsonMapper,
     private val random: RandomGenerator,
@@ -44,6 +46,9 @@ class DialectAController(
             val now = clock.millis()
             val results = hotelIds.distinct().flatMap { hotelId ->
                 val propertyId = catalog.toService(supplierId, hotelId) ?: return@flatMap emptyList()
+                if (window.position(stay.checkin, now) == SalesWindow.Position.BEYOND) {
+                    return@flatMap listOf(RateItem(hotelId, available = false, version = 0))
+                }
                 val quote = engine.propertyQuote(supplierId, propertyId, rateType, stay, now)
                 if (quote.sellable.isEmpty()) {
                     listOf(RateItem(hotelId, available = false, version = quote.version))
@@ -65,18 +70,20 @@ class DialectAController(
             val key = "${query.hotelId}|${query.roomId}|${query.rateId}|${query.rateType.value}|${query.stay.key}"
             val record = runtime.priceChecks.pinOrIssue(key, now) {
                 val supplierId = SupplierId(profile.id)
-                val quote = engine.optionQuote(supplierId, catalog.option(query.optionId)!!, query.rateType, query.stay, now)
+                // 판매 기간 밖은 엔진에 묻지 않고 판매 불가로 답한다
+                val beyond = window.position(query.stay.checkin, now) == SalesWindow.Position.BEYOND
+                val quote = if (beyond) null else engine.optionQuote(supplierId, catalog.option(query.optionId)!!, query.rateType, query.stay, now)
                 PriceCheckRecord(
                     atMs = now, propertyId = query.propertyId.value, optionId = query.optionId.value,
-                    rateType = query.rateType.value, stayKey = query.stay.key, available = quote.available,
-                    total = quote.total, version = quote.version, validUntil = now + profile.priceCheckValidityMs,
+                    rateType = query.rateType.value, stayKey = query.stay.key, available = quote?.available ?: false,
+                    total = quote?.total, version = quote?.version ?: 0, validUntil = now + profile.priceCheckValidityMs,
                 )
             }
             json(HttpStatus.OK, PriceCheckResponse(record.available, record.total, record.total?.let { "KRW" }, record.version, record.validUntil))
         }
 
     /**
-     * 요청 하나의 처리 순서: 공급사 확인(404) -> 한도(429) -> 인증(401) -> 본문 검사(400) -> 오류율(503) -> 지연 -> 응답.
+     * 요청 하나의 처리 순서: 공급사 확인(404) -> 한도(429) -> 인증(401) -> 본문 검사(400, 지난 체크인 포함) -> 오류율(503) -> 지연 -> 응답.
      * 한도에서는 거부한 요청도 차감한다.
      */
     private fun <T : Any> serve(
@@ -129,6 +136,7 @@ class DialectAController(
         val hotelIds = request.hotelIds
         if (hotelIds.isNullOrEmpty() || hotelIds.size > profile.batchSize) return null
         val stay = stayOf(request.checkIn, request.nights, request.adults, request.children) ?: return null
+        if (window.position(stay.checkin, clock.millis()) == SalesWindow.Position.PAST) return null
         val rateType = request.rateType?.takeIf { it in profile.rateTypes } ?: return null
         return RatesQuery(hotelIds, stay, RateType(rateType))
     }
@@ -150,6 +158,7 @@ class DialectAController(
         val ref = SupplierOptionRef(hotelId, request.roomId ?: return null, request.rateId ?: return null)
         val (_, optionId) = catalog.toServiceOption(supplierId, ref) ?: return null
         val stay = stayOf(request.checkIn, request.nights, request.adults, request.children) ?: return null
+        if (window.position(stay.checkin, clock.millis()) == SalesWindow.Position.PAST) return null
         val rateType = request.rateType?.takeIf { it in profile.rateTypes } ?: return null
         return PriceCheckQuery(hotelId, ref.roomId, ref.rateId, catalog.toService(supplierId, hotelId)!!, optionId, stay, RateType(rateType))
     }

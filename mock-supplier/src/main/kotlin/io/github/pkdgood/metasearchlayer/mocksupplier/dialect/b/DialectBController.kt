@@ -9,6 +9,7 @@ import io.github.pkdgood.metasearchlayer.mocksupplier.MockMetrics
 import io.github.pkdgood.metasearchlayer.mocksupplier.SupplierRuntime
 import io.github.pkdgood.metasearchlayer.mocksupplier.SupplierRuntimes
 import io.github.pkdgood.metasearchlayer.mocksupplier.engine.PriceEngine
+import io.github.pkdgood.metasearchlayer.mocksupplier.engine.SalesWindow
 import io.github.pkdgood.metasearchlayer.mocksupplier.profile.SupplierProfile
 import jakarta.servlet.http.HttpServletRequest
 import org.springframework.http.HttpStatus
@@ -32,6 +33,7 @@ class DialectBController(
     private val runtimes: SupplierRuntimes,
     private val catalog: SeedCatalog,
     private val engine: PriceEngine,
+    private val window: SalesWindow,
     private val clock: Clock,
     private val random: RandomGenerator,
     private val metrics: MockMetrics,
@@ -48,7 +50,7 @@ class DialectBController(
     }
 
     /**
-     * 처리 순서: 차단 중인지 -> 제한기 -> 인증 -> 파라미터 -> 오류율(503) -> 값 계산 -> 지연 -> 응답.
+     * 처리 순서: 차단 중인지 -> 제한기 -> 인증 -> 파라미터(지난 체크인 포함) -> 오류율(503) -> 값 계산 -> 지연 -> 응답.
      * 값은 요청을 받은 시각의 값이고 지연은 그 뒤에 흉내 낸다.
      */
     private fun process(runtime: SupplierRuntime, request: HttpServletRequest): Reply {
@@ -84,7 +86,7 @@ class DialectBController(
             val departure = LocalDate.parse(request.getParameter("departure"))
             val nights = ChronoUnit.DAYS.between(arrival, departure).toInt()
             val occupancy = Occupancy(request.getParameter("adults").toInt(), request.getParameter("children").toInt())
-            Query(hotel, StayQuery(arrival, nights, occupancy))
+            Query(hotel, StayQuery(arrival, nights, occupancy)).takeIf { window.position(arrival, clock.millis()) != SalesWindow.Position.PAST }
         } catch (e: RuntimeException) {
             null
         }
@@ -94,6 +96,7 @@ class DialectBController(
     private fun offersOf(profile: SupplierProfile, query: Query): List<HotelOffer> {
         val supplierId = SupplierId(profile.id)
         val propertyId = catalog.toService(supplierId, query.hotel) ?: return emptyList()
+        if (window.position(query.stay.checkin, clock.millis()) == SalesWindow.Position.BEYOND) return emptyList()
         val quote = engine.propertyQuote(supplierId, propertyId, RateType("A"), query.stay, clock.millis())
         val rooms = quote.sellable
             .map { q -> catalog.toSupplierOption(supplierId, q.option.optionId)!! to q.total!! }
