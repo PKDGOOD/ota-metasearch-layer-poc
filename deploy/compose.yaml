@@ -112,3 +112,16 @@ services:
       timeout: 3s
       retries: 30
       start_period: 30s
+
+  # 데모 화면(docs/demo-design.md 5절). 프로파일 demo를 켜야 뜬다. lab run은 프로파일 없이 띄우므로 실험에는 섞이지 않는다.
+  demo:
+    image: nginx:1.30.8-alpine
+    profiles: ["demo"]
+    ports:
+      - "8088:80"
+    depends_on:
+      app: { condition: service_healthy }
+    volumes:
+      - ../demo/public:/usr/share/nginx/html:ro
+      - ../results:/usr/share/nginx/html/results:ro
+      - ./demo/nginx.conf:/etc/nginx/conf.d/default.conf:ro
