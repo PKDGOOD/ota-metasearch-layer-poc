@@ -37,31 +37,43 @@ class LabRun(
     fun run(scenarioFile: Path, keep: Boolean, err: (String) -> Unit = { System.err.println(it) }): Int {
         var started = false
         var code: Int
+        var stage = "1단계: 설정 읽기"
+        var dir: Path? = null
         try {
             val yaml = Files.readString(scenarioFile)
             val scenario = Scenario.parse(yaml)
             val profiles = scenario.suppliers.associateWith {
                 SupplierProfile.load(repoRoot.resolve("deploy/suppliers"), it, scenario.supplierOverrides[it].orEmpty())
             }
-            val dir = resultsDir(scenario)
-            Files.createDirectories(dir)
+            val resultDir = resultsDir(scenario)
+            Files.createDirectories(resultDir)
+            dir = resultDir
 
             started = true
+            stage = "2단계: Compose 기동"
             steps.startStack(scenario)
+            stage = "3단계: 건강해질 때까지 대기"
             steps.awaitHealthy()
+            stage = "4단계: 초기화와 혼란 주입"
             steps.resetAndOverride(scenario)
+            stage = "5단계: 예열"
             steps.warm(scenario)
             val limits = profiles.values.map { it.limit }
-            val window = steps.runLoad(scenario, limits, dir)
+            stage = "6단계: 부하"
+            val window = steps.runLoad(scenario, limits, resultDir)
+            stage = "7단계: 수집"
             val collected = steps.collect(scenario, window)
+            stage = "8단계: 사후 대조와 기록"
             val summary = judge(scenario, profiles, window, collected, steps.parseAudit(collected.auditLines))
-            write(dir, yaml, summary, collected)
+            write(resultDir, yaml, summary, collected)
             code = summary.exitCode
         } catch (e: ScenarioException) {
             err("설정 오류: ${e.message}")
             code = ExitCodes.ERROR
         } catch (e: Exception) {
-            err("실행 실패: $e")
+            val detail = "실패한 단계: $stage\n${e.stackTraceToString()}"
+            err("실행 실패: $e\n$detail")
+            dir?.let { writeErrorFile(it, detail, err) }
             code = ExitCodes.ERROR
         }
         if (started && !keep) {
@@ -74,6 +86,14 @@ class LabRun(
             }
         }
         return code
+    }
+
+    private fun writeErrorFile(dir: Path, detail: String, err: (String) -> Unit) {
+        try {
+            Files.writeString(dir.resolve("error.txt"), detail)
+        } catch (e: Exception) {
+            err("경고: error.txt를 쓰지 못함: $e")
+        }
     }
 
     fun resultsDir(s: Scenario): Path {
