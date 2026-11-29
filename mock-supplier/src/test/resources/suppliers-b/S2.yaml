@@ -1,0 +1,11 @@
+id: S2
+dialect: b
+share: 0.35
+batchSize: 1
+rateTypes: [A]
+limit: { kind: rate, permits: 3, per: 1s, windowAligned: true, blockFor: 5s }
+latency: { p50: 1ms, p99: 3ms }
+errorRate: 0.0
+changeRatePerHour: 0.05
+auth: { key: "test-key-s2" }
+baseUrl: "http://localhost:8081"

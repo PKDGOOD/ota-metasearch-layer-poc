@@ -36,6 +36,32 @@
 | 2026-11-29 | 1-43 스윕은 숙소 2만 규모로는 8GB에 들어가지 않아 규모를 줄여 돌린다 | 이 기록과 같은 PR |
 | 2026-11-29 | 리뷰 대기: 15초 간격으로 확인, 5분마다 진행 여부 판단(진행 중이면 계속, 아니면 직접 확인). 저장소 오너 의견 반영 | - |
 
+### 2단계 시작 (2026-11-29)
+
+오케스트레이터가 정한 것:
+
+- 2단계 WP 나눔(#45): 인터페이스 규약 WP 2-0 → 1차 10개 → 2차 4개 → G2 → H2. 1단계에서 배운 셋(태스크 3개 이하, 빈 등록은 구현 WP가, 같은 패키지는 하위 패키지로)을 규칙으로 둠.
+- WP 2-0(#46, #48): 아직 구현이 없는 메서드를 기존 인터페이스에 더할 때(`BudgetClient.report`, `AuditRecorder.detailSample`)는 예외를 던지는 기본 구현을 둠. 기존 구현과 테스트용 가짜를 고치지 않고 컴파일되게 하고, 구현 전에 불리면 드러나게 하려는 것. 구현 WP가 오버라이드한다.
+- `PropertyInfo.subRegionId` 기본값 `<지역>-s01`, `Catalog.subRegions` 기본 구현. 같은 이유.
+- 하위 지역 배정은 새 해시 종류 `subRegion`으로 뽑아 기존 시드 배정이 바뀌지 않게 함. 번호는 s01부터(03 문서는 "2자리"까지만 정함).
+- 08 명세(#47)의 확인 요청 처리: 상세 응답 시간에 `refetched` 라벨 추가, A4 비포아송 변경 미룸(편중만), T4 채움 시간은 보고만, G2·G5·X3·X4 등 자동 판정 안 함, Δ 추정의 최대 2배 편향은 알려진 편향으로 둠, k6 서버 간 조회는 가상 파트너 10개 ID를 돌려 씀.
+- 08이 다른 문서에 맞춰 달라고 한 문장(06 헤더·상세 기록·라벨·버킷, 09 라벨, 03 lab 읽는 필드)은 #48에서 고침.
+- 1차 WP는 Docker 메모리 때문에 넷(BUD, MOCKB, DEM, RATE)부터 띄움. 1-43 스윕이 같은 Docker를 쓰는 중.
+- DEM(#49)이 정한 것: 대상 수요 μ 계산을 `app.sync.demand`의 확장 함수 `StayDemand.demandOf`로 둠(스펙에 위치 없음). `seen-ttl-ms`는 경로 밖 `SyncProperties`를 건드리지 않고 `@Value` 기본값으로 읽음. POLICY가 `SyncProperties`로 옮긴다. 상한 카운터의 INCR/EXPIRE 비원자성은 스펙대로 둠. 큐가 차서 버린 신호는 지표 없음(08 정의).
+- RATE(#50)가 정한 것: `rate:` 키 TTL은 2단계 저장소 규칙(체크인 다음 날 0시와 `seen-ttl-ms` 중 이른 쪽). `seen-ttl-ms`는 DEM과 같이 `@Value` 기본값으로 읽음(POLICY가 `SyncProperties`로 옮김). `n`, `c`, `t`는 실수 문자열(`%.17g`)로 저장.
+- MOCKB(#51)가 정한 것: 방언이 다른 경로로 부르면 404 `NOT_FOUND`. 판매 기간 밖의 방언 A 가격 확인은 `available:false, version:0`에 `validUntil`도 주고 장부에 기록. 재고 확률 때문에 MD3, MD6은 여러 숙소 중 하나가 팔리는지로 확인.
+- STORE(#52): 기존 테스트 변경 1건 `TTL은 체크아웃 다음 날 0시까지다` → `S7 체크인이 가까우면 TTL은 체크인 다음 날 0시까지다`(WP 문서가 예고한 것, 05 2단계 TTL 기준). 같은 버전이 더 이른 확인 시각으로 오면 TTL도 그대로(S12의 "아무것도 바뀌지 않음").
+- PARTNER(#53)가 정한 것: 시한 안 읽기는 전용 실행기(스레드 8 ~ 32, 큐 64), 큐가 차면 시한 초과와 같게 처리. 리스트의 가장 싼 옵션 고르기를 PartnerService에 따로 둠(N8이 일치 확인). 06 5절의 "(미정: 07과 맞춰 확인)"은 07 7절이 PARTNER 채널을 이미 정해 낡은 문장 → 명세 정리 PR에서 지움.
+- K6(#54)가 정한 것: 08에 없는 보조 변수 `SUB_REGION_MAX`(기본 1, `-s01`은 모든 지역에 있음)로 하위 지역 필터를 뽑음. 필터 뽑기에 `subRegion` 포함. `PROPERTIES` 기본 5000. → 명세 정리 PR에서 08 3.1에 `SUB_REGION_MAX`를 더하고, lab이 넘기는 것은 H2에서.
+- BUD(#55): 기존 테스트 변경 — `RedisBudgetAcquirerTest` B1 ~ B6(BudgetParams 모양 변경으로 설정 `permits 10 / 1s`, B1은 칸 다섯의 합, B5 대기 0.55초, B6에 slow 태그), `BudgetParamsTest` 새 모양으로 다시 씀, `LeasingBudgetClientTest` 생성자 수정과 "1단계에서 지원하지 않는 등급은 IllegalArgumentException"을 L8로 바꿈(04 4절이 그 예외를 없앰), `DefaultSupplierGatewayTest`의 가짜에 report 구현.
+- BUD가 정한 것: 04 1절 표의 공용 칸 크기 "burst − (등급 칸 넷의 합)"을 "칸 넷의 현재 값의 합"으로 읽음(크기 합으로 읽으면 늘 0이라 B2와 3.1이 성립 안 함) → 명세 정리 PR에서 문장 고침. 이미 바닥이면 `lowered=0`, `decreasedAtMs` 유지. `cooldownMs` 기본은 `leaseTtlMs`를 따름. floor/ceil에 1e-9 여유. 예산 Lua는 `budget_common.lua`를 앞에 붙여 실행.
+- LIST(#56): 기존 테스트 변경 — `PropertyListApiTest`의 SeenStays 기록 테스트 둘을 `DemandSignals.record` 기준으로(06 1절), 테스트 가짜 `RecordingSeenStays` → `RecordingDemandSignals`. 정한 것: 빈 필터 값은 400, 대기 뒤 다시 읽기는 DISABLED·NO_BUDGET만 건너뜀(RECENT는 다시 읽음), `list_nowait_seconds`는 대기 안 한 요청과 RECENT·DISABLED, 실행기 대기열 64 상수, `listwait:` 키는 요청 스레드에서 SET NX. WP 문서에 `lua/listwait_*.lua` 경로를 빠뜨린 것은 오케스트레이터 실수 → 경로 허용하고 파일로 옮기게 함.
+- LAB(#57): 기존 테스트 변경 — `LabRunTest` "판정이 모두 통과하면 0으로 끝나고..."의 결과 파일 목록에 `redis-snapshot.json`(08 5절). 정한 것: `redis-snapshot.json` 형식, U3·U4 쌍은 `listed`가 있는 가장 이른 DetailSample, U2의 "다시 고른 화면" 해석, `samples`의 2단계 키는 DETAIL_SAMPLE이 있을 때만. lab은 `PolicyLookup`에 기대고 실제 정책 연결은 POLICY 뒤(H2).
+- DETAIL(#58)이 정한 것: `refreshAll`(2-19의 일부)을 같은 실행기로 함께 구현, CHECKOUT은 쓰기만 함. 상한에 닿은 TIMED_OUT 재조회도 `detail_requests_total{called=true}`(09의 "어댑터까지 갔으면"의 취지) → 명세 정리 PR에서 09 8절 문장 고침. `X-Debug-Screen`이 비었거나 64자 초과면 기록 안 함. 반영 확인은 실행기 스레드를 막고 폴링(부하 문제가 보이면 다시 봄). DetailProperties의 나머지 항목은 DETAIL2가.
+- ADPB(#59): 기존 테스트 변경 — 02가 예고한 검증 세트 변경(`AdapterContractTest`의 요청 숙소 수 `min(2, batchSize)`, C1, C2, C3, C8, `soldOutIsExplicit` 설명). **경로 밖 변경 1줄**: `SeedCatalogConfigTest`의 공급사 목록 기대 `[S1]` → `[S1, S2]`(S2.yaml을 더하는 것이 이 WP의 일이라 빌드에 필요. 오케스트레이터가 받아들임). `SupplierProfile.kt` 방언별 필수 필드 검사(02 "방언 B를 붙이는 순서"). 정한 것: 객실 0개 숙소는 관측 없음(A12), 방언 B의 `unmapped`는 숙소 단위. compose는 `SUPPLIERS` 비면 S2도 뜨나 1단계 시나리오는 `[S1]`이라 영향 없음.
+- 1단계 관문 판정(1-48): 관문 문장의 "리스트 포함률"을 `listInclusionTop80` 기준으로 읽어 통과로 판정. Q1 전체는 `emptyListWithBookable`(차가운 시작) 때문에 모든 실행에서 실패했고 2단계 2-12와 T4로 넘김. T1 재실행은 2단계 코드가 섞이지 않게 #40 머지 커밋(`c4b29b8`)에서 돌림.
+- Codex 리뷰 사용 한도(2026-11-29 12:13 KST쯤): #55 ~ #59의 리뷰가 `failed`로 끝남. 리뷰 없이 머지하지 않는 규칙대로 머지를 멈추고 사용자에게 알림. 대기 스크립트가 한도 안내 댓글을 알아보게 고침.
+
 ## 규칙에서 벗어난 것
 
 | 날짜 | 무엇 | 어느 규칙 | 처리 |
@@ -47,6 +73,8 @@
 | 2026-11-29 | 저장소 메모리 지표(`metasearchlayer_store_memory_bytes`)를 어느 WP도 구현하지 않았다(WP D 몫) | - | #30으로 구현 |
 | 2026-11-29 | `lab run`이 이미지를 다시 빌드하지 않아 1-42 실행 3이 예전 코드로 돌았다 | - | #33. 실행 3은 판정에서 제외 |
 | 2026-11-29 | Codex 리뷰가 끝나기 전에 재요청을 겹쳐 보내고, 시간 초과를 "멈춤"으로 잘못 보고(PR #13) | 리뷰 대기 절차 | 대기 판단을 Codex 상태 댓글(리뷰한 커밋, 진행 상태) 기준으로 바꿈 |
+
+- 2단계 WP의 기존 테스트 변경과 경로 밖 변경은 위 "2단계 시작"에 WP별로 적었다(STORE, BUD, LIST, LAB, ADPB). 모두 명세가 예고했거나 명세 변경에 따른 것이고, ADPB의 경로 밖 한 줄(`SeedCatalogConfigTest`)은 오케스트레이터가 받아들였다.
 
 ## PR
 
@@ -85,11 +113,32 @@
 | #31 | lab run 실행 실패 때 단계와 스택 기록 | 00:1x |
 | #32 | 1-42 실행 1, 2 실패 기록, mock 힙 3GB, `/results/` 무시 규칙 | 00:1x |
 | #33 | 1-42 실행 3 기록, lab run이 이미지를 늘 다시 빌드 | 00:3x |
+| #34 | 1-42 relaxed 결과(Q1 실패, 가설대로)와 작업 기록 | 09:44 |
+| #35 | 1단계 실험 1-44 ~ 1-47 시나리오 | 09:51 |
+| #36 | lab sweep과 lab plot (1-43) | 09:51 |
+| #37 | 수집 워커 수를 SYNC_WORKERS로 넘김 (L6 재측정용) | 10:43 |
+| #38 | 1-43 B1 스윕 기준 설정 | 10:58 |
+| #39 | 실험 1-44 ~ 1-47 실행 기록 | 11:00 |
+| #40 | 실험 판정 G1(버스트 전후 공급사 호출 변화) | 11:15 |
+| #42 | 2단계 명세: 수요 신호, 변경 빈도 추정, 수집 정책, 저장소 만료 | 11:18 |
+| #43 | 2단계 명세: 예산 등급과 한도 적응, 방언 B | 11:21 |
+| #41 | 2단계 명세: 서버 간 조회, 필터, 리스트 대기, 상세 API와 재조회 | 11:24 |
+| #44 | 2단계 명세 통합 정리 | 11:31 |
+| #45 | 2단계 WP 나눔 | 11:34 |
+| #46 | WP 2-0 인터페이스 규약 | 11:46 |
+| #47 | 2단계 명세: 측정, 사후 대조, 고객 경험 판정, 실험 설정 | 11:46 |
+| #48 | WP 2-0 대조용 기록 선언, 06·09·03 맞춤 | 11:53 |
+| #49 | WP DEM 수요 신호 | 11:55 |
+| #52 | WP STORE 저장소 만료, 같은 버전 확인 시각 | 11:59 |
+| #50 | WP RATE 변경 빈도 추정 (Codex 지적 1: Kafka null 값) | 12:04 |
+| #51 | WP MOCKB mock 방언 B (Codex 지적 1: 경로 길이 검사) | 12:04 |
+| #53 | WP PARTNER 서버 간 조회 | 12:04 |
+| #54 | WP K6 부하 스크립트 확장 (Codex 지적 1: 머무름 마감) | 12:13 |
+| #55 ~ #59 | WP BUD, LIST, LAB, DETAIL, ADPB: Codex 사용 한도로 리뷰 대기 중 | - |
 
 ## 다음에 할 것
 
-- 1-42 결과: Q1 실패(차가운 시작, 가설대로). 나머지 판정 통과. `docs/results/stage-1-runlog.md`
-- `lab sweep`, `lab plot` 구현(1-43): 에이전트 작업 중
-- 실험 1-43 ~ 1-47, 결과 문서 1-48
-- 후속: 어댑터 검증 세트의 고정 날짜(2027-01-10)를 상대 날짜로, 08 문서에 `metasearchlayer.store.memory-poll-interval-ms` 추가
-- 2단계 이후 계획을 나눌 때: WP당 태스크 3개 이하, 구현을 만드는 WP가 빈 등록까지 맡음(1단계 WP F가 컸고, 빈 등록을 H에 몰아 둔 것이 E·Q를 늦춤)
+- Codex 한도가 풀리면 #55 ~ #59 재리뷰, 머지. 그 뒤 CHECKOUT(#58 뒤), DETAIL2(#58 뒤), G2, H2
+- WP POLICY 작업 중
+- 명세 정리 PR: 06 5절의 낡은 "미정" 삭제, 04 1절 공용 칸 크기 문장, 08 3.1의 `SUB_REGION_MAX`, 09 8절 `called` 정의, 08의 `metasearchlayer.store.memory-poll-interval-ms`, 어댑터 검증 세트의 고정 날짜를 상대 날짜로
+- H2: lab에 정책 구현 연결, compose의 2단계 환경 변수 연결, lab sweep 새 열, k6에 `SUB_REGION_MAX` 넘기기

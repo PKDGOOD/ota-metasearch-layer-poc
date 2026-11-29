@@ -2,7 +2,7 @@
 -- KEYS[1] = obs:{<pid>}:<sid>:<stayKey>
 -- ARGV[1] = rateType, ARGV[2] = state, ARGV[3] = version, ARGV[4] = requestedAtMs, ARGV[5] = ttlSeconds
 -- ARGV[6..] = 옵션마다 넷씩: optionId, roomTypeId, totalMinor, currency
--- 반환: 1(반영함) | 0(버전이 같거나 낮아 건너뜀)
+-- 반환: 1(반영함) | 0(버전이 같거나 낮아 값을 바꾸지 않음. 같은 버전이면 확인 시각만 늦춘다)
 local key = KEYS[1]
 local rateType = ARGV[1]
 local state = ARGV[2]
@@ -33,6 +33,15 @@ end
 local current = redis.call('HGET', key, stateField)
 if current then
   local currentVersion = string.match(current, '^[^|]*|([^|]*)|')
+  if currentVersion == version then
+    -- 같은 버전: 값은 그대로 두고 확인 시각만 늦출 때만 갱신한다(05 문서 5절, 2단계)
+    local currentRequestedAt = string.match(current, '^[^|]*|[^|]*|(.*)$')
+    if not atLeast(currentRequestedAt, ARGV[4]) then
+      redis.call('HSET', key, stateField, string.match(current, '^([^|]*)|') .. '|' .. version .. '|' .. ARGV[4])
+      redis.call('EXPIRE', key, ARGV[5])
+    end
+    return 0
+  end
   if atLeast(currentVersion, version) then
     return 0
   end

@@ -14,6 +14,7 @@ import java.time.ZoneOffset
 class RedisPriceStoreWriter(
     private val redis: StringRedisTemplate,
     private val clock: Clock,
+    private val properties: StoreProperties = StoreProperties(),
 ) : PriceStoreWriter {
     private val script = DefaultRedisScript<Long>().apply {
         setLocation(ClassPathResource("lua/store_put.lua"))
@@ -37,9 +38,13 @@ class RedisPriceStoreWriter(
         return redis.execute(script, listOf(PriceKeys.of(observation)), *args.toTypedArray()) == 1L
     }
 
-    /** 체크아웃 날짜 다음 날 0시(UTC)까지. 이미 지났어도 1초는 둔다. */
+    /**
+     * 체크인 날짜 다음 날 0시(UTC)와 지금 + idle-ttl 중 이른 쪽까지(05 문서 4절). 이미 지났어도 1초는 둔다.
+     */
     private fun ttlSeconds(observation: Observation): Long {
-        val expiresAt = observation.stay.checkout.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
-        return maxOf(Duration.between(clock.instant(), expiresAt).seconds, 1L)
+        val now = clock.instant()
+        val checkinPassedAt = observation.stay.checkin.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)
+        val expiresAt = minOf(checkinPassedAt, now.plusMillis(properties.idleTtlMs))
+        return maxOf(Duration.between(now, expiresAt).seconds, 1L)
     }
 }
