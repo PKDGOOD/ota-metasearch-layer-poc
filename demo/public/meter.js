@@ -12,7 +12,7 @@ async function query(fetchFn, q, labelKey) {
 function html({ bars, browse, waits, rejected }) {
   const rows = bars.map((b) => `<div class="bar"><span>${b.label}</span><i style="width:${b.percent}%"></i><b>${formatRate(b.value)}/초</b></div>`).join('');
   const wait = waits.length ? waits.map((w) => `${w.outcome} ${w.count}`).join(' · ') : '아직 없음';
-  return `<div class="meter">
+  return `<div class="meter"><h3 class="meter-title">호출 계기판</h3>
     <div class="zero ${browse.holds ? 'ok' : 'ng'}">탐색 중 호출 <b>${browse.total}</b> ${browse.holds ? '0 유지' : '0이 아님'}</div>
     <div>공급사 호출 (등급별, 1분 평균)</div>${rows}
     <div class="hint">예산 거절(공급사 호출 아님): ${formatRate(rejected)}/초</div>

@@ -1,4 +1,5 @@
 import { buildQuery } from './api.js';
+import { fakeName, photoUri } from './fake-logic.js';
 import { formatPrice } from './list-logic.js';
 import { flattenOptions, selectionParams } from './detail-logic.js';
 import { suppliersHtml } from './detail.js';
@@ -23,9 +24,11 @@ export function renderCheckout(root, { api, params }) {
   const $ = (id) => root.querySelector(id);
 
   function renderSummary() {
-    $('#summary').innerHTML = `<div>${esc(sel.name || sel.propertyId)} · ${esc(sel.supplierId)} · ${esc(sel.roomTypeId)} · 요금 ${esc(sel.rateType)}</div>
-      <div>표시 금액 ${esc(formatPrice(sel.displayedTotalMinor, sel.currency || 'KRW'))}</div>
-      <div class="hint">이 화면에서 가격 확인(quote)을 ${Number(attempts)}번 불렀습니다</div>`;
+    $('#summary').innerHTML = `<img class="summary-photo" alt="" src="${photoUri(sel.propertyId || '')}">
+      <div><div class="pname">${esc(sel.propertyId ? fakeName(sel.propertyId) : (sel.name || ''))} <small>${esc(sel.propertyId || '')}</small></div>
+      <div>${esc(sel.supplierId)} · ${esc(sel.roomTypeId)} · 요금 ${esc(sel.rateType)}</div>
+      <div>표시 금액 <b class="pprice">${esc(formatPrice(sel.displayedTotalMinor, sel.currency || 'KRW'))}</b></div>
+      <div class="hint">이 화면에서 가격 확인(quote)을 ${Number(attempts)}번 불렀습니다</div></div>`;
   }
 
   async function quote() {

@@ -1,4 +1,6 @@
 import { buildQuery } from './api.js';
+import { detailCheck, parseTruth, truthUrl } from './coverage-logic.js';
+import { fakeName, fakeProperty, photoUri } from './fake-logic.js';
 import { ageText, formatPrice } from './list-logic.js';
 import { createChangeTracker, createPoller, flattenOptions, listedDiff, optionKey, refetchBadge, secondsUntil, selectionParams } from './detail-logic.js';
 
@@ -41,9 +43,17 @@ export function renderDetail(root, { api, propertyId, params }) {
 
   root.innerHTML = `
     <p><a href="javascript:history.back()">&larr; 뒤로</a></p>
-    <div class="detail-head"><h2 id="title">${esc(propertyId)}</h2><span class="status" id="meta"></span></div>
-    <p class="status" id="note"></p>
-    <div id="suppliers"><p class="hint">불러오는 중</p></div>`;
+    <div class="detail">
+      <div class="detail-photo"><img alt="" src="${photoUri(propertyId)}"></div>
+      <div class="detail-side">
+        <p class="chips"><span class="chip">${esc(fakeProperty(propertyId).type)}</span></p>
+        <div class="detail-head"><h2 id="title">${esc(fakeName(propertyId))} <small>${esc(propertyId)}</small></h2></div>
+        <p class="status" id="meta"></p>
+        <p class="status" id="note"></p>
+        <p class="status truth" id="truth"></p>
+        <div id="suppliers"><p class="hint">불러오는 중</p></div>
+      </div>
+    </div>`;
   const $ = (id) => root.querySelector(id);
 
   function renderMeta() {
@@ -61,16 +71,42 @@ export function renderDetail(root, { api, propertyId, params }) {
     $('#note').innerHTML = parts.join(' · ');
   }
 
+  // 정답 대조. 지역을 알 때만, 상세를 다시 받을 때마다 정답도 다시 받아 그 시각끼리 견준다.
+  let truth = null;
+  let truthAt = null;
+  function renderTruth() {
+    const el = $('#truth');
+    const c = detailCheck(truth, propertyId, detail);
+    if (!c) { el.textContent = ''; return; }
+    const at = truthAt ? ` <small>${esc(truthAt.toLocaleTimeString())} 기준</small>` : '';
+    el.innerHTML = (c.match
+      ? `정답 대조 ✓ 정답 ${c.inTruth ? '있음' : '없음'} · 화면 판매 가능 요금 ${c.sellable ? '있음' : '없음'}`
+      : `정답 대조 ✗ 정답 ${c.inTruth ? '있음' : '없음'} · 화면 판매 가능 요금 ${c.sellable ? '있음' : '없음'} <small>(${esc(c.reason)})</small>`) + at;
+  }
+  async function fetchTruth() {
+    if (!params.region) return;
+    try {
+      const r = await fetch(truthUrl({ ...stay, region: params.region }));
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      truth = parseTruth(await r.json());
+      truthAt = new Date();
+    } catch { truth = null; truthAt = null; /* 정답을 못 받으면 줄을 비워 둔다 */ }
+  }
+
   async function fetchOnce() {
     try {
-      const res = await api.get(`/api/properties/${encodeURIComponent(propertyId)}`, { checkin: stay.checkin, nights: stay.nights, adults: stay.adults, children: stay.children });
+      const [res] = await Promise.all([
+        api.get(`/api/properties/${encodeURIComponent(propertyId)}`, { checkin: stay.checkin, nights: stay.nights, adults: stay.adults, children: stay.children }),
+        fetchTruth(),
+      ]);
       if (closed) return;
       error = null;
       elapsedMs = res.elapsedMs;
       detail = res.data;
       const { changed, traces } = tracker.update(detail);
-      $('#title').innerHTML = `${esc(detail.name)} <small>★${esc(detail.starRating)} · ${esc(detail.reviewScore)}</small>`;
+      $('#title').innerHTML = `${esc(fakeName(propertyId))} <small>${esc(propertyId)}</small><span class="chips"><span class="chip">★${esc(detail.starRating)}</span><span class="chip">평점 ${esc(detail.reviewScore)}</span></span>`;
       $('#suppliers').innerHTML = suppliersHtml(detail, { changed, traces });
+      renderTruth();
     } catch (e) {
       if (closed) return;
       error = e;
@@ -84,7 +120,7 @@ export function renderDetail(root, { api, propertyId, params }) {
     const key = e.target.dataset && e.target.dataset.select;
     if (!key || !detail) return;
     const option = flattenOptions(detail).find((o) => o.key === key);
-    if (option) location.hash = `#/checkout?${buildQuery(selectionParams(stay, option, detail.name))}`;
+    if (option) location.hash = `#/checkout?${buildQuery(selectionParams(stay, option, fakeName(propertyId)))}`;
   });
 
   const poller = createPoller({ fetchOnce, onSchedule: (at) => { nextAt = at; if (!closed) renderMeta(); } });
