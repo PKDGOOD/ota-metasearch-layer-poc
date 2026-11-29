@@ -57,12 +57,36 @@ class UniformScheduler(
     private val targetGauges = ConcurrentHashMap<String, AtomicReference<Double>>()
     private val skipping = ConcurrentHashMap.newKeySet<String>()
     private val rateGauges = ConcurrentHashMap<String, AtomicReference<Double>>()
+    private val heldGauges = ConcurrentHashMap<String, AtomicReference<Double>>()
+    private val holding = ConcurrentHashMap.newKeySet<String>()
 
-    /** 담당이면 일정을 한 번 계산하고 true. 다른 인스턴스가 담당이면 아무것도 하지 않고 false. */
+    /**
+     * 담당이면 일정을 한 번 계산하고 true. 다른 인스턴스가 담당이면 아무것도 하지 않고 false.
+     * 담당 여부를 `scorer_held`에 쓴다. 담당을 놓치면 이 인스턴스의 일정 게이지를 지워 낡은 값이 남지 않게 한다(07 문서 3절).
+     */
     fun runOnce(sid: SupplierId): Boolean {
-        if (!holdsScorer(sid)) return false
+        val held = holdsScorer(sid)
+        gauge(heldGauges, SCORER_HELD, sid).set(if (held) 1.0 else 0.0)
+        if (!held) {
+            if (holding.remove(sid.value)) {
+                log.info("[sync] 일정 계산 담당 놓침: sid={} instance={}", sid.value, instanceId)
+                dropScheduleGauges(sid)
+            }
+            return false
+        }
+        holding.add(sid.value)
+        val startedAt = System.nanoTime()
         schedule(sid)
+        val elapsedMs = Duration.ofNanos(System.nanoTime() - startedAt).toMillis()
+        if (elapsedMs > scorerTtl.toMillis() / 2) log.warn("[sync] 일정 계산이 김: sid={} ms={}", sid.value, elapsedMs)
         return true
+    }
+
+    private fun dropScheduleGauges(sid: SupplierId) {
+        listOf(targetGauges to TARGETS, rateGauges to OBSERVATION_RATE).forEach { (holders, name) ->
+            holders.remove(sid.value)
+            meters.find(name).tag("sid", sid.value).meter()?.let(meters::remove)
+        }
     }
 
     private fun holdsScorer(sid: SupplierId): Boolean {
@@ -87,10 +111,10 @@ class UniformScheduler(
         stale.forEach { queue.drop(sid, it) }
 
         val count = targets.values.sumOf { it.second.size }
-        gauge(targetGauges, "metasearchlayer_sync_targets", sid).set(count.toDouble())
+        gauge(targetGauges, TARGETS, sid).set(count.toDouble())
         if (count == 0) return
         val rate = observationsPerSec(sid)
-        gauge(rateGauges, "metasearchlayer_sync_observation_rate", sid).set(rate)
+        gauge(rateGauges, OBSERVATION_RATE, sid).set(rate)
         if (rate <= 0.0) {
             if (skipping.add(sid.value)) log.warn("[sync] 초당 관측 수를 구하지 못해 일정을 건너뜀: sid={}", sid.value)
             return
@@ -176,5 +200,9 @@ class UniformScheduler(
         }
 
         val SCORER_TTL: Duration = Duration.ofSeconds(10)
+
+        private const val SCORER_HELD = "metasearchlayer_sync_scorer_held"
+        private const val TARGETS = "metasearchlayer_sync_targets"
+        private const val OBSERVATION_RATE = "metasearchlayer_sync_observation_rate"
     }
 }

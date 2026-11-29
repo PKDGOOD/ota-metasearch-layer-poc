@@ -313,7 +313,7 @@ interface SupplierGateway {
 
 sealed interface GatewayResult<out T> {
     data class Ok<T>(val value: T) : GatewayResult<T>
-    /** 예산이 없어 공급사를 부르지 않았다. */
+    /** 예산이 없거나 공급사 격벽이 차서(3단계, 5.2절) 공급사를 부르지 않았다. 둘은 지표의 `outcome`(`no_budget`, `rejected`)으로 가른다. */
     data object NoBudget : GatewayResult<Nothing>
     /** 공급사가 한도 초과나 차단을 알렸다. */
     data class Throttled(val blockedUntil: Instant?) : GatewayResult<Nothing>
@@ -321,14 +321,18 @@ sealed interface GatewayResult<out T> {
 }
 ```
 
-2단계에서 이 선언은 바뀌지 않는다.
+2단계와 3단계에서 이 선언은 바뀌지 않는다. 3단계에서 바뀌는 것은 `NoBudget`의 설명뿐이다.
 
-순서:
+순서(3단계에서 격벽이 더해져 아래 5.2절의 순서로 바뀐다. 번호 2 ~ 4는 공급사의 실행기 스레드에서 한다):
 
-1. `BudgetClient.tryAcquire`. false면 `NoBudget`. 어댑터를 부르지 않는다.
-2. 어댑터를 부른다. `request.timeout`이 비어 있지 않으므로 게이트웨이가 따로 시간을 재지 않는다.
-3. 결과를 바꿔 돌려준다: `Ok → Ok`, `Throttled/Blocked → Throttled`, `Failed → Failed`.
-4. 지표를 올린다(08 문서).
+1. 부른 스레드에서 `BrowseMarker.current()`를 확인해 지표를 올린다.
+2. 그 공급사의 실행기에 작업을 넣는다. 거절되면 `NoBudget`(`outcome="rejected"`). 예산을 받지 않고 어댑터를 부르지 않는다.
+3. `BudgetClient.tryAcquire`. false면 `NoBudget`(`outcome="no_budget"`). 어댑터를 부르지 않는다.
+4. 어댑터를 부른다. `request.timeout`이 비어 있지 않으므로 게이트웨이가 따로 시간을 재지 않는다.
+5. 결과를 바꿔 돌려준다: `Ok → Ok`, `Throttled/Blocked → Throttled`, `Failed → Failed`.
+6. 지표를 올린다(08 문서).
+
+부른 스레드는 `request.timeout + grace-ms`까지만 기다리고(5.2절), 넘으면 `Failed(TIMEOUT)`을 돌려준다.
 
 **2단계에서 바뀜.** 3단계와 4단계 사이에 보고를 넣는다.
 
@@ -355,7 +359,7 @@ object BrowseMarker {
 
 게이트웨이는 호출될 때 `BrowseMarker.current()`가 null이 아니면 `metasearchlayer_gateway_calls_on_browse_total{endpoint}`를 올린다. 호출을 막지는 않는다. 막는 것은 구조 규칙 R5의 일이고, 이 지표는 새는 곳이 있는지 보는 용도다.
 
-1단계의 게이트웨이는 한도 적응과 격벽을 하지 않는다. `Throttled`를 받으면 지표와 경고 로그만 남긴다. 이것이 0건인지가 판정 대상이다. 2단계는 한도 적응을 하고(위 표), 격벽은 여전히 하지 않는다(3단계).
+1단계의 게이트웨이는 한도 적응과 격벽을 하지 않는다. `Throttled`를 받으면 지표와 경고 로그만 남긴다. 이것이 0건인지가 판정 대상이다. 2단계는 한도 적응을 하고(위 표), 3단계는 격벽을 한다(5.2절).
 
 기본 타임아웃은 `metasearchlayer.gateway.timeout-ms`(기본 5000)이고, 부르는 쪽이 `RateRequest.timeout`에 넣는다.
 
@@ -372,6 +376,25 @@ object BrowseMarker {
 `metasearchlayer_budget_granted_total{sid, class}`의 `class`에 `DETAIL`, `LIST_WAIT`이 더해진다.
 
 로그는 00 문서의 규칙대로 상태가 바뀔 때만 남긴다: 실효 한도 하향(4절), 바닥 도달, 차단 감지(`[budget] 차단: sid= until=`), 기동 때 칸이 0인 등급(1절).
+
+### 5.2 공급사별 격벽 (3단계)
+
+설계 3.6의 "그 공급사의 격벽 안에서 어댑터 호출"이다. 한 공급사가 느려도 다른 공급사의 호출이 밀리지 않게 한다. 근거와 실험은 10 문서 3.5절이다.
+
+- 게이트웨이가 공급사마다 실행기 하나를 갖는다(`AdapterRegistry.supplierIds()`의 공급사마다). `ThreadPoolExecutor(threads, threads, 60초, SynchronousQueue, AbortPolicy)`, `allowCoreThreadTimeOut(true)`, 데몬 스레드 이름 `gateway-<sid>-<n>`. 대기열이 없어 스레드가 다 차면 곧바로 거절된다.
+- 어댑터 호출은 그 실행기의 스레드에서만 한다. 예산 확인(`tryAcquire`)과 한도 보고(`report`)도 같은 스레드에서 한다.
+- 거절은 `NoBudget`으로 돌려준다. 부르는 쪽 넷(07, 09, 06, 결제)이 이미 "공급사를 부르지 않았다"로 다루고, `GatewayResult`에 새 경우를 더하면 넷의 `when`을 모두 고쳐야 하기 때문이다. 거절은 예산을 받지 않으므로 토큰을 쓰지 않는다. 결제 확인이 거절되면 `UNVERIFIED`, `reason = NO_BUDGET`이다(06 문서).
+- 부른 스레드는 `request.timeout + grace-ms`까지 기다린다. 넘으면 `Failed(TIMEOUT, "bulkhead deadline")`을 돌려준다. 작업은 끝까지 가서 그동안 실행기 자리를 차지하고, 그 결과(예산 보고 포함)는 작업 안에서 처리한다.
+- 등록되지 않은 공급사는 지금처럼 `NoSuchElementException`이다. 실행기에 넣기 전에 던진다.
+- 공급사마다 `HttpClient`는 하나이고 다른 공급사와 나눠 쓰지 않는다. 어댑터가 이미 그렇다(BH7로 지킨다).
+
+| 설정 (`metasearchlayer.gateway.bulkhead.*`) | 기본 | 뜻 |
+| --- | --- | --- |
+| `threads` | 64 | 공급사 하나에 이 인스턴스가 동시에 낼 수 있는 호출 수. 실행기의 스레드 수 |
+| `threads-by-supplier.<sid>` | 없음 | 공급사별 덮어쓰기 |
+| `grace-ms` | 500 | 부르는 쪽이 `request.timeout`에 더해 기다리는 여유 |
+
+`threads`(와 덮어쓴 값)가 1 미만이거나 `grace-ms`가 음수면 기동 때 거부한다. 지표(`gateway_call_seconds`, `gateway_bulkhead_active`, `outcome="rejected"`)는 08 문서 2.3절이다.
 
 ## 6. 테스트로 확인할 것
 
@@ -455,6 +478,8 @@ object BrowseMarker {
 | G6 | 어댑터가 `Ok`이나 `Failed` | `report` 0회 |
 | G7 | `priceCheck`에서 어댑터가 `Blocked` | G5와 같음. 예산은 `CHECKOUT`으로 1회만 받음 |
 
+3단계: 격벽을 더한 게이트웨이는 10 문서 7절의 BH1 ~ BH9를 통과해야 한다. BH9는 위 G1 ~ G7이 호출이 실행기 스레드에서 일어나는 것만 다르고 기대는 그대로임을 확인한다. 여러 인스턴스가 같은 Redis에서 예산을 나눠 쓰는 시험은 RP3, RP4(10 문서 7절)다.
+
 B6, B7, B8, B9, B10, B13은 몇 초에서 몇 분이 걸리므로 `@Tag("slow")`를 붙인다(00 문서).
 
 ## 7. 알려진 한계
@@ -470,6 +495,7 @@ B6, B7, B8, B9, B10, B13은 몇 초에서 몇 분이 걸리므로 `@Tag("slow")`
 2단계에 남는 것:
 
 - 다른 인스턴스의 임대는 한도 초과 보고 뒤에도 끝날 때까지 쓰일 수 있다(4절). 3단계.
+- 3단계에서 격벽을 넣었다(5.2절). 상세 재조회와 리스트 대기의 실행기는 공급사 사이에 함께 쓰는 채로 두었고, 느린 공급사가 그 스레드를 잡는 시간은 `timeout + grace-ms`로 묶인다(10 문서 3.5절).
 - Redis가 재시작하면 실효 한도와 차단 기록이 사라진다. 설계 3.6의 "재시작을 감지하면 임대 기간만큼 새 발급을 미룸"은 3단계(E1)에서 한다.
 - S2처럼 구간이 1초인 공급사는 구간 경계의 여유 때문에 한도의 70%만 쓴다(1절).
 - 수집 처리량이 워커 수에 막히면(1단계 1-47에서 워커 4개로 분당 약 390건), `BACKGROUND` 임대로 받은 토큰 중 일부가 쓰이지 못하고 만료로 버려진다. 다른 등급의 몫을 빼앗지는 않으므로 안전 문제는 아니고 예산 이용률이 낮아질 뿐이다. 워커 수는 07 문서의 일이다.
