@@ -61,3 +61,39 @@
 
 - 고친 것: `lab run`이 `docker compose up -d --build`로 이미지를 늘 다시 빌드한다.
 - 남은 걱정: mock의 메모리가 힙 상한에 거의 닿았다. 수요가 더 큰 스윕(1-43)에서는 다시 모자랄 수 있다.
+
+### 실행 4 (2026-11-29 09:27 KST, `c40ce71`: 이미지 새로 빌드) — 판정에 쓰는 실행
+
+- 결과: **판정 실패**(종료 코드 1). Q1 하나가 실패했다. 실행 자체는 끝까지 갔다.
+- 결과 디렉터리: `results/relaxed-20261129-092735/` (원본은 저장소에 넣지 않는다)
+- 환경: macOS, CPU 10, Docker 메모리 8GB, lab JDK 25.0.1. mock-supplier 힙 3GB, app 힙 768MB.
+
+| 판정 | 결과 | 내용 |
+| --- | --- | --- |
+| I1 | 통과 | 탐색 스레드의 게이트웨이 호출 0건 |
+| I2 | 통과 | S1 1분 구간 최대 437 ≤ 600 |
+| I4 | 통과 | 결제 확인 10건 중 공급사 기록이 없는 것 0건 |
+| **Q1** | **실패** | `listInclusionTop80` 1.0(0.95 이상), `emptyListWithBookable` 17(0이어야 함) |
+| Q2 | 통과 | NO_BUDGET으로 확인 못 한 결제 0건 |
+| Q3 | 통과 | 저장소 메모리 최댓값 485MB ≤ 512MB |
+
+| 측정값 | 값 |
+| --- | --- |
+| `listInclusionRate` | 0.870 |
+| `listInclusionTop80` | 1.0 |
+| `emptyListWithBookable` | 17 |
+| `realtimeMatchRate` | 0.997 |
+| `theoreticalFreshness` | 0.99999 |
+| `supplierCallsPerSec` | 6.70 |
+| `pricesPerCall` | 182 |
+| `listP95Ms` | 66 |
+| `quoteP95Ms` | 944 |
+| `legacyCallsPerSec`(계산선) | 3.06 |
+| `demandToBudgetActual` | 0.31 |
+| 표본 | ListSample 65, CoverageSnapshot 30, Quote 10 |
+| k6 | 요청 3,070건, 실패 0, p95 74ms |
+| 컨테이너 메모리(끝날 때) | mock 3.26GiB, app 953MiB, Kafka 1.15GiB, Redis 527MiB |
+
+- Q1 실패의 원인: 처음 조회되는 (지역, 조합)은 저장소가 비어 있어, 팔 수 있는 숙소가 있는데도 첫 페이지가 빈 리스트가 된다(차가운 시작). 가설 기록(`docs/hypotheses.md`)에서 예상한 실패이고, 2단계 2-12(처음 보는 조합의 리스트 대기)가 다루는 문제다.
+- `theoreticalFreshness`가 거의 1인 것은 계산 입력을 의심해야 한다. mock의 `/admin/truth/changes`가 조회된 단위만 세서 변경 빈도 Δ가 작게 잡히는 것으로 보인다. 결과 문서에서 따로 다룬다.
+- 메모리: 수요 대 예산 비율 0.31에서 Redis 485MB, mock 3.26GiB다. 1-43 스윕의 높은 비율에서는 이 규모(숙소 2만)로는 8GB 안에 들어가지 않는다. 스윕은 규모를 줄여 돌리고 결과에 명시한다.
