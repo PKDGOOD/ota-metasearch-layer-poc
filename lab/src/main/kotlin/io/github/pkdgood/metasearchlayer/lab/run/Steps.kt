@@ -134,7 +134,8 @@ class LabSteps(
             if (d.rps > 0) mapOf("DETAIL_ONLY_RPS" to d.rps.toString(), "DETAIL_ONLY_SHAPE" to d.effectiveShape, "DETAIL_ONLY_TARGET" to d.target)
             else mapOf("DETAIL_ONLY_USERS" to d.users.toString(), "DETAIL_ONLY_TARGET" to d.target)
         }.orEmpty()
-        return stage1 + stage2 + detailOnly
+        val subRegion = t.subRegionMax?.let { mapOf("SUB_REGION_MAX" to it.toString()) }.orEmpty()
+        return stage1 + stage2 + detailOnly + subRegion
     }
 
     /** 6단계: k6를 띄우고, `faults`를 정해진 시각(부하 시작 기준)에 건다. k6가 끝나면 돌아온다. */

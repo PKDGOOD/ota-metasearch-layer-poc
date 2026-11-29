@@ -32,6 +32,8 @@ data class TrafficSpec(
     val filterChangeRatio: Double = 0.0,
     val scrollDist: String = "geometric",
     val detailOnly: DetailOnlySpec? = null,
+    /** 필터의 `subRegion`을 고를 번호의 상한(k6 `SUB_REGION_MAX`, 08 문서 3.1). 없으면 k6의 기본값 1 */
+    val subRegionMax: Int? = null,
 ) {
     val dwellMeanMs: Long get() = Durations.parseMs(dwellMean)
     val repollMs: Long get() = Durations.parseMs(repoll)
@@ -174,6 +176,7 @@ private fun Scenario.validateStage2(fail: (String) -> Nothing) {
     if (t.repollMs < 1_000) fail("traffic.repoll은 1초 이상: ${t.repoll}")
     if (t.partnerRatio !in 0.0..0.95) fail("traffic.partnerRatio는 0 이상 0.95 이하: ${t.partnerRatio}")
     if (t.filterChangeRatio !in 0.0..1.0) fail("traffic.filterChangeRatio는 0 ~ 1")
+    if (t.subRegionMax != null && t.subRegionMax < 1) fail("traffic.subRegionMax는 1 이상: ${t.subRegionMax}")
     if (t.scrollDist !in setOf("geometric", "fixed")) fail("traffic.scrollDist는 geometric이나 fixed: ${t.scrollDist}")
     t.detailOnly?.let { d ->
         if ((d.rps > 0) == (d.users > 0)) fail("traffic.detailOnly는 rps와 users 중 정확히 하나가 0보다 커야 한다")

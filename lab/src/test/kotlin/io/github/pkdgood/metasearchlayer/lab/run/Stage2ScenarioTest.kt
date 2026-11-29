@@ -169,6 +169,23 @@ class Stage2ScenarioTest {
     }
 
     @Test
+    fun `traffic subRegionMax가 있으면 SUB_REGION_MAX로 넘기고 없으면 넘기지 않는다`() {
+        val limits = listOf(SupplierLimit(600, 60.0))
+
+        val withMax = steps().loadEnv(Scenario.parse(base.replace("  partnerRatio: 0.1", "  partnerRatio: 0.1\n  subRegionMax: 3")), limits, listOf(1.0))
+        val without = steps().loadEnv(Scenario.parse(base), limits, listOf(1.0))
+
+        assertThat(withMax).containsEntry("SUB_REGION_MAX", "3")
+        assertThat(without).doesNotContainKey("SUB_REGION_MAX")
+    }
+
+    @Test
+    fun `traffic subRegionMax가 1보다 작으면 설정 오류다`() {
+        assertThatThrownBy { Scenario.parse(base.replace("  partnerRatio: 0.1", "  partnerRatio: 0.1\n  subRegionMax: 0")) }
+            .isInstanceOf(ScenarioException::class.java).hasMessageContaining("subRegionMax")
+    }
+
+    @Test
     fun `앱 설정은 환경 변수로 넘기고 값이 없는 것은 넘기지 않는다`() {
         val pause = VirtualPause()
         val commands = FakeCommands(pause)
