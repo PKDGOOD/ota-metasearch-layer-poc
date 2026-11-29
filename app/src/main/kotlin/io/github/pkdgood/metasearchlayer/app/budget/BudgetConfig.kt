@@ -9,13 +9,14 @@ import org.springframework.beans.factory.SmartInitializingSingleton
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.data.redis.core.StringRedisTemplate
+import java.time.Clock
 
 /** 공급사의 능력 선언과 설정에서 예산 설정값을 만든다. 한도는 부를 때 어댑터에서 읽는다. */
 class BudgetParamsResolver(private val registry: AdapterRegistry, private val properties: BudgetProperties) {
     fun paramsOf(supplierId: SupplierId): BudgetParams {
         val limit = registry.adapter(supplierId).capabilities.limit
         require(limit is LimitSpec.Rate) { "2단계는 rate 종류 한도만 지원한다: $supplierId" }
-        return BudgetParams.from(limit, properties.checkoutFloorOf(supplierId), properties.share.detail, properties.share.listWait)
+        return BudgetParams.from(limit, properties.checkoutFloorOf(supplierId), properties.share.detail, properties.share.listWait, properties.adapt)
     }
 }
 
@@ -41,6 +42,13 @@ class BudgetStartupCheck(private val registry: AdapterRegistry, private val reso
 class BudgetConfig {
     @Bean
     fun budgetAcquirer(redis: StringRedisTemplate): BudgetAcquirer = RedisBudgetAcquirer(redis)
+
+    @Bean
+    fun budgetReporter(redis: StringRedisTemplate): BudgetReporter = RedisBudgetReporter(redis)
+
+    @Bean
+    fun budgetReader(redis: StringRedisTemplate, resolver: BudgetParamsResolver, clock: Clock): BudgetReader =
+        RedisBudgetReader(redis, resolver::paramsOf, clock)
 
     @Bean
     fun budgetParamsResolver(registry: AdapterRegistry, properties: BudgetProperties) =

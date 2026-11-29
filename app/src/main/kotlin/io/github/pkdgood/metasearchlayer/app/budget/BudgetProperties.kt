@@ -14,6 +14,8 @@ data class BudgetProperties(
     val checkoutFloorBySupplier: Map<String, Int> = emptyMap(),
     /** 채워지는 토큰 중 DETAIL, LIST_WAIT의 몫 */
     val share: Share = Share(),
+    /** 한도 적응(04 문서 3.3절). `metasearchlayer.budget.adapt.*` */
+    val adapt: AdaptParams = AdaptParams(cooldownMs = leaseTtlMs),
 ) {
     data class Share(
         val detail: Double = BudgetParams.DEFAULT_DETAIL_SHARE,

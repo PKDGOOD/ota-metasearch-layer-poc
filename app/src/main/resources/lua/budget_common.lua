@@ -75,6 +75,23 @@ local function loadState(key, cfg, now)
   return s
 end
 
+-- 실효 한도의 바닥 (04 문서 3.3절)
+local function minPermitsOf(cfg)
+  return math.max(cfg.aligned and 2 or 1, ceilEps(cfg.permits * cfg.minRatio))
+end
+
+-- 마지막 초과 보고(와 차단) 뒤 흐른 시간만큼 계단식으로 실효 한도를 올린다 (04 문서 3.3절)
+local function recover(s, now, cfg)
+  if s.eff < cfg.permits and now >= s.cleanSinceMs then
+    local n = math.floor((now - s.cleanSinceMs) / cfg.recoverIntervalMs)
+    if n > 0 then
+      local step = math.max(1, ceilEps(cfg.permits * cfg.recoverStepRatio))
+      s.eff = math.min(cfg.permits, s.eff + n * step)
+      s.cleanSinceMs = s.cleanSinceMs + n * cfg.recoverIntervalMs
+    end
+  end
+end
+
 -- 칸마다 크기를 넘으면 줄이고 넘친 양은 공용 칸으로 보낸다.
 -- 공용 칸은 burst에서 등급 칸 넷의 현재 합을 뺀 만큼까지만 두고 나머지는 버린다.
 local function normalize(s, burst, caps)

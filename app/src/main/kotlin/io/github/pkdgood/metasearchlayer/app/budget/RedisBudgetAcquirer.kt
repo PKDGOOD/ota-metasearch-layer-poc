@@ -21,6 +21,9 @@ class RedisBudgetAcquirer(private val redis: StringRedisTemplate) : BudgetAcquir
             params.checkoutFloor.toString(),
             params.detailShare.toString(),
             params.listWaitShare.toString(),
+            params.adapt.minRatio.toString(),
+            params.adapt.recoverStepRatio.toString(),
+            params.adapt.recoverIntervalMs.toString(),
         )
         return Acquired(
             granted = (result!![0] as Number).toInt(),

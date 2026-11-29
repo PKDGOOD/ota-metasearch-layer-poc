@@ -12,6 +12,27 @@ data class BudgetCaps(val checkout: Double, val detail: Double, val listWait: Do
     val total: Double get() = checkout + detail + listWait + background
 }
 
+/** 실효 한도의 하향과 회복 설정(04 문서 3.3절). */
+data class AdaptParams(
+    /** 실효 한도의 바닥 비율 */
+    val minRatio: Double = 0.05,
+    /** 회복 한 번에 올리는 비율 */
+    val recoverStepRatio: Double = 0.05,
+    val recoverIntervalMs: Long = 10_000,
+    /** 이 시간 안의 두 번째 보고는 한도를 다시 낮추지 않는다 */
+    val cooldownMs: Long = 2000,
+    /** BLOCKED인데 풀리는 시각을 모를 때 쓰는 차단 시간 */
+    val defaultBlockMs: Long = 60_000,
+) {
+    init {
+        require(minRatio > 0 && minRatio <= 1) { "min-ratio는 0 초과 1 이하여야 한다: $minRatio" }
+        require(recoverStepRatio > 0 && recoverStepRatio <= 1) { "recover-step-ratio는 0 초과 1 이하여야 한다: $recoverStepRatio" }
+        require(recoverIntervalMs > 0) { "recover-interval-ms는 0보다 커야 한다: $recoverIntervalMs" }
+        require(cooldownMs >= 0) { "cooldown-ms는 0 이상이어야 한다: $cooldownMs" }
+        require(defaultBlockMs > 0) { "default-block-ms는 0보다 커야 한다: $defaultBlockMs" }
+    }
+}
+
 /**
  * 토큰 버킷 설정값(04 문서 1절). `permits`, `perMs`는 능력 선언의 상한이고,
  * burst, ratePerSec, 칸 크기는 실효 한도 `p`로 계산한다(기본은 상한). Lua 스크립트와 같은 식이다.
@@ -23,6 +44,7 @@ data class BudgetParams(
     val checkoutFloor: Int,
     val detailShare: Double = DEFAULT_DETAIL_SHARE,
     val listWaitShare: Double = DEFAULT_LIST_WAIT_SHARE,
+    val adapt: AdaptParams = AdaptParams(),
 ) {
     init {
         require(permits >= 1) { "permits는 1 이상이어야 한다: $permits" }
@@ -56,6 +78,9 @@ data class BudgetParams(
         return BudgetCaps(capC, capD, capL, burst - capC - capD - capL)
     }
 
+    /** 실효 한도의 바닥(04 문서 3.3절) */
+    fun minPermits(): Int = max(if (windowAligned) 2 else 1, ceilEps(permits * adapt.minRatio))
+
     /** 몫(또는 결제 최소치)이 0보다 큰데 칸이 0인 등급(04 문서 1절). */
     fun classesWithoutCap(): List<BudgetClass> {
         val caps = caps()
@@ -80,6 +105,7 @@ data class BudgetParams(
             checkoutFloor: Int,
             detailShare: Double = DEFAULT_DETAIL_SHARE,
             listWaitShare: Double = DEFAULT_LIST_WAIT_SHARE,
+            adapt: AdaptParams = AdaptParams(),
         ): BudgetParams = BudgetParams(
             permits = limit.permits,
             perMs = limit.per.toMillis(),
@@ -87,6 +113,7 @@ data class BudgetParams(
             checkoutFloor = checkoutFloor,
             detailShare = detailShare,
             listWaitShare = listWaitShare,
+            adapt = adapt,
         )
     }
 }

@@ -34,6 +34,20 @@ class BudgetPropertiesTest {
     }
 
     @Test
+    fun `adapt 기본값은 문서와 같고 cooldown은 lease-ttl-ms를 따른다`() {
+        val adapt = BudgetProperties().adapt
+
+        assertThat(adapt).isEqualTo(AdaptParams(0.05, 0.05, 10_000, 2000, 60_000))
+        assertThat(BudgetProperties(leaseTtlMs = 500).adapt.cooldownMs).isEqualTo(500)
+    }
+
+    @Test
+    fun `adapt의 비율이나 시간이 범위를 벗어나면 거부한다`() {
+        assertThatThrownBy { AdaptParams(minRatio = 0.0) }.isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { AdaptParams(recoverIntervalMs = 0) }.isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
     fun `0은 허용하고 공급사별 값이 기본값을 덮어쓴다`() {
         val properties = BudgetProperties(checkoutFloor = 0, checkoutFloorBySupplier = mapOf("S1" to 3))
 
