@@ -58,7 +58,7 @@
 
 - `app` 서비스에서 `ports`를 뺀다. 컨테이너끼리는 `app:8080`으로 만난다.
 - 새 서비스 `app-lb`: 이미지 `nginx:1.30.8-alpine`(데모와 같은 고정 태그), `ports: "8080:80"`, `depends_on: app: { condition: service_healthy }`, 설정 `deploy/nginx/app-lb.conf`를 읽기 전용으로 마운트한다.
-- `app`의 환경에 `JAVA_OPTS: ${APP_JAVA_OPTS:-}`를 더한다(진입점 `deploy/entrypoint.sh`가 `$JAVA_OPTS`를 이미 쓴다).
+- `app`의 환경에 `JAVA_OPTS: ${APP_JAVA_OPTS:--Xms256m -Xmx768m}`를 더한다(진입점 `deploy/entrypoint.sh`가 `$JAVA_OPTS`를 이미 쓴다). 기본값을 비워 두면 빈 문자열이 `app.Dockerfile`의 `ENV JAVA_OPTS`를 덮어써 앱 1대 실행의 힙 상한이 사라지므로, 그 값을 기본으로 둔다.
 - 레플리카 수는 Compose 파일에 적지 않고 `lab`이 `docker compose up --scale app=<replicas>`로 준다.
 
 `deploy/nginx/app-lb.conf`:
@@ -136,7 +136,7 @@ server {
 | 단계 | 바뀌는 것 |
 | --- | --- |
 | 2 | `compose up -d --build --scale app=<replicas> redis kafka prometheus mock-supplier app app-lb`. `replicas`가 2 이상이면 환경 변수 `APP_JAVA_OPTS=-Xmx1g`를 넘긴다(로컬 Docker 8GB에 앱 셋, mock 3GB, Kafka, Redis가 들어가야 한다). 1이면 넘기지 않아 2단계와 같다 |
-| 3 | 지금의 건강 확인(앱 주소와 mock의 `/actuator/health`)에 하나를 더한다: Prometheus의 `count(up{job="app"} == 1)`이 `replicas`와 같다. 최대 2분은 그대로 |
+| 3 | 지금의 건강 확인(앱 주소와 mock의 `/actuator/health`)에, `replicas`가 2 이상일 때만 하나를 더한다: Prometheus의 `count(up{job="app"} == 1)`이 `replicas`와 같다. 1이면 앱 주소 확인으로 충분하다(2단계와 같다). 최대 2분은 그대로 |
 | 8 | `summary.json`에 5.2의 값을 더한다 |
 | 결과 디렉터리 | `environment.json`에 `replicas`와 `APP_JAVA_OPTS` 값을 적는다 |
 
