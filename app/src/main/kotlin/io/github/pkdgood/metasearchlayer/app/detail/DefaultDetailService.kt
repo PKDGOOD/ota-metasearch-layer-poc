@@ -1,39 +1,110 @@
 package io.github.pkdgood.metasearchlayer.app.detail
 
+import io.github.pkdgood.metasearchlayer.app.gateway.SupplierGateway
 import io.github.pkdgood.metasearchlayer.app.store.PriceStore
+import io.github.pkdgood.metasearchlayer.app.store.SupplierStay
 import io.github.pkdgood.metasearchlayer.app.sync.DemandChannel
 import io.github.pkdgood.metasearchlayer.app.sync.DemandSignals
+import io.github.pkdgood.metasearchlayer.core.model.BudgetClass
 import io.github.pkdgood.metasearchlayer.core.model.Catalog
 import io.github.pkdgood.metasearchlayer.core.model.PropertyId
 import io.github.pkdgood.metasearchlayer.core.model.PropertyInfo
 import io.github.pkdgood.metasearchlayer.core.model.StayQuery
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.Timer
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
-/** 상세(06 문서 4절, 09 문서). 저장값을 읽어 응답을 만든다. */
+/**
+ * 상세(06 문서 4절, 09 문서 1 ~ 3절). 저장값을 읽고, 낡은 공급사만 다시 물은 뒤, 저장값을 다시 읽어 응답을 만든다.
+ * 받은 값을 응답에 바로 싣지 않는다. 결과는 이벤트 로그를 거쳐 저장소에 반영되고 요청은 반영된 값을 읽는다.
+ */
 class DefaultDetailService(
     private val catalog: Catalog,
     private val store: PriceStore,
     private val demand: DemandSignals,
+    private val gateway: SupplierGateway,
+    private val judge: RefetchJudge,
+    private val refetcher: Refetcher,
+    private val props: DetailProperties,
+    private val meters: MeterRegistry,
 ) : DetailService {
+    private val waitTimer = Timer.builder("metasearchlayer.detail.refetch.wait").publishPercentileHistogram().register(meters)
+
     override fun detail(propertyId: PropertyId, stay: StayQuery, clientId: String): DetailView {
+        val received = System.nanoTime()
         val property = catalog.property(propertyId) ?: throw UnknownProperty(propertyId)
         demand.record(clientId, DemandChannel.DETAIL, stay, null, listOf(propertyId))
-        return view(property, stay, emptyMap())
+
+        val stored = read(property, stay)
+        val targets = property.suppliers.filter {
+            judge.needsRefetch(it, propertyId, stay, stored[it], gateway.capabilities(it).rateTypes)
+        }
+        val results = refetch(property, stay, targets, BudgetClass.DETAIL, received)
+
+        meters.counter("metasearchlayer_detail_requests_total", "called", results.values.any { it.called }.toString()).increment()
+        (property.suppliers - targets.toSet()).forEach { count(it, BudgetClass.DETAIL, RefetchOutcome.NOT_NEEDED) }
+
+        return build(property, if (targets.isEmpty()) stored else read(property, stay), results)
     }
 
-    override fun refreshAll(propertyId: PropertyId, stay: StayQuery): DetailView =
-        throw UnsupportedOperationException("전체 재조회는 작업 2-15에서 구현한다")
+    override fun refreshAll(propertyId: PropertyId, stay: StayQuery): DetailView {
+        val received = System.nanoTime()
+        val property = catalog.property(propertyId) ?: throw UnknownProperty(propertyId)
+        val results = refetch(property, stay, property.suppliers, BudgetClass.CHECKOUT, received)
+        return build(property, read(property, stay), results)
+    }
 
-    /** 저장값을 다시 읽어 응답을 만든다. 저장값이 없는 공급사는 뺀다. 결과가 없는 공급사는 NOT_NEEDED. */
-    private fun view(property: PropertyInfo, stay: StayQuery, outcomes: Map<SupplierId, RefetchOutcome>): DetailView {
-        val stored = try {
+    /**
+     * 공급사마다 재조회를 시작하고 요청을 받은 때부터 `wait-cap-ms`까지 함께 기다린다. 상한에 닿은 재조회는 TIMED_OUT이고
+     * 호출은 계속 간다. 닿은 호출은 아직 결과를 모르므로 어댑터까지 갔다고 본다.
+     */
+    private fun refetch(
+        property: PropertyInfo,
+        stay: StayQuery,
+        targets: List<SupplierId>,
+        budgetClass: BudgetClass,
+        received: Long,
+    ): Map<SupplierId, RefetchResult> {
+        if (targets.isEmpty()) return emptyMap()
+        val futures = targets.associateWith { refetcher.start(it, property.id, stay, budgetClass) }
+        val deadline = received + TimeUnit.MILLISECONDS.toNanos(props.waitCapMs)
+
+        val results = futures.mapValues { (_, future) ->
+            try {
+                future.get((deadline - System.nanoTime()).coerceAtLeast(0), TimeUnit.NANOSECONDS)
+            } catch (e: TimeoutException) {
+                RefetchResult(RefetchOutcome.TIMED_OUT, called = true)
+            } catch (e: ExecutionException) {
+                RefetchResult(RefetchOutcome.FAILED, called = false)
+            }
+        }
+        waitTimer.record(System.nanoTime() - received, TimeUnit.NANOSECONDS)
+        results.forEach { (sid, result) -> count(sid, budgetClass, result.outcome) }
+        return results
+    }
+
+    private fun count(supplierId: SupplierId, budgetClass: BudgetClass, outcome: RefetchOutcome) {
+        meters.counter(
+            "metasearchlayer_detail_refetch_total",
+            "sid", supplierId.value, "class", budgetClass.name, "outcome", outcome.name, "joined", "false",
+        ).increment()
+    }
+
+    private fun read(property: PropertyInfo, stay: StayQuery): Map<SupplierId, SupplierStay> =
+        try {
             store.get(property.id, stay, property.suppliers)
         } catch (e: RuntimeException) {
             throw StoreUnavailable(e)
         }
-        val suppliers = stored.values
-            .sortedBy { it.supplierId.value }
-            .map { SupplierDetail(it, outcomes[it.supplierId] ?: RefetchOutcome.NOT_NEEDED) }
-        return DetailView(property, suppliers)
-    }
+
+    /** 저장값이 없는 공급사는 뺀다. 재조회 결과가 없는 공급사는 NOT_NEEDED. */
+    private fun build(property: PropertyInfo, stored: Map<SupplierId, SupplierStay>, results: Map<SupplierId, RefetchResult>): DetailView =
+        DetailView(
+            property,
+            stored.values.sortedBy { it.supplierId.value }
+                .map { SupplierDetail(it, results[it.supplierId]?.outcome ?: RefetchOutcome.NOT_NEEDED) },
+        )
 }

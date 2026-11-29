@@ -1,18 +1,59 @@
 package io.github.pkdgood.metasearchlayer.app.detail
 
 import io.github.pkdgood.metasearchlayer.app.audit.AuditRecorder
+import io.github.pkdgood.metasearchlayer.app.gateway.SupplierGateway
+import io.github.pkdgood.metasearchlayer.app.projector.ObservationPublisher
 import io.github.pkdgood.metasearchlayer.app.store.PriceStore
+import io.github.pkdgood.metasearchlayer.app.sync.ChangeRates
 import io.github.pkdgood.metasearchlayer.app.sync.DemandSignals
 import io.github.pkdgood.metasearchlayer.core.model.Catalog
+import io.micrometer.core.instrument.MeterRegistry
+import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import java.time.Clock
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 @Configuration(proxyBeanMethods = false)
 class DetailConfig {
+    /** 재조회 호출 실행기. 대기열(256)이 차면 그 재조회는 곧바로 FAILED다(09 문서 3절). */
+    @Bean(name = [REFETCH_EXECUTOR], destroyMethod = "shutdown")
+    fun detailRefetchExecutor(props: DetailProperties): ThreadPoolExecutor {
+        val seq = AtomicInteger()
+        return ThreadPoolExecutor(
+            props.refetchThreads, props.refetchThreads, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(REFETCH_QUEUE_SIZE),
+            { r -> Thread(r, "detail-refetch-${seq.incrementAndGet()}").apply { isDaemon = true } },
+            ThreadPoolExecutor.AbortPolicy(),
+        )
+    }
+
     @Bean
-    fun detailService(catalog: Catalog, store: PriceStore, demand: DemandSignals): DetailService =
-        DefaultDetailService(catalog, store, demand)
+    fun detailService(
+        catalog: Catalog,
+        store: PriceStore,
+        demand: DemandSignals,
+        gateway: SupplierGateway,
+        publisher: ObservationPublisher,
+        changeRates: ChangeRates,
+        props: DetailProperties,
+        clock: Clock,
+        meters: MeterRegistry,
+        @Qualifier(REFETCH_EXECUTOR) executor: ThreadPoolExecutor,
+    ): DetailService = DefaultDetailService(
+        catalog, store, demand, gateway,
+        RefetchJudge(changeRates, clock, props),
+        Refetcher(gateway, publisher, store, props, executor),
+        props, meters,
+    )
 
     @Bean
     fun detailAuditor(recorder: AuditRecorder): DetailAuditor = DetailAuditor(recorder)
+
+    companion object {
+        const val REFETCH_EXECUTOR = "detailRefetchExecutor"
+        const val REFETCH_QUEUE_SIZE = 256
+    }
 }

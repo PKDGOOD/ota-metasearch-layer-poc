@@ -223,6 +223,6 @@ class DetailApiTest {
         val boundaries = fixture.meters.find("metasearchlayer.detail").tag("refetched", "true").timer()!!
             .takeSnapshot().histogramCounts().map { it.bucket(java.util.concurrent.TimeUnit.MILLISECONDS) }
 
-        assertThat(boundaries).contains(300.0, 1100.0)
+        assertThat(boundaries).contains(300.0, 350.0)
     }
 }

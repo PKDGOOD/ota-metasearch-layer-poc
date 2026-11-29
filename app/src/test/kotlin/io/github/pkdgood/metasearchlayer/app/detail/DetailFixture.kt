@@ -5,6 +5,24 @@ import io.github.pkdgood.metasearchlayer.app.catalog.BrowseMarkerFilter
 import io.github.pkdgood.metasearchlayer.app.catalog.FakeCatalog
 import io.github.pkdgood.metasearchlayer.app.catalog.property
 import io.github.pkdgood.metasearchlayer.app.gateway.BrowseMarker
+import io.github.pkdgood.metasearchlayer.app.gateway.GatewayResult
+import io.github.pkdgood.metasearchlayer.app.gateway.SupplierGateway
+import io.github.pkdgood.metasearchlayer.app.projector.ObservationPublisher
+import io.github.pkdgood.metasearchlayer.app.sync.ChangeRates
+import io.github.pkdgood.metasearchlayer.core.model.BudgetClass
+import io.github.pkdgood.metasearchlayer.core.model.Observation
+import io.github.pkdgood.metasearchlayer.core.model.ObservationSource
+import io.github.pkdgood.metasearchlayer.core.model.Catalog
+import io.github.pkdgood.metasearchlayer.core.supplier.Capabilities
+import io.github.pkdgood.metasearchlayer.core.supplier.LimitSpec
+import io.github.pkdgood.metasearchlayer.core.supplier.PriceCheck
+import io.github.pkdgood.metasearchlayer.core.supplier.PriceCheckRequest
+import io.github.pkdgood.metasearchlayer.core.supplier.PriceCheckSupport
+import io.github.pkdgood.metasearchlayer.core.supplier.RateRequest
+import java.time.Duration
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
 import io.github.pkdgood.metasearchlayer.app.store.PriceStore
 import io.github.pkdgood.metasearchlayer.app.store.RateTypeStay
 import io.github.pkdgood.metasearchlayer.app.store.SupplierStay
@@ -94,9 +112,13 @@ class DetailApiFixture(properties: List<PropertyInfo> = listOf(property(1, listO
     val demand = RecordingDemand()
     val audit = RecordingDetailAudit()
     val meters = SimpleMeterRegistry()
-    val props = DetailProperties()
+    val props = DetailProperties(waitCapMs = 250, reflectPollMs = 10)
 
-    private val service = DefaultDetailService(FakeCatalog(properties), store, demand)
+    val gateway = FakeDetailGateway().apply { respond = { _, _, _ -> GatewayResult.NoBudget } }
+    private val executor = ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, ArrayBlockingQueue(8))
+    private val service = buildDetailService(
+        FakeCatalog(properties), store, demand, gateway, ApplyingPublisher(store), FixedRates(0.0), props, clock, meters, executor,
+    )
 
     val mvc: MockMvc = MockMvcBuilders
         .standaloneSetup(DetailController(service, DetailAuditor(audit), clock, props, meters))
@@ -138,4 +160,102 @@ class MapPriceStore : PriceStore {
         suppliersOf: (PropertyId) -> List<SupplierId>,
     ): Map<PropertyId, Map<SupplierId, SupplierStay>> =
         propertyIds.associateWith { get(it, stay, suppliersOf(it)) }
+
+    /** store_put과 같은 규칙: 버전이 더 크면 값을 바꾸고, 같으면 확인 시각만 늦추고, 낮으면 버린다. */
+    @Synchronized
+    fun apply(o: Observation) {
+        val stays = data[o.propertyId].orEmpty()
+        val current = stays[o.supplierId]?.byRateType.orEmpty()
+        val old = current[o.rateType]
+        val next = when {
+            old == null || o.version > old.version -> RateTypeStay(o.state, o.version, o.requestedAt, o.options)
+            o.version == old.version && o.requestedAt > old.requestedAt -> old.copy(requestedAt = o.requestedAt)
+            else -> return
+        }
+        data[o.propertyId] = stays + (o.supplierId to SupplierStay(o.supplierId, current + (o.rateType to next)))
+    }
+}
+
+class FixedRates(var perSec: Double) : ChangeRates {
+    override fun perSec(supplierId: SupplierId, propertyId: PropertyId, stay: StayQuery) = perSec
+
+    override fun perSecMany(supplierId: SupplierId, stay: StayQuery, propertyIds: List<PropertyId>) =
+        propertyIds.associateWith { perSec }
+}
+
+fun perHour(changes: Double) = changes / 3600.0
+
+fun buildDetailService(
+    catalog: Catalog,
+    store: PriceStore,
+    demand: DemandSignals,
+    gateway: SupplierGateway,
+    publisher: ObservationPublisher,
+    rates: ChangeRates,
+    props: DetailProperties,
+    clock: Clock,
+    meters: io.micrometer.core.instrument.MeterRegistry,
+    executor: java.util.concurrent.Executor,
+) = DefaultDetailService(
+    catalog, store, demand, gateway,
+    RefetchJudge(rates, clock, props),
+    Refetcher(gateway, publisher, store, props, executor),
+    props, meters,
+)
+
+class GatewayCall(val supplierId: SupplierId, val request: RateRequest, val budgetClass: BudgetClass, val thread: Thread)
+
+/** 호출을 기록하고 [respond]가 정한 대로 답하는 가짜 게이트웨이 */
+class FakeDetailGateway(rateTypes: List<String> = listOf("A"), batchSize: Int = 250) : SupplierGateway {
+    var capsOf: (SupplierId) -> Capabilities = {
+        Capabilities(
+            batchSize, rateTypes.map(::RateType), LimitSpec.Rate(600, Duration.ofSeconds(60), windowAligned = true),
+            PriceCheckSupport.ViaRates, providesVersion = true,
+        )
+    }
+    val calls = CopyOnWriteArrayList<GatewayCall>()
+
+    var respond: (SupplierId, RateRequest, BudgetClass) -> GatewayResult<List<Observation>> = { sid, req, _ ->
+        GatewayResult.Ok(req.propertyIds.map { observed(sid, it, req, 100_000, version = 10) })
+    }
+
+    override fun fetchRates(supplierId: SupplierId, request: RateRequest, budgetClass: BudgetClass): GatewayResult<List<Observation>> {
+        calls += GatewayCall(supplierId, request, budgetClass, Thread.currentThread())
+        return respond(supplierId, request, budgetClass)
+    }
+
+    override fun priceCheck(supplierId: SupplierId, request: PriceCheckRequest): GatewayResult<PriceCheck> =
+        throw UnsupportedOperationException()
+
+    override fun capabilities(supplierId: SupplierId): Capabilities = capsOf(supplierId)
+}
+
+/** 요청한 숙소에 대한 AVAILABLE 관측 하나 */
+fun observed(
+    supplierId: SupplierId,
+    propertyId: PropertyId,
+    request: RateRequest,
+    totalMinor: Long,
+    version: Long,
+    requestedAt: Instant = NOW,
+) = Observation(
+    supplierId, propertyId, request.stay, request.rateType, StockState.AVAILABLE,
+    listOf(opt(propertyId, 1, 1, request.rateType.value, totalMinor).copy(version = version)),
+    version, requestedAt, request.source,
+)
+
+/** 발행한 관측을 반영기 대신 곧바로 [MapPriceStore]에 쓰는 가짜 발행기. 05 문서의 store_put 규칙을 따른다. */
+class ApplyingPublisher(private val store: MapPriceStore) : ObservationPublisher {
+    val published = CopyOnWriteArrayList<Observation>()
+    var succeed = true
+
+    /** false면 발행만 하고 저장소에는 쓰지 않는다. 반영기가 늦는 상황 */
+    var apply = true
+
+    override fun publish(observations: List<Observation>): Boolean {
+        if (!succeed) return false
+        published.addAll(observations)
+        if (apply) observations.forEach(store::apply)
+        return true
+    }
 }

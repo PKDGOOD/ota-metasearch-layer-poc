@@ -19,15 +19,6 @@ class RefetchJudgeTest {
     private val a = listOf(RateType("A"))
     private val ab = listOf(RateType("A"), RateType("B"))
 
-    private class FixedRates(private val perSec: Double) : ChangeRates {
-        override fun perSec(supplierId: SupplierId, propertyId: PropertyId, stay: StayQuery) = perSec
-
-        override fun perSecMany(supplierId: SupplierId, stay: StayQuery, propertyIds: List<PropertyId>) =
-            propertyIds.associateWith { perSec }
-    }
-
-    private fun perHour(changes: Double) = changes / 3600.0
-
     private fun judge(perSec: Double, threshold: Double = 0.1) =
         RefetchJudge(FixedRates(perSec), fixedClock(), DetailProperties(recheckThreshold = threshold))
 
