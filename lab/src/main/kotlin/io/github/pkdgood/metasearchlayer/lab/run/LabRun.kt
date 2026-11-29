@@ -96,6 +96,9 @@ class LabRun(
             dir?.let { writeErrorFile(it, detail, err) }
             code = ExitCodes.ERROR
         }
+        if (started && code != ExitCodes.PASS) {
+            dir?.let { Diagnostics(commands).collect(it, err) }
+        }
         if (started && !keep) {
             try {
                 steps.teardown()
