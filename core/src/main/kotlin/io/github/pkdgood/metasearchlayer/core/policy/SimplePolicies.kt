@@ -35,7 +35,7 @@ internal object DemandOnlyPolicy : DemandBasedPolicy() {
 
 /** 설정 이름에서 정책을 고른다(07 문서 5절, 9절). */
 object SyncPolicies {
-    private val all: List<SyncPolicy> = listOf(UniformPolicy, ChangeProportionalPolicy, DemandOnlyPolicy)
+    private val all: List<SyncPolicy> = listOf(UniformPolicy, ChangeProportionalPolicy, DemandOnlyPolicy, BinaryOptimalPolicy, HarmonicOptimalPolicy)
 
     val names: List<String> get() = all.map { it.name }
 
