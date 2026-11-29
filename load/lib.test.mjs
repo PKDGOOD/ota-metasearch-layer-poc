@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   arrivalRate, rateUnitSec, parseDurationSec, regionId,
-  mulberry32, dwellMs, nextRepoll, listedHeader, pickRoom, pickRefreshed, pickPartnerProperties, partnerRps,
+  mulberry32, dwellMs, dwellDraw, nextRepoll, listedHeader, pickRoom, pickRefreshed, pickPartnerProperties, partnerRps,
   pickFilter, filterQuery, pageBucket, partnerStay,
 } from './lib.js';
 
@@ -51,6 +51,21 @@ test('머무는 시간은 남은 실행 시간을 넘지 않는다', () => {
   const rand = mulberry32(1);
   for (let i = 0; i < 1000; i++) assert.ok(dwellMs(120000, 5000, rand) <= 5000);
   assert.equal(dwellMs(120000, 0), 0);
+});
+
+test('머무름이 남은 실행 시간 때문에 잘렸을 때만 truncated다', () => {
+  const rand = () => 0.5; // 지수 분포의 중앙값 약 0.69 * 평균
+  const mean = 120000;
+  assert.equal(dwellDraw(mean, 1e12, rand).truncated, false);
+  const cut = dwellDraw(mean, 5000, rand);
+  assert.deepEqual(cut, { ms: 5000, truncated: true });
+  assert.equal(dwellDraw(mean, 0, rand).truncated, true);
+});
+
+test('평균의 10배에서 잘린 것은 truncated가 아니다', () => {
+  const d = dwellDraw(1000, 1e12, () => 1 - 1e-12);
+  assert.equal(d.ms, 10000);
+  assert.equal(d.truncated, false);
 });
 
 test('K2 X-Debug-Listed는 가격과 경과 시간으로 만든다', () => {

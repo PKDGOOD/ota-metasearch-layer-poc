@@ -18,7 +18,7 @@ import { Counter } from 'k6/metrics';
 import exec from 'k6/execution';
 import {
   arrivalRate, rateUnitSec, buildStayUniverse, zipfCdf, pickIndex, parseDurationSec, regionId,
-  dwellMs, nextRepoll, listedHeader, pickRoom, pickRefreshed, pickPartnerProperties, partnerStay, partnerRps,
+  dwellDraw, nextRepoll, listedHeader, pickRoom, pickRefreshed, pickPartnerProperties, partnerStay, partnerRps,
   pickFilter, filterQuery, pageBucket,
 } from './lib.js';
 
@@ -168,14 +168,15 @@ function getDetail(propertyId, stay, clientId, screenId, listedValue) {
 }
 
 // 상세 화면 하나에 머문다(08 문서 3.1의 5). 첫 요청은 이미 보냈고, 머무는 시간 D 동안 REPOLL마다 같은 화면 ID로 다시 부른다.
-// X-Debug-Listed는 첫 요청에만 붙는다. 머무름의 마감은 벽시계로 잡고 응답 시간도 머무름에 든다. 남은 시간이 REPOLL보다 짧으면 남은 시간만큼 쉬고 끝난다. 마지막으로 받은 응답을 돌려준다.
+// X-Debug-Listed는 첫 요청에만 붙는다. 머무름의 마감은 벽시계로 잡고 응답 시간도 머무름에 든다. 남은 시간이 REPOLL보다 짧으면 남은 시간만큼 쉬고 끝난다. 마지막으로 받은 응답과, 남은 실행 시간 때문에 잘렸는지를 돌려준다.
 function dwell(propertyId, stay, clientId, screenId, first) {
   let screen = first;
-  const deadline = Date.now() + dwellMs(dwellMeanMs, remainingMs());
+  const draw = dwellDraw(dwellMeanMs, remainingMs());
+  const deadline = Date.now() + draw.ms;
   for (;;) {
     const step = nextRepoll(deadline, Date.now(), repollMs);
     if (step.sleepMs > 0) sleep(step.sleepMs / 1000);
-    if (!step.poll) return screen;
+    if (!step.poll) return { screen, truncated: draw.truncated };
     screen = getDetail(propertyId, stay, clientId, screenId, null) || screen;
   }
 }
@@ -276,7 +277,8 @@ function detailFlow(item, stay, clientId) {
   const listed = listedHeader(item.price, Date.now() - item.receivedAt);
   const first = getDetail(item.propertyId, stay, clientId, screenId, listed);
   if (!first) return;
-  const screen = dwell(item.propertyId, stay, clientId, screenId, first);
+  const { screen, truncated } = dwell(item.propertyId, stay, clientId, screenId, first);
+  if (truncated) return; // 잘린 머무름 뒤에는 결제 확인을 보내지 않는다(08 문서 3.1의 6)
   if (Math.random() >= Math.min(1, CHECKOUT_RATIO / DETAIL_RATIO)) return;
   const choice = pickRoom(screen);
   if (!choice) return;
