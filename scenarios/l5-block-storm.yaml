@@ -1,4 +1,4 @@
-# 2-33 L5: 차단 중 재시도. S2의 한도를 4분에 5로 낮췄다가 9분에 10으로 되돌린다.
+# 2-33 L5: 차단 중 재시도. S2의 한도를 2분에 5로 낮췄다가 4분에 10으로 되돌린다(전 2분, 후 3분).
 name: l5-block-storm
 seed: 20261129
 data: { properties: 5000, regions: 10, days: 180, losRuleRatio: 0.2 }
@@ -19,10 +19,11 @@ legacyModel: { callsPerListPage: 2, callsPerDetail: auto, callsPerPartnerRequest
 prices: { skew: 1.0 }
 sync: { policy: harmonic-optimal, packing: true }
 warmStays: 20
-warmup: 2m
-duration: 15m
+warmup: 1m
+duration: 7m
 faults:
-  - { at: 4m, supplier: S2, set: { limitPermits: 5 } }
-  - { at: 9m, supplier: S2, set: { limitPermits: 10 } }
+  - { at: 2m, supplier: S2, set: { limitPermits: 5 } }
+  - { at: 4m, supplier: S2, set: { limitPermits: 10 } }
 storeMemoryCapMb: 512
+audit: { listSampleRate: 0.06, coverageSampleRate: 0.03 }   # 작은 실험의 표본 비율(08 문서 4.3)
 assert: [I1, I2, I4]
