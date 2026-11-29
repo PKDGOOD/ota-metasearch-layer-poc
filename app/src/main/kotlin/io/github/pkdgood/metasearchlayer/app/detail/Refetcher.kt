@@ -43,6 +43,7 @@ class Refetcher(
 
     /**
      * 실행기가 가득 차면 그 호출은 곧바로 FAILED다. 상한에 닿아도 호출은 끝까지 간다.
+     * [onNoBudget]은 요금 유형 하나가 `NoBudget`을 받자마자 실행기 스레드에서 불린다(09 문서 3절의 이른 NO_BUDGET). 나머지 호출은 끝까지 간다.
      * [guard]는 호출마다 게이트웨이를 부르기 직전에 실행기 스레드에서 불린다. false면 부르지 않고 FAILED다(임대를 잃은 재조회, 09 문서 4절).
      */
     fun start(
@@ -51,6 +52,7 @@ class Refetcher(
         stay: StayQuery,
         budgetClass: BudgetClass,
         guard: () -> Boolean = { true },
+        onNoBudget: () -> Unit = {},
     ): CompletableFuture<RefetchResult> {
         // 받아들인 호출 중 하나라도 어댑터에 닿았는지. 거절로 곧바로 끝낼 때 called에 쓴다(그 시점까지 닿은 것만 센다)
         val reached = AtomicBoolean(false)
@@ -58,7 +60,7 @@ class Refetcher(
         val calls = mutableListOf<CompletableFuture<RefetchResult>>()
         try {
             gateway.capabilities(supplierId).rateTypes.forEach {
-                calls += submit(supplierId, propertyId, stay, it, budgetClass, reached, guard, extras)
+                calls += submit(supplierId, propertyId, stay, it, budgetClass, reached, guard, extras, onNoBudget)
             }
         } catch (e: RejectedExecutionException) {
             // 제출 하나라도 거절되면 기다리지 않고 FAILED다. 이미 받은 호출은 끝까지 가서 관측을 발행한다.
@@ -129,8 +131,9 @@ class Refetcher(
         reached: AtomicBoolean,
         guard: () -> Boolean,
         extras: Extras,
+        onNoBudget: () -> Unit,
     ): CompletableFuture<RefetchResult> =
-        CompletableFuture.supplyAsync({ call(supplierId, propertyId, stay, rateType, budgetClass, reached, guard, extras) }, executor)
+        CompletableFuture.supplyAsync({ call(supplierId, propertyId, stay, rateType, budgetClass, reached, guard, extras, onNoBudget) }, executor)
 
     private fun call(
         supplierId: SupplierId,
@@ -141,6 +144,7 @@ class Refetcher(
         reached: AtomicBoolean,
         guard: () -> Boolean,
         extras: Extras,
+        onNoBudget: () -> Unit,
     ): RefetchResult {
         if (!guard()) return RefetchResult(RefetchOutcome.FAILED, called = false)
         val source = if (budgetClass == BudgetClass.CHECKOUT) ObservationSource.CHECKOUT else ObservationSource.DETAIL
@@ -150,7 +154,10 @@ class Refetcher(
             if (result != GatewayResult.NoBudget) reached.set(true)
             when (result) {
                 is GatewayResult.Ok -> publishAndReflect(result.value, propertyId)
-                GatewayResult.NoBudget -> RefetchResult(RefetchOutcome.NO_BUDGET, called = false)
+                GatewayResult.NoBudget -> {
+                    onNoBudget()
+                    RefetchResult(RefetchOutcome.NO_BUDGET, called = false)
+                }
                 is GatewayResult.Throttled -> RefetchResult(RefetchOutcome.THROTTLED, called = true)
                 is GatewayResult.Failed -> RefetchResult(RefetchOutcome.FAILED, called = true)
             }

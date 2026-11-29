@@ -169,6 +169,8 @@ class RefetchFlightTest(
 
         f.detail()
 
+        // 기다리는 요청은 이른 결과로 먼저 돌아오므로 키가 FAILED로 바뀌는 것은 그 뒤다(09 문서 4절)
+        assertThat(eventually { redis.opsForValue().get(key(f))?.startsWith("FAILED|") == true }).isTrue()
         val record = FlightRecord.parse(redis.opsForValue().get(key(f))!!)!!
         assertThat(record.state).isEqualTo(FlightState.FAILED)
         assertThat(record.reason).isEqualTo(RefetchOutcome.NO_BUDGET)
@@ -292,6 +294,98 @@ class RefetchFlightTest(
             f.meters.find("metasearchlayer_detail_requests_total").tag("called", called).counter()?.count() ?: 0.0
         assertThat(requests("true")).isEqualTo(1.0)
         assertThat(requests("false")).isEqualTo(2.0)
+    }
+
+    @Test
+    fun `요금 유형 A는 NoBudget이고 B는 느린 호출이면 곧바로 NO_BUDGET이고 그 사이 새 요청은 새 호출 없이 합류한다`() {
+        val f = RefetchFixture(
+            rateTypes = listOf("A", "B"), waitCapMs = 1500, flightStore = RedisFlightStore(redis, DetailProperties()),
+        )
+        f.seed(f.stored(s1, "A", 150_000, stale), f.stored(s1, "B", 150_000, stale))
+        f.gateway.respond = { sid, req, _ ->
+            if (req.rateType.value == "A") {
+                GatewayResult.NoBudget
+            } else {
+                Thread.sleep(700)
+                GatewayResult.Ok(req.propertyIds.map { observed(sid, it, req, 100_000, version = 10) })
+            }
+        }
+
+        val started = System.nanoTime()
+        val first = f.detail()
+        val firstMs = (System.nanoTime() - started) / 1_000_000
+        // 키 갱신은 기다리는 요청을 깨운 뒤에 한다
+        assertThat(eventually { redis.opsForValue().get(key(f))?.endsWith("|NO_BUDGET") == true }).isTrue()
+        val running = FlightRecord.parse(redis.opsForValue().get(key(f))!!)!!
+        val secondStarted = System.nanoTime()
+        val second = f.detail()
+        val secondMs = (System.nanoTime() - secondStarted) / 1_000_000
+
+        assertThat(f.refetchOf(first, s1)).isEqualTo(RefetchOutcome.NO_BUDGET)
+        assertThat(firstMs).isLessThan(400)
+        assertThat(running.state).isEqualTo(FlightState.RUNNING)
+        assertThat(running.reason).isEqualTo(RefetchOutcome.NO_BUDGET)
+        assertThat(redis.getExpire(key(f), TimeUnit.MILLISECONDS)).isGreaterThan(0)
+        assertThat(f.refetchOf(second, s1)).isEqualTo(RefetchOutcome.NO_BUDGET)
+        assertThat(secondMs).isLessThan(400)
+        assertThat(f.gateway.calls.map { it.request.rateType.value }).containsExactlyInAnyOrder("A", "B")
+
+        // 나간 호출은 끝까지 가서 발행되고, 끝나면 키가 FAILED NO_BUDGET으로 바뀐다
+        assertThat(eventually(3000) { f.publisher.published.any { it.rateType.value == "B" } }).isTrue()
+        assertThat(
+            eventually {
+                FlightRecord.parse(redis.opsForValue().get(key(f)) ?: "")?.let { it.state == FlightState.FAILED && it.reason == RefetchOutcome.NO_BUDGET } == true
+            },
+        ).isTrue()
+    }
+
+    @Test
+    fun `원격 합류자는 RUNNING 키의 reason이 NO_BUDGET이면 키가 끝나기를 기다리지 않고 NO_BUDGET으로 돌아온다`() {
+        val f = instance(waitCapMs = 1000)
+        redis.opsForValue().set(key(f), "RUNNING|other|1|-|NO_BUDGET", Duration.ofSeconds(5))
+
+        val started = System.nanoTime()
+        val view = f.detail()
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+
+        assertThat(f.gateway.calls).isEmpty()
+        assertThat(f.refetchOf(view, s1)).isEqualTo(RefetchOutcome.NO_BUDGET)
+        assertThat(f.priceOf(view, s1)).isEqualTo(150_000)
+        assertThat(elapsedMs).isLessThan(200)
+    }
+
+    @Test
+    fun `renew 스크립트는 earlyReason이 있으면 RUNNING인 채로 reason만 바꾸고 없으면 reason을 그대로 둔다`() {
+        val store = RedisFlightStore(redis, DetailProperties(flightLeaseMs = 3000))
+        val key = "flight:{pEarly}:S1:2026-12-10:2:2-0"
+        redis.delete(key)
+        assertThat(store.tryStart(key, FlightRecord(FlightState.RUNNING, "t", 7, null, null))).isTrue()
+
+        assertThat(store.renew(key, "other", RefetchOutcome.NO_BUDGET)).isFalse()
+        assertThat(FlightRecord.parse(redis.opsForValue().get(key)!!)!!.reason).isNull()
+        assertThat(store.renew(key, "t", RefetchOutcome.NO_BUDGET)).isTrue()
+        assertThat(redis.opsForValue().get(key)).isEqualTo("RUNNING|t|7|-|NO_BUDGET")
+        assertThat(store.renew(key, "t")).isTrue()
+
+        assertThat(redis.opsForValue().get(key)).isEqualTo("RUNNING|t|7|-|NO_BUDGET")
+        assertThat(redis.getExpire(key, TimeUnit.MILLISECONDS)).isBetween(1L, 3000L)
+    }
+
+    @Test
+    fun `find가 읽은 RUNNING NO_BUDGET 이른 결과는 그 사이 키가 사라져도 FAILED로 바뀌지 않는다`() {
+        val real = RedisFlightStore(redis, DetailProperties())
+        var reads = 0
+        val expiring = object : FlightStore by real {
+            override fun read(key: String) = if (reads++ == 0) real.read(key) else null
+        }
+        val f = RefetchFixture(waitCapMs = 400, flightStore = expiring)
+        f.seed(f.stored(s1, "A", 150_000, stale))
+        redis.opsForValue().set(key(f), "RUNNING|other|1|-|NO_BUDGET", Duration.ofSeconds(5))
+
+        val view = f.detail()
+
+        assertThat(f.gateway.calls).isEmpty()
+        assertThat(f.refetchOf(view, s1)).isEqualTo(RefetchOutcome.NO_BUDGET)
     }
 
     @Test

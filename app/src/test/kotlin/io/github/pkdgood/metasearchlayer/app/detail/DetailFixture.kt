@@ -229,7 +229,11 @@ class MemoryFlightStore : FlightStore {
 
     override fun tryStart(key: String, record: FlightRecord) = data.putIfAbsent(key, record) == null
 
-    override fun renew(key: String, token: String) = data[key]?.token == token
+    override fun renew(key: String, token: String, earlyReason: RefetchOutcome?): Boolean {
+        val record = data[key]?.takeIf { it.token == token } ?: return false
+        if (earlyReason != null) data[key] = record.copy(reason = earlyReason)
+        return true
+    }
 
     /** 끝난 키는 곧바로 사라진다(남기는 시간이 지난 것으로 본다) */
     override fun finish(key: String, token: String, record: FlightRecord, ttlMs: Long) =
