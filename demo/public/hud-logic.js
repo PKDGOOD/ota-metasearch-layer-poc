@@ -3,9 +3,12 @@
 
 import { LIMIT_WINDOW_MS } from './hud-limits.js';
 import { ratioText } from './coverage-logic.js';
+import { legacyCallsPerSec } from './hud-legacy.js';
 
 export const HUD_QUERIES = {
   requests: 'sum(rate(http_server_requests_seconds_count{uri=~"/api/.*"}[15s]))',
+  // 계산선(기존 구조라면 필요했을 호출)을 구하려고 경로별 요청 수를 따로 읽는다.
+  requestsByUri: 'sum by (uri)(rate(http_server_requests_seconds_count{uri=~"/api/.*"}[15s]))',
   supplierOk: 'sum by (sid)(rate(metasearchlayer_gateway_calls_total{outcome="ok"}[15s]))',
   // 한도는 공급사별 실효 한도(창당 permits)다. 초당으로 바꾸는 창 길이는 hud-limits.js에 있다.
   supplierLimit: 'max by (sid)(metasearchlayer_budget_effective_permits)',
@@ -55,15 +58,32 @@ export function supplierRows(okPoints, limitPoints, windowsMs = LIMIT_WINDOW_MS)
 }
 
 // 모델: points는 질의 이름 -> parseVector 결과(또는 읽지 못했으면 null).
+// 기존 구조라면 필요했을 호출과 한도 합의 비교. 한도 합은 초당 한도를 아는 공급사만 더한다.
+export function legacyRow(byUriPoints, suppliers) {
+  const byUri = byUriPoints ? new Map(byUriPoints.map((p) => [p.label, p.value])) : null;
+  const legacy = legacyCallsPerSec(byUri);
+  const limits = suppliers.map((s) => s.limit).filter((v) => v !== null);
+  const limitSum = limits.length ? limits.reduce((a, b) => a + b, 0) : null;
+  const times = legacy !== null && limitSum ? legacy / limitSum : null;
+  return {
+    text: formatRate(legacy),
+    limitText: formatRate(limitSum),
+    timesText: times === null ? DASH : `${times >= 10 ? times.toFixed(0) : times.toFixed(1)}배`,
+    tone: times === null ? 'na' : times > 1 ? 'ng' : 'ok',
+  };
+}
+
 export function hudModel(points, coverage = null) {
   const num = (name) => firstValue(points[name]);
+  const suppliers = supplierRows(points.supplierOk, points.supplierLimit);
   const overLimit = num('overLimit');
   const onBrowse = num('onBrowse');
   const errorRate = num('errorRate');
   return {
     requests: formatRate(num('requests')),
     coverage: coverage ? ratioText(coverage.ratio) : '—',
-    suppliers: supplierRows(points.supplierOk, points.supplierLimit),
+    suppliers,
+    legacy: legacyRow(points.requestsByUri, suppliers),
     listP95: formatMs(num('listP95')),
     errorRate: formatPercent(errorRate),
     errorTone: errorRate === null ? 'na' : errorRate === 0 ? 'ok' : 'ng',

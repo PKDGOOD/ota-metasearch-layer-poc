@@ -141,6 +141,7 @@ html, body { overflow-x: hidden; }
 .hud button { padding: 0 8px; font-size: 11px; background: transparent; color: #f2f0ec; border: 1px solid #777; border-radius: 2px; }
 .hud-body { margin-top: 4px; }
 .hud-row { display: flex; justify-content: space-between; gap: 8px; }
+.hud-sub { font-size: 11px; color: #aaa; margin-top: -2px; }
 .hud-label { margin-top: 4px; color: #aaa; }
 .hud-sup { display: flex; align-items: center; gap: 6px; }
 .hud-sup span { width: 20px; flex: none; } .hud-sup i { display: block; height: 6px; background: var(--accent); min-width: 1px; flex: none; } .hud-sup b { font-weight: 400; }

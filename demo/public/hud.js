@@ -3,7 +3,7 @@ import { promUrl, parseVector } from './meter-logic.js';
 import { getLastCoverage } from './coverage-state.js';
 import { HUD_QUERIES, HUD_INTERVAL_MS, hudModel } from './hud-logic.js';
 
-const LABEL_KEYS = { supplierOk: 'sid', supplierLimit: 'sid' };
+const LABEL_KEYS = { supplierOk: 'sid', supplierLimit: 'sid', requestsByUri: 'uri' };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 async function read(fetchFn, name) {
@@ -17,7 +17,9 @@ function bodyHtml(m) {
     ? m.suppliers.map((s) => `<div class="hud-sup"><span>${esc(s.id)}</span><i style="width:${(s.percent * 0.6).toFixed(0)}px"></i><b>${esc(s.text)}/초</b>${s.limitText === null ? '' : `<small>한도 ${esc(s.limitText)}/초</small>`}</div>`).join('')
     : '<div class="hud-sup"><span>—</span></div>';
   return `<div class="hud-row"><span>손님 요청</span><b>${esc(m.requests)}/초</b></div>
-    <div class="hud-label">공급사 호출 (성공)</div>${rows}
+    <div class="hud-row"><span>기존 구조라면</span><b class="hud-${m.legacy.tone}">${esc(m.legacy.text)}/초</b></div>
+    <div class="hud-row hud-sub"><span>한도 합 ${esc(m.legacy.limitText)}/초의</span><b class="hud-${m.legacy.tone}">${esc(m.legacy.timesText)}</b></div>
+    <div class="hud-label">실제 공급사 호출 (성공)</div>${rows}
     <div class="hud-row"><span>노출률(최근 점검)</span><b>${esc(m.coverage)}</b></div>
     <div class="hud-row"><span>리스트 p95</span><b>${esc(m.listP95)} ms</b></div>
     <div class="hud-row"><span>오류율 (5xx)</span><b class="hud-${m.errorTone}">${esc(m.errorRate)}%</b></div>
