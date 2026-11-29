@@ -14,13 +14,11 @@ import io.github.pkdgood.metasearchlayer.core.model.SupplierId
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
 import java.time.Duration
-import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 
 /**
  * 상세(06 문서 4절, 09 문서 1 ~ 3절). 저장값을 읽고, 낡은 공급사만 다시 물은 뒤, 저장값을 다시 읽어 응답을 만든다.
- * 받은 값을 응답에 바로 싣지 않는다. 결과는 이벤트 로그를 거쳐 저장소에 반영되고 요청은 반영된 값을 읽는다.
+ * 같은 대상의 재조회는 합친다(09 문서 4절). 받은 값을 응답에 바로 싣지 않는다. 결과는 이벤트 로그를 거쳐 저장소에 반영되고 요청은 반영된 값을 읽는다.
  */
 class DefaultDetailService(
     private val catalog: Catalog,
@@ -28,7 +26,7 @@ class DefaultDetailService(
     private val demand: DemandSignals,
     private val gateway: SupplierGateway,
     private val judge: RefetchJudge,
-    private val refetcher: Refetcher,
+    private val flights: RefetchFlights,
     private val props: DetailProperties,
     private val meters: MeterRegistry,
 ) : DetailService {
@@ -83,27 +81,21 @@ class DefaultDetailService(
         received: Long,
     ): Map<SupplierId, RefetchResult> {
         if (targets.isEmpty()) return emptyMap()
-        val futures = targets.associateWith { refetcher.start(it, property.id, stay, budgetClass) }
+        val handles = targets.associateWith {
+            flights.find(it, property.id, stay) ?: flights.start(it, property.id, stay, budgetClass)
+        }
         val deadline = received + TimeUnit.MILLISECONDS.toNanos(props.waitCapMs)
 
-        val results = futures.mapValues { (_, future) ->
-            try {
-                future.get((deadline - System.nanoTime()).coerceAtLeast(0), TimeUnit.NANOSECONDS)
-            } catch (e: TimeoutException) {
-                RefetchResult(RefetchOutcome.TIMED_OUT, called = true)
-            } catch (e: ExecutionException) {
-                RefetchResult(RefetchOutcome.FAILED, called = false)
-            }
-        }
+        val results = handles.mapValues { (_, flight) -> flight.await(deadline) }
         waitTimer.record(System.nanoTime() - received, TimeUnit.NANOSECONDS)
-        results.forEach { (sid, result) -> count(sid, budgetClass, result.outcome) }
+        results.forEach { (sid, result) -> count(sid, budgetClass, result.outcome, handles.getValue(sid).joined) }
         return results
     }
 
-    private fun count(supplierId: SupplierId, budgetClass: BudgetClass, outcome: RefetchOutcome) {
+    private fun count(supplierId: SupplierId, budgetClass: BudgetClass, outcome: RefetchOutcome, joined: Boolean = false) {
         meters.counter(
             "metasearchlayer_detail_refetch_total",
-            "sid", supplierId.value, "class", budgetClass.name, "outcome", outcome.name, "joined", "false",
+            "sid", supplierId.value, "class", budgetClass.name, "outcome", outcome.name, "joined", joined.toString(),
         ).increment()
     }
 

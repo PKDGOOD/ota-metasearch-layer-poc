@@ -11,6 +11,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.data.redis.core.StringRedisTemplate
 import java.time.Clock
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -31,21 +32,34 @@ class DetailConfig {
     }
 
     @Bean
+    fun flightStore(redis: StringRedisTemplate, props: DetailProperties): FlightStore = RedisFlightStore(redis, props)
+
+    @Bean(destroyMethod = "close")
+    fun refetchFlights(
+        store: FlightStore,
+        gateway: SupplierGateway,
+        publisher: ObservationPublisher,
+        priceStore: PriceStore,
+        props: DetailProperties,
+        clock: Clock,
+        @Qualifier(REFETCH_EXECUTOR) executor: ThreadPoolExecutor,
+    ): RefetchFlights = RefetchFlights(store, Refetcher(gateway, publisher, priceStore, props, executor), props, clock)
+
+    @Bean
     fun detailService(
         catalog: Catalog,
         store: PriceStore,
         demand: DemandSignals,
         gateway: SupplierGateway,
-        publisher: ObservationPublisher,
+        flights: RefetchFlights,
         changeRates: ChangeRates,
         props: DetailProperties,
         clock: Clock,
         meters: MeterRegistry,
-        @Qualifier(REFETCH_EXECUTOR) executor: ThreadPoolExecutor,
     ): DetailService = DefaultDetailService(
         catalog, store, demand, gateway,
         RefetchJudge(changeRates, clock, props),
-        Refetcher(gateway, publisher, store, props, executor),
+        flights,
         props, meters,
     )
 

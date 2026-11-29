@@ -37,12 +37,21 @@ class Refetcher(
 ) {
     private val log = LoggerFactory.getLogger(Refetcher::class.java)
 
-    /** 실행기가 가득 차면 그 호출은 곧바로 FAILED다. 상한에 닿아도 호출은 끝까지 간다. */
-    fun start(supplierId: SupplierId, propertyId: PropertyId, stay: StayQuery, budgetClass: BudgetClass): CompletableFuture<RefetchResult> {
+    /**
+     * 실행기가 가득 차면 그 호출은 곧바로 FAILED다. 상한에 닿아도 호출은 끝까지 간다.
+     * [guard]는 호출마다 게이트웨이를 부르기 직전에 실행기 스레드에서 불린다. false면 부르지 않고 FAILED다(임대를 잃은 재조회, 09 문서 4절).
+     */
+    fun start(
+        supplierId: SupplierId,
+        propertyId: PropertyId,
+        stay: StayQuery,
+        budgetClass: BudgetClass,
+        guard: () -> Boolean = { true },
+    ): CompletableFuture<RefetchResult> {
         // 받아들인 호출 중 하나라도 어댑터에 닿았는지. 거절로 곧바로 끝낼 때 called에 쓴다(그 시점까지 닿은 것만 센다)
         val reached = AtomicBoolean(false)
         val calls = try {
-            gateway.capabilities(supplierId).rateTypes.map { submit(supplierId, propertyId, stay, it, budgetClass, reached) }
+            gateway.capabilities(supplierId).rateTypes.map { submit(supplierId, propertyId, stay, it, budgetClass, reached, guard) }
         } catch (e: RejectedExecutionException) {
             // 제출 하나라도 거절되면 기다리지 않고 FAILED다. 이미 받은 호출은 끝까지 가서 관측을 발행한다.
             log.warn("[detail] 재조회 실행기가 가득 참: sid={} propertyId={}", supplierId.value, propertyId.value)
@@ -58,8 +67,9 @@ class Refetcher(
         rateType: RateType,
         budgetClass: BudgetClass,
         reached: AtomicBoolean,
+        guard: () -> Boolean,
     ): CompletableFuture<RefetchResult> =
-        CompletableFuture.supplyAsync({ call(supplierId, propertyId, stay, rateType, budgetClass, reached) }, executor)
+        CompletableFuture.supplyAsync({ call(supplierId, propertyId, stay, rateType, budgetClass, reached, guard) }, executor)
 
     private fun call(
         supplierId: SupplierId,
@@ -68,7 +78,9 @@ class Refetcher(
         rateType: RateType,
         budgetClass: BudgetClass,
         reached: AtomicBoolean,
+        guard: () -> Boolean,
     ): RefetchResult {
+        if (!guard()) return RefetchResult(RefetchOutcome.FAILED, called = false)
         val source = if (budgetClass == BudgetClass.CHECKOUT) ObservationSource.CHECKOUT else ObservationSource.DETAIL
         val request = RateRequest(stay, listOf(propertyId), rateType, source, Duration.ofMillis(props.fetchTimeoutMs))
         return try {

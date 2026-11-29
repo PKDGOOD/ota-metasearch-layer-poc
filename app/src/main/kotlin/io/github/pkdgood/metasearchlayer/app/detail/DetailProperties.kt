@@ -15,12 +15,15 @@ data class DetailProperties(
     val reflectPollMs: Long = 50,
     /** 재조회 실행기의 스레드 수 */
     val refetchThreads: Int = 32,
+    /** `flight:` 키의 RUNNING TTL. 소유자가 이 값의 3분의 1마다 연장한다(09 문서 4절) */
+    val flightLeaseMs: Long = 2000,
 ) {
     init {
         require(recheckThreshold in 0.0..1.0) { "recheck-threshold는 0 이상 1 이하여야 한다: $recheckThreshold" }
         require(fetchTimeoutMs > 0) { "fetch-timeout-ms는 0보다 커야 한다: $fetchTimeoutMs" }
         require(reflectPollMs > 0) { "reflect-poll-ms는 0보다 커야 한다: $reflectPollMs" }
         require(refetchThreads >= 1) { "refetch-threads는 1 이상이어야 한다: $refetchThreads" }
+        require(flightLeaseMs >= 3) { "flight-lease-ms는 3 이상이어야 한다: $flightLeaseMs" }
         require(waitCapMs > 0) { "wait-cap-ms는 0보다 커야 한다: $waitCapMs" }
     }
 }

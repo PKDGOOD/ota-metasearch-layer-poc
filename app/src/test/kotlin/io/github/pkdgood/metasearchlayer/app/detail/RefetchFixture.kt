@@ -19,6 +19,8 @@ class RefetchFixture(
     rateTypes: List<String> = listOf("A"),
     waitCapMs: Long = 200,
     executor: Executor = ThreadPoolExecutor(8, 8, 0, TimeUnit.SECONDS, ArrayBlockingQueue(64)),
+    flightStore: FlightStore = MemoryFlightStore(),
+    flightLeaseMs: Long = 2000,
 ) {
     val p = pid(1)
     val query = DetailApiFixture.STAY
@@ -29,10 +31,10 @@ class RefetchFixture(
     val publisher = ApplyingPublisher(store)
     val rates = FixedRates(perHour(0.05))
     val meters = SimpleMeterRegistry()
-    val props = DetailProperties(waitCapMs = waitCapMs, reflectPollMs = 10)
+    val props = DetailProperties(waitCapMs = waitCapMs, reflectPollMs = 10, flightLeaseMs = flightLeaseMs)
 
     val service = buildDetailService(
-        FakeCatalog(listOf(property(1, suppliers))), store, demand, gateway, publisher, rates, props, clock, meters, executor,
+        FakeCatalog(listOf(property(1, suppliers))), store, demand, gateway, publisher, rates, props, clock, meters, executor, flightStore,
     )
 
     /** 조합의 저장값. 공급사마다 (유형 -> 가격, 확인한 지 얼마)를 준다. */

@@ -198,12 +198,28 @@ fun buildDetailService(
     clock: Clock,
     meters: io.micrometer.core.instrument.MeterRegistry,
     executor: java.util.concurrent.Executor,
+    flightStore: FlightStore = MemoryFlightStore(),
 ) = DefaultDetailService(
     catalog, store, demand, gateway,
     RefetchJudge(rates, clock, props),
-    Refetcher(gateway, publisher, store, props, executor),
+    RefetchFlights(flightStore, Refetcher(gateway, publisher, store, props, executor), props, clock),
     props, meters,
 )
+
+/** Redis 없이 쓰는 `flight:` 키. 끝난 키는 남기지 않는다. 합치기 테스트는 진짜 Redis를 쓴다. */
+class MemoryFlightStore : FlightStore {
+    private val data = java.util.concurrent.ConcurrentHashMap<String, FlightRecord>()
+
+    override fun read(key: String) = data[key]
+
+    override fun tryStart(key: String, record: FlightRecord) = data.putIfAbsent(key, record) == null
+
+    override fun renew(key: String, token: String) = data[key]?.token == token
+
+    /** 끝난 키는 곧바로 사라진다(남기는 시간이 지난 것으로 본다) */
+    override fun finish(key: String, token: String, record: FlightRecord, ttlMs: Long) =
+        data[key]?.token == token && data.remove(key) != null
+}
 
 class GatewayCall(val supplierId: SupplierId, val request: RateRequest, val budgetClass: BudgetClass, val thread: Thread)
 
