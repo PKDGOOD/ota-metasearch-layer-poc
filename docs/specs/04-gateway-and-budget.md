@@ -20,7 +20,7 @@
 | `burst` | `windowAligned`면 `max(1, min(floor(P / perSec), ceil(P / 4)))`, 아니면 `max(1, min(floor(P / perSec), P))` |
 | `ratePerSec` | `windowAligned`면 `(P − burst) / perSec`, 아니면 `P / perSec` |
 | `checkoutFloor` | 결제 확인을 위해 남겨 두는 토큰 수. 설정 `metasearchlayer.budget.checkout-floor`(기본 2)와 공급사별 오버라이드 `metasearchlayer.budget.checkout-floor-by-supplier.<sid>`. 음수는 기동 때 거부한다 |
-| `detailShare`, `listWaitShare` | 채워지는 토큰 중 `DETAIL`, `LIST_WAIT`의 몫(비율). 설정 `metasearchlayer.budget.share.detail`(기본 0.1), `metasearchlayer.budget.share.list-wait`(기본 0.05). 둘 다 0 이상이고 합이 1 미만이어야 한다. 어기면 기동 때 거부한다 |
+| `detailShare`, `listWaitShare` | 채워지는 토큰 중 `DETAIL`, `LIST_WAIT`의 몫(비율). 설정 `metasearchlayer.budget.share.detail`(기본 0.1), `metasearchlayer.budget.share.list-wait`(기본 0.15. 2단계 바탕 실험 뒤 0.05에서 올림: 처음 보는 조합의 채우기가 초당 0.25번밖에 되지 않았다). 둘 다 0 이상이고 합이 1 미만이어야 한다. 어기면 기동 때 거부한다 |
 | `backgroundShare` | `1 − detailShare − listWaitShare` |
 
 `windowAligned`일 때 `burst`만큼 빼는 이유: 버킷이 가득 찬 상태에서 구간이 시작되면 그 구간에 `ratePerSec × per + burst`까지 나갈 수 있다. 그 합이 `permits`를 넘지 않게 한다.
@@ -44,18 +44,20 @@
 | 칸 | 크기 |
 | --- | --- |
 | `CHECKOUT` | `capC = min(checkoutFloor, room)` |
-| `DETAIL` | `detailShare`가 0이면 0. 아니면 `capD = min(max(1, detailShare × burst), room − capC)` |
-| `LIST_WAIT` | `listWaitShare`가 0이면 0. 아니면 `capL = min(max(1, listWaitShare × burst), room − capC − capD)` |
+| `DETAIL` | `detailShare`가 0이면 0. 아니면 `capD = min(max(T, detailShare × burst), room − capC)`. `T`는 그 공급사의 요금 유형 수(능력 선언의 `rateTypes` 크기) |
+| `LIST_WAIT` | `listWaitShare`가 0이면 0. 아니면 `capL = min(max(T, listWaitShare × burst), room − capC − capD)` |
 | `BACKGROUND` | `capB = burst − capC − capD − capL` (1 이상) |
 | 공용(`pool`) | 등급 칸이 가득 차서 넘친 토큰. 크기는 `burst − (등급 칸 넷의 지금 값의 합)`. 칸 다섯의 값을 더하면 늘 `burst` 이하다(칸 넷의 **크기** 합은 늘 `burst`이므로 크기로 읽으면 공용 칸이 0이 된다) |
 
 칸 다섯의 합은 언제나 `burst` 이하다. 그래서 등급을 나눠도 1단계의 상한(어느 구간에서든 `burst + ratePerSec × 경과초` 이하)이 그대로 성립한다.
 
-예 (기본값 `checkoutFloor` 2, `detailShare` 0.1, `listWaitShare` 0.05):
+칸의 최소 크기가 `T`인 이유: 상세 재조회와 리스트 채우기는 공급사 하나에 요금 유형마다 호출을 하나씩 내므로 한 번에 토큰 `T`개가 든다. 칸이 그보다 작으면 공용 칸이 빈 대부분의 순간에 요금 유형 하나만 받고, 상세는 늘 `NO_BUDGET`, 리스트 대기는 늘 `PARTIAL` 이하가 된다(2단계 바탕 실험: S1에서 `capD` = `capL` = 1, 상세 `REFRESHED` 0, 리스트 대기 `FILLED` 0).
+
+예 (기본값 `checkoutFloor` 2, `detailShare` 0.1, `listWaitShare` 0.15, S1의 `T` 2, S2의 `T` 1):
 
 | 공급사 | `capC` | `capD` | `capL` | `capB` |
 | --- | --- | --- | --- | --- |
-| S1 | 2 | 1 | 1 | 6 |
+| S1 | 2 | 2 | 2 | 4 |
 | S2 | 2 | 0 | 0 | 1 |
 | S2, `checkout-floor-by-supplier.S2: 1` | 1 | 1 | 0 | 1 |
 
@@ -171,6 +173,7 @@ ARGV[8]  = listWaitShare       실수
 ARGV[9]  = minRatio            실효 한도의 바닥 비율 (3.3절)
 ARGV[10] = recoverStepRatio    회복 한 번에 올리는 비율 (3.3절)
 ARGV[11] = recoverIntervalMs   회복 간격 (3.3절)
+ARGV[12] = rateTypes           그 공급사의 요금 유형 수 T (능력 선언의 rateTypes 크기, 1 이상). 1절의 capD, capL 최소 크기
 
 반환: { granted(정수), nowMs, effectivePermits, blockedUntilMs }
 ```
@@ -438,7 +441,7 @@ object BrowseMarker {
 | L7 | L6에서 Redis에 닿지 않음 | 임대는 버려짐. 예외 없음. 경고 로그 |
 | L8 | `DETAIL`, `LIST_WAIT`를 두 번 부름 | 부를 때마다 Lua를 `want = 1`로 실행. 예외 없음 |
 | L9 | `report(Blocked(until))` | Lua에 `untilMs = until`의 epoch 밀리초가 넘어감. `until`이 null이면 0 |
-| L10 | `BudgetReader.backgroundRatePerSec`: 빈 키, 실효 한도를 반으로 낮춘 키, 차단 중인 키, Redis에 닿지 않음 | S1에서 각각 `9.83 × 0.85`, 낮춘 한도로 계산한 값 × 0.85, 0, `9.83 × 0.85`. 예외 없음 |
+| L10 | `BudgetReader.backgroundRatePerSec`: 빈 키, 실효 한도를 반으로 낮춘 키, 차단 중인 키, Redis에 닿지 않음 | S1에서 각각 `9.83 × backgroundShare`(기본 0.75), 낮춘 한도로 계산한 값 × `backgroundShare`, 0, `9.83 × backgroundShare`. 예외 없음 |
 
 게이트웨이 (어댑터와 `BudgetClient`를 가짜로 바꿔서):
 
