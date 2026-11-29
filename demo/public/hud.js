@@ -13,7 +13,7 @@ async function read(fetchFn, name) {
 
 function bodyHtml(m) {
   const rows = m.suppliers.length
-    ? m.suppliers.map((s) => `<div class="hud-sup"><span>${esc(s.id)}</span><i style="width:${s.percent}%"></i><b>${esc(s.text)}/초</b>${s.limit === null ? '' : `<small>한도 ${s.limit}/창</small>`}</div>`).join('')
+    ? m.suppliers.map((s) => `<div class="hud-sup"><span>${esc(s.id)}</span><i style="width:${(s.percent * 0.6).toFixed(0)}px"></i><b>${esc(s.text)}/초</b>${s.limitText === null ? '' : `<small>한도 ${esc(s.limitText)}/초</small>`}</div>`).join('')
     : '<div class="hud-sup"><span>—</span></div>';
   return `<div class="hud-row"><span>손님 요청</span><b>${esc(m.requests)}/초</b></div>
     <div class="hud-label">공급사 호출 (성공)</div>${rows}

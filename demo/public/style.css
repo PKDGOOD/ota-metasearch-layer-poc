@@ -142,8 +142,8 @@ html, body { overflow-x: hidden; }
 .hud-body { margin-top: 4px; }
 .hud-row { display: flex; justify-content: space-between; gap: 8px; }
 .hud-label { margin-top: 4px; color: #aaa; }
-.hud-sup { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.hud-sup span { width: 22px; } .hud-sup i { display: block; height: 6px; background: var(--accent); min-width: 1px; max-width: 90px; } .hud-sup b { font-weight: 400; }
+.hud-sup { display: flex; align-items: center; gap: 6px; }
+.hud-sup span { width: 20px; flex: none; } .hud-sup i { display: block; height: 6px; background: var(--accent); min-width: 1px; flex: none; } .hud-sup b { font-weight: 400; }
 .hud-sup small { color: #aaa; margin-left: auto; font-size: 11px; }
 .hud-ok { color: #6fcf8e; } .hud-ng { color: #ff7b72; } .hud-na { color: #aaa; }
 @media (max-width: 560px) { .hud { width: 220px; right: 6px; bottom: 6px; } }

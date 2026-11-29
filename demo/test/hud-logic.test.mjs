@@ -39,18 +39,29 @@ test('표시 형식: 초당 값, 밀리초, 퍼센트, 개수', () => {
   assert.equal(formatCount(2.4), '2');
 });
 
-test('공급사 여러 시리즈를 이름순으로 모으고 한도를 붙이며 막대는 최대 호출률 기준이다', () => {
-  const ok = parseVector(vec(sample({ sid: 'S2' }, '2'), sample({ sid: 'S1' }, '4')), 'sid');
+test('공급사 여러 시리즈를 이름순으로 모으고 초당 한도(창당 한도 / 창 초)와 한도 대비 막대를 만든다', () => {
+  const ok = parseVector(vec(sample({ sid: 'S2' }, '5'), sample({ sid: 'S1' }, '4.3')), 'sid');
   const limit = parseVector(vec(sample({ sid: 'S1' }, '600'), sample({ sid: 'S2' }, '10')), 'sid');
   const rows = supplierRows(ok, limit);
   assert.deepEqual(rows.map((r) => r.id), ['S1', 'S2']);
-  assert.deepEqual(rows.map((r) => r.percent), [100, 50]);
-  assert.deepEqual(rows.map((r) => r.limit), [600, 10]);
+  assert.deepEqual(rows.map((r) => r.limit), [10, 10]);
+  assert.deepEqual(rows.map((r) => r.limitText), ['10.0', '10.0']);
+  assert.deepEqual(rows.map((r) => r.percent), [43, 50]);
 });
 
-test('한도 질의가 비어도 호출률만 보이고, 호출률이 없으면 값은 "—"다', () => {
+test('실효 한도가 내려가면 초당 한도와 막대 비율에 그대로 반영되고, 막대는 100을 넘지 않는다', () => {
+  const ok = parseVector(vec(sample({ sid: 'S1' }, '8')), 'sid');
+  const lowered = parseVector(vec(sample({ sid: 'S1' }, '300')), 'sid');
+  const row = supplierRows(ok, lowered)[0];
+  assert.equal(row.limit, 5);
+  assert.equal(row.percent, 100);
+});
+
+test('한도 질의가 비거나 창 길이를 모르는 공급사는 호출률만 보이고, 호출률이 없으면 값은 "—"다', () => {
   const ok = parseVector(vec(sample({ sid: 'S1' }, '3')), 'sid');
   assert.equal(supplierRows(ok, []).find((r) => r.id === 'S1').limit, null);
+  const unknown = parseVector(vec(sample({ sid: 'S9' }, '3')), 'sid');
+  assert.equal(supplierRows(unknown, unknown)[0].limit, null);
   const rows = supplierRows([], parseVector(vec(sample({ sid: 'S1' }, '600')), 'sid'));
   assert.equal(rows[0].text, '—');
   assert.equal(rows[0].percent, 0);

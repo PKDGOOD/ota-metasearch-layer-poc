@@ -1,10 +1,12 @@
 // 실시간 성능 창(HUD)의 순수 로직. 질의와 응답 해석만 있고 DOM과 fetch는 모른다.
 // 지표 이름과 라벨은 08 문서 2절의 것이다. 응답 형식 해석은 meter-logic.js의 parseVector를 쓴다.
 
+import { LIMIT_WINDOW_MS } from './hud-limits.js';
+
 export const HUD_QUERIES = {
   requests: 'sum(rate(http_server_requests_seconds_count{uri=~"/api/.*"}[15s]))',
   supplierOk: 'sum by (sid)(rate(metasearchlayer_gateway_calls_total{outcome="ok"}[15s]))',
-  // 한도는 공급사별 실효 한도(permits)다. 창 길이(perMs)는 지표에 없어 "창당"으로만 보인다.
+  // 한도는 공급사별 실효 한도(창당 permits)다. 초당으로 바꾸는 창 길이는 hud-limits.js에 있다.
   supplierLimit: 'max by (sid)(metasearchlayer_budget_effective_permits)',
   listP95: 'histogram_quantile(0.95, sum by (le)(rate(metasearchlayer_list_seconds_bucket[30s])))',
   // 5xx가 한 번도 없으면 분자 계열이 없어서 0으로 채운다. 요청이 없으면 분모가 0이라 NaN이고 화면은 "—"로 둔다.
@@ -30,20 +32,23 @@ export const formatMs = (seconds) => (seconds === null ? DASH : String(Math.roun
 export const formatPercent = (ratio) => (ratio === null ? DASH : fixed(ratio * 100, ratio > 0 && ratio < 0.001 ? 2 : 1));
 export const formatCount = (v) => (v === null ? DASH : String(Math.round(v)));
 
-// 공급사별 호출률과 한도. 둘 중 하나만 있어도 그 공급사를 보이고, 막대는 한도가 아니라 공급사 사이의 최대 호출률 기준이다.
-export function supplierRows(okPoints, limitPoints) {
+// 공급사별 호출률과 초당 한도. 초당 한도 = 실효 한도(창당) / 창(초). 창 길이를 모르는 공급사는 한도 없이 호출률만 보인다.
+// 막대는 한도 대비 비율(최대 100)이고, 한도를 모르면 0이다.
+export function supplierRows(okPoints, limitPoints, windowsMs = LIMIT_WINDOW_MS) {
   const rate = new Map((okPoints || []).map((p) => [p.label, p.value]));
-  const limit = new Map((limitPoints || []).map((p) => [p.label, p.value]));
-  const ids = [...new Set([...rate.keys(), ...limit.keys()])].filter(Boolean).sort();
-  const max = Math.max(0, ...ids.map((id) => rate.get(id) ?? 0));
+  const permits = new Map((limitPoints || []).map((p) => [p.label, p.value]));
+  const ids = [...new Set([...rate.keys(), ...permits.keys()])].filter(Boolean).sort();
   return ids.map((id) => {
     const value = rate.get(id) ?? null;
+    const windowSec = windowsMs[id] ? windowsMs[id] / 1000 : null;
+    const limit = permits.has(id) && windowSec ? permits.get(id) / windowSec : null;
     return {
       id,
       value,
       text: formatRate(value),
-      limit: limit.has(id) ? Math.round(limit.get(id)) : null,
-      percent: value !== null && max > 0 ? Math.round((value / max) * 100) : 0,
+      limit,
+      limitText: limit === null ? null : formatRate(limit),
+      percent: value !== null && limit ? Math.min(100, Math.round((value / limit) * 100)) : 0,
     };
   });
 }
