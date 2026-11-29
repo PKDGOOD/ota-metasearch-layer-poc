@@ -7,8 +7,9 @@
 실험 결과를 화면에 올리려면 결과를 먼저 만들고 데모를 띄운다. `lab run`이 끝에 같은 Compose 스택을 `down -v`로 내리므로(`--keep`이면 안 내림), 데모를 띄운 뒤에 돌리면 데모도 내려간다.
 
 ```sh
-# 1) 결과 만들기 (선택, 시간이 걸린다). 결과가 results/ 에 쌓인다
-./gradlew :lab:run --args="run scenarios/relaxed.yaml"
+# 1) 결과 만들기 (선택, 시간이 걸린다). 결과가 results/ 에 쌓인다. JDK 25가 필요하다(JAVA_HOME을 JDK 25로)
+./gradlew :lab:installDist
+lab/build/install/lab/bin/lab run scenarios/relaxed.yaml
 
 # 2) 결과 목록 갱신 (선택). results/index.json을 만든다
 demo/scripts/make-results-index.sh
