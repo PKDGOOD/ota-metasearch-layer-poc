@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.time.LocalDate
+import io.github.pkdgood.metasearchlayer.mocksupplier.engine.ChangingUnitValues
 
 class RatesApiTest : MockSupplierTestBase() {
     @Autowired lateinit var catalog: SeedCatalog
@@ -20,6 +21,8 @@ class RatesApiTest : MockSupplierTestBase() {
     @Autowired lateinit var pricing: SeedPricing
 
     @Autowired lateinit var mapper: JsonMapper
+
+    @Autowired lateinit var units: ChangingUnitValues
 
     private val s1 = SupplierId("S1")
     private val checkin = LocalDate.of(2027, 1, 10)
@@ -52,6 +55,35 @@ class RatesApiTest : MockSupplierTestBase() {
             assertThat(item["total"].asLong()).isEqualTo(expected)
             assertThat(item["version"].asLong()).isEqualTo(testStartMs)
         }
+    }
+
+    @Test
+    fun `같은 숙소의 항목은 팔 수 없게 된 옵션의 변경까지 담은 같은 버전을 갖는다`() {
+        clock.set(testStartMs + 800 * 3_600_000L)
+        val nights = 2
+        val dates = (0L until nights).map { checkin.plusDays(it) }
+        fun latest(options: List<io.github.pkdgood.metasearchlayer.core.seed.OptionSeed>) = options.maxOf { o ->
+            dates.maxOf { d ->
+                maxOf(
+                    units.priceHistory(s1, o.optionId, d, clock.millis()).maxOf { it.atMs },
+                    units.stockHistory(s1, o.roomTypeId, d, clock.millis()).maxOf { it.atMs },
+                )
+            }
+        }
+        // 팔 수 있는 옵션만의 최신 변경 시각보다 숙소 전체의 것이 늦은 숙소를 찾는다(옵션 버전을 실으면 틀리는 경우)
+        val target = (1..300).map { PropertyId("p%06d".format(it)) }.firstNotNullOfOrNull { id ->
+            val options = catalog.rooms(id).flatMap { it.options }
+            val reply = rates(listOf(catalog.toSupplier(s1, id)!!), nights)["results"].filter { it["available"].asBoolean() }
+            val soldOut = options.filter { o -> reply.none { r -> catalog.toSupplierOption(s1, o.optionId)!!.rateId == r["rateId"].asString() } }
+            val sellable = options - soldOut.toSet()
+            if (sellable.size >= 2 && soldOut.isNotEmpty() && latest(soldOut) > latest(sellable)) id to options else null
+        }
+        assertThat(target).describedAs("조건에 맞는 숙소").isNotNull()
+        val (id, options) = target!!
+
+        val items = rates(listOf(catalog.toSupplier(s1, id)!!), nights)["results"].filter { it["available"].asBoolean() }
+
+        assertThat(items.map { it["version"].asLong() }.distinct()).containsExactly(latest(options))
     }
 
     @Test
