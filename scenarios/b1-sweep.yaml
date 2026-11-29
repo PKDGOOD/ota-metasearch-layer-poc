@@ -1,0 +1,24 @@
+# 1-43 B1(리스트): 수요 대 예산 비율 스윕의 기준 설정. lab sweep이 traffic.demandToBudget을 바꿔 돌린다.
+#   lab sweep scenarios/b1-sweep.yaml --param traffic.demandToBudget --values 0.5,1,2,5,10
+# 로컬 Docker 8GB에 맞추려고 규모를 줄였다(숙소 5천, 지역 10, 조합 후보 50).
+# 수집 워커는 실행하는 셸에서 SYNC_WORKERS=16으로 늘린다. 워커 4개로는 처리량이 예산이 아니라
+# 워커에 막힌다(1-47 L6에서 확인).
+name: b1-sweep
+seed: 20261129
+data: { properties: 5000, regions: 10, days: 180, losRuleRatio: 0.2 }
+suppliers: [S1]
+traffic:
+  demandToBudget: 0.5
+  shape: constant
+  regionZipf: 1.0
+  comboZipf: 1.2
+  stayUniverse: 50
+  scrollMean: 3
+  checkoutRatio: 0.01
+legacyModel: { callsPerListPage: 2, cacheHit: 0.7 }
+sync: { policy: uniform, packing: true }
+warmStays: 20
+warmup: 2m
+duration: 10m
+storeMemoryCapMb: 1024
+assert: [I1, I2, I4, Q1, Q2, Q3]
