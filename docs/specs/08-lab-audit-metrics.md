@@ -350,11 +350,13 @@ prices: { skew: 1.0 }       # mock의 변경 빈도 편중
 sync: { policy: harmonic-optimal, packing: true }
 detail: { recheckThreshold: 0.1, waitCap: 1s }      # 선택. 앱 기본값을 덮어쓴다
 budget: { detailShare: 0.1, listWaitShare: 0.15 }   # 선택. 앱 기본값을 덮어쓴다
+audit: { listSampleRate: 0.06, coverageSampleRate: 0.03 }   # 선택. 앱의 대조용 기록 표본 비율을 덮어쓴다(4.3)
 assert: [I1, I2, I4, Q1, Q2, Q3, U1, U2, U4]
 ```
 
 | 필드 | 기본 | 넘기는 곳 | 검증 (어기면 종료 코드 2) |
 | --- | --- | --- | --- |
+| `audit.listSampleRate`, `audit.coverageSampleRate` | 앱 기본(0.02, 0.01) | 앱 `metasearchlayer.audit.list-sample-rate`, `coverage-sample-rate` | 0보다 크고 1 이하 |
 | `suppliers` | - | 1단계와 같음 | 1단계와 같음 |
 | `traffic.detailRatio` | 0 | k6 `DETAIL_RATIO` | 0 ~ 1. 0보다 크면 `checkoutRatio ≤ detailRatio` |
 | `traffic.dwellMean` | `2m` | k6 `DWELL_MEAN` | 1초 이상 |
@@ -424,6 +426,19 @@ duration: 15m
 storeMemoryCapMb: 512
 assert: [I1, I2, I4, Q1, Q2, Q3, U1, U2, U4]
 ```
+
+### 4.3 실험 크기 (2026-11-29, 위 설정보다 앞선다)
+
+**작게 자주, 크게 드물게.** 위 표의 길이(준비 2분, 부하 15분, 스윕 5지점)대로면 실행 한 번이 약 20분이고 2단계만 38회(약 12시간), 3 ~ 4단계까지 30 ~ 35시간이다. 부하 15분은 1단계 규모(숙소 2만, 수집 한 바퀴 270 ~ 400초)에서 옮겨 온 값이고, 2단계의 숙소 5천 규모에서는 한 바퀴가 훨씬 짧아 근거가 없다. 그래서 아래를 기본으로 한다(저장소 오너 결정).
+
+| 구분 | 설정 | 쓰는 때 |
+| --- | --- | --- |
+| 작은 실험 (기본) | `warmup: 1m`, `duration: 5m`, 스윕 3지점(B1은 `0.5,2,10`, 다른 축은 양 끝과 가운데) | 모든 실험의 첫 측정, 고친 것의 확인 |
+| 큰 실험 (드물게) | `warmup: 2m`, `duration: 15m`, 스윕 5지점 | 단계 결과 문서의 판정이 기준에 가깝거나(±2%p 안) 작은 실험끼리 엇갈릴 때만. 무엇 때문에 키웠는지 실행 기록에 적는다 |
+| 긴 현상 | 그 현상이 두 번 이상 들어가는 길이 | D1(머무름 5분): `duration: 15m`. 장애 구간이 있는 실험: 장애 전후 각 2분 이상 |
+
+- 표본 수는 시간을 늘리지 않고 비율로 맞춘다: 작은 실험은 `audit: { listSampleRate: 0.06, coverageSampleRate: 0.03 }`(앱 기본의 3배), `traffic.checkoutRatio`는 U1의 최소 30건이 5분 안에 나오게 0.03(비율 0.5에서도 30건 안팎). `detailRatio`는 그 이상으로 둔다.
+- 표본 비율은 앱 동작을 바꾸지 않는다(기록만 더 남긴다). 다만 `CoverageSnapshot`은 지역의 숙소를 모두 읽으므로 Redis 부하가 늘어난다. 리스트 p95가 1단계보다 눈에 띄게 오르면 실행 기록에 적는다.
 
 어림: 한도 합은 초당 20(S1 10, S2 10)이고, 한 사용자의 계산선 호출은 `(3 × 2 + 0.1 × 5 × 1.35 + 0.333 × 1) × 0.3 + 0.01 ≈ 2.11`이라 비율 1에서 `listRps` ≈ 9.5다. 15분이면 결제 확인이 85건 안팎이라 U1의 최소 30건을 넘는다. 비율 0.5에서는 40건 안팎이다. 이보다 낮은 비율에서 U1이 판정 불가로 나오면 `duration`을 늘린다.
 

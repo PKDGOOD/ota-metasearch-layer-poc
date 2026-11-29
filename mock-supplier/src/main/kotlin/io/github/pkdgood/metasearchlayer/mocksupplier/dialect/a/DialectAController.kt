@@ -55,7 +55,7 @@ class DialectAController(
                 } else {
                     quote.sellable.map { q ->
                         val ref = catalog.toSupplierOption(supplierId, q.option.optionId)!!
-                        RateItem(hotelId, ref.roomId, ref.rateId, q.total, "KRW", true, q.version)
+                        RateItem(hotelId, ref.roomId, ref.rateId, q.total, "KRW", true, quote.version)
                     }
                 }
             }

@@ -67,6 +67,8 @@ class LabSteps(
             s.detail?.waitCapMs?.let { "DETAIL_WAIT_CAP_MS" to it.toString() },
             s.budget?.detailShare?.let { "BUDGET_SHARE_DETAIL" to it.toString() },
             s.budget?.listWaitShare?.let { "BUDGET_SHARE_LIST_WAIT" to it.toString() },
+            s.audit?.listSampleRate?.let { "AUDIT_LIST_SAMPLE_RATE" to it.toString() },
+            s.audit?.coverageSampleRate?.let { "AUDIT_COVERAGE_SAMPLE_RATE" to it.toString() },
         )
         // 이미지를 늘 지금 코드로 다시 빌드한다. 빌드하지 않으면 예전 이미지로 실험이 돈다(docs/results/stage-1-runlog.md 실행 3).
         val r = commands.run(compose("up", "-d", "--build", "redis", "kafka", "prometheus", "mock-supplier", "app"), env)

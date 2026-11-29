@@ -20,9 +20,13 @@ export function ageText(nowMs, confirmedAtMs) {
   return `${Math.floor(sec / 86400)}일 전`;
 }
 
+// 통화는 URL이나 응답에서 온 값이라 innerHTML에 들어가도 안전하도록 3자리 대문자만 받는다.
+export const safeCurrency = (currency) => (/^[A-Z]{3}$/.test(String(currency)) ? currency : '???');
+
 export function formatPrice(totalMinor, currency) {
   const n = Number(totalMinor).toLocaleString('ko-KR');
-  return currency === 'KRW' ? `${n}원` : `${n} ${currency}`;
+  const c = safeCurrency(currency);
+  return c === 'KRW' ? `${n}원` : `${n} ${c}`;
 }
 
 export function firstPageNote(elapsedMs) {

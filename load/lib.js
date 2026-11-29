@@ -85,9 +85,15 @@ export const STARS_ALL = [1, 2, 3, 4, 5];
 export const MIN_REVIEW_VALUES = [3.0, 3.5, 4.0, 4.5];
 
 // 평균이 meanMs인 지수 분포. 평균의 10배와 남은 시간 중 작은 값에서 자른다. (밀리초)
-export function dwellMs(meanMs, remainingMs, rand = Math.random) {
+// truncated는 남은 실행 시간 때문에 잘렸다는 뜻이다(평균의 10배에서 잘린 것은 아니다). 잘린 머무름은 결제 확인으로 이어지지 않는다.
+export function dwellDraw(meanMs, remainingMs, rand = Math.random) {
   const raw = -meanMs * Math.log(1 - rand());
-  return Math.max(0, Math.floor(Math.min(raw, 10 * meanMs, remainingMs)));
+  const natural = Math.min(raw, 10 * meanMs);
+  return { ms: Math.max(0, Math.floor(Math.min(natural, remainingMs))), truncated: natural > remainingMs };
+}
+
+export function dwellMs(meanMs, remainingMs, rand = Math.random) {
+  return dwellDraw(meanMs, remainingMs, rand).ms;
 }
 
 // 머무름의 다음 걸음. 마감(벽시계)까지 남은 시간으로 정한다: 0 이하면 쉬지도 다시 부르지도 않고,
