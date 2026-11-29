@@ -2,6 +2,7 @@ package io.github.pkdgood.metasearchlayer.lab.run
 
 import io.github.pkdgood.metasearchlayer.lab.audit.AuditLog
 import io.github.pkdgood.metasearchlayer.lab.audit.CollectedMetrics
+import io.github.pkdgood.metasearchlayer.lab.audit.I3Plan
 import io.github.pkdgood.metasearchlayer.lab.audit.LegacyModel
 import io.github.pkdgood.metasearchlayer.lab.audit.RedisSnapshot
 import io.github.pkdgood.metasearchlayer.lab.audit.SupplierLimit
@@ -183,14 +184,14 @@ class LabSteps(
     }
 
     /** 7단계: 30초 기다린 뒤 지표, 대조용 기록, (k6 요약은 6단계가 이미 파일로 남겼다)을 모은다. */
-    fun collect(s: Scenario, window: LoadWindow, settleMs: Long = 30_000): Collected {
+    fun collect(s: Scenario, window: LoadWindow, settleMs: Long = 30_000, i3: I3Plan? = null): Collected {
         // k6가 끝나자마자(기다리기 전) `seen:stays`와 `demand:`를 읽는다. 기다리는 동안 수요가 감쇠하고 일정이 바뀐다.
         val snapshot = readRedisSnapshot()
         pause.sleep(settleMs)
         val collectedAt = pause.nowMs()
         val bounds = BucketBounds(detailWaitCapMs = s.detail?.waitCapMs ?: 1_000)
         val metrics = MetricsCollector(prometheus).collect(
-            window.startMs, window.endMs, outageRanges(s, window), collectedAt, burstWindows(s, window), bounds,
+            window.startMs, window.endMs, outageRanges(s, window), collectedAt, burstWindows(s, window), bounds, i3,
         )
         // --keep으로 스택을 재사용하면 토픽에 이전 실행의 기록이 남아 있다. 이번 실행 구간의 기록만 쓴다.
         return Collected(

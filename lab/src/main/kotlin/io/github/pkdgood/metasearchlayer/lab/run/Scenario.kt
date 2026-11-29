@@ -1,5 +1,7 @@
 package io.github.pkdgood.metasearchlayer.lab.run
 
+import io.github.pkdgood.metasearchlayer.lab.audit.FaultEntry
+import io.github.pkdgood.metasearchlayer.lab.audit.I3Plan
 import io.github.pkdgood.metasearchlayer.lab.audit.LegacyModel
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.dataformat.yaml.YAMLMapper
@@ -119,11 +121,24 @@ data class Scenario(
             ?: traffic.detailOnly?.takeIf { it.rps > 0 }?.effectiveShape?.takeIf { it.startsWith("burst") }
             ?: traffic.shape
 
+    /**
+     * I3의 장애 공급사와 구간(08 문서 6.6). `assert`에 I3이 없으면 null. 장애 공급사나 다른 공급사가 없으면 설정 오류다.
+     * @param profileErrorRates 공급사 -> 프로필(과 `supplierOverrides`)의 `errorRate`. `errorRate` 장애를 가리는 기준이다
+     */
+    fun i3Plan(profileErrorRates: Map<String, Double>): I3Plan? {
+        if ("I3" !in assert) return null
+        return try {
+            I3Plan.build(faults.map { FaultEntry(it.atMs, it.supplier, it.set) }, suppliers, durationMs / 1000, profileErrorRates)
+        } catch (e: IllegalArgumentException) {
+            throw ScenarioException("I3: ${e.message}", e)
+        }
+    }
+
     val warmupMs: Long get() = Durations.parseMs(warmup)
     val durationMs: Long get() = Durations.parseMs(duration)
 
     companion object {
-        private val knownAsserts = setOf("I1", "I2", "I4", "Q1", "Q2", "Q3", "G1", "U1", "U2", "U4", "N1")
+        private val knownAsserts = setOf("I1", "I2", "I4", "Q1", "Q2", "Q3", "G1", "U1", "U2", "U4", "N1", "I3")
         val policies = listOf("uniform", "change-proportional", "demand-only", "binary-optimal", "harmonic-optimal")
         private val chaosKeys = setOf("latencyMultiplier", "errorRate", "limitPermits", "changeRateMultiplier", "outage")
 

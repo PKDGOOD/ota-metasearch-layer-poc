@@ -35,6 +35,8 @@ data class JudgeConfig(
     val theory: TheorySource? = null,
     /** 3단계. 설정의 앱 레플리카 수. I2의 근거를 확인하는 데 쓴다(08 문서 6.6) */
     val replicas: Int = 1,
+    /** 3단계. `assert`에 I3이 있을 때의 장애 공급사와 구간 */
+    val i3: I3Plan? = null,
 )
 
 /** 이론 한계(08 문서 6.1)의 입력. 읽지 못했으면 [Unavailable]이고 값은 null, 이유는 `note`다. */
@@ -97,6 +99,7 @@ data class Measured(
     val budgetUtilization: Map<String, Double>? = null,
     val grantedByInstance: Map<String, Map<String, Long>>? = null,
     val scorerHolders: Map<String, ScorerHoldersSummary>? = null,
+    val i3: I3Summary? = null,
 )
 
 data class ScorerHoldersSummary(val max: Int, val atEnd: Int?)
@@ -219,6 +222,7 @@ object Judge {
                 ?.mapValues { (_, byInstance) -> byInstance.mapValues { it.value.roundToLong() } },
             scorerHolders = metrics.stage3.scorerHolders.takeIf { it.isNotEmpty() }
                 ?.mapValues { (_, h) -> ScorerHoldersSummary(h.max.roundToInt(), h.atEnd?.roundToInt()) },
+            i3 = config.i3?.let { plan -> metrics.stage3.i3?.let { I3.summary(plan, it) } },
         )
 
         val all = linkedMapOf<String, () -> Verdict>(
@@ -233,6 +237,7 @@ object Judge {
             "U2" to { u2(second) },
             "U4" to { u4(honesty, config.minExperienceSamples) },
             "N1" to { n1(s2, metrics.listRequests) },
+            "I3" to { I3.verdict(config.i3, metrics.stage3.i3) },
         )
         val verdicts = config.asserts.associateWith { gate(it, all.getValue(it)(), metrics.auditPublishFailed) }
         val pass = when {

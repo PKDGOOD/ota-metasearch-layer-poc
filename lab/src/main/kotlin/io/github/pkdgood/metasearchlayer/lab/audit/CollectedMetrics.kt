@@ -40,6 +40,8 @@ data class Stage3Metrics(
     /** 공급사 -> 인스턴스 -> 받은 토큰 수(실행 구간의 증가량) */
     val grantedByInstance: Map<String, Map<String, Double>> = emptyMap(),
     val scorerHolders: Map<String, ScorerHolders> = emptyMap(),
+    /** `assert`에 I3이 있을 때만 잰다(08 문서 6.6) */
+    val i3: I3Metrics? = null,
 )
 
 /** `le` 버킷의 수와 전체 수. 판정은 분위수를 보간하지 않고 이 수로 한다(08 문서 2.2). */

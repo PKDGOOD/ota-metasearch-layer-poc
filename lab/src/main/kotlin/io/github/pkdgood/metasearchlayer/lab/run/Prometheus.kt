@@ -4,6 +4,10 @@ import io.github.pkdgood.metasearchlayer.lab.audit.BucketCount
 import io.github.pkdgood.metasearchlayer.lab.audit.BurstCalls
 import io.github.pkdgood.metasearchlayer.lab.audit.CollectedMetrics
 import io.github.pkdgood.metasearchlayer.lab.audit.DetailRefetchCount
+import io.github.pkdgood.metasearchlayer.lab.audit.I3Metrics
+import io.github.pkdgood.metasearchlayer.lab.audit.I3Plan
+import io.github.pkdgood.metasearchlayer.lab.audit.I3Window
+import io.github.pkdgood.metasearchlayer.lab.audit.SecRange
 import io.github.pkdgood.metasearchlayer.lab.audit.ScorerHolders
 import io.github.pkdgood.metasearchlayer.lab.audit.Stage3Metrics
 import io.github.pkdgood.metasearchlayer.lab.audit.Stage2Metrics
@@ -62,7 +66,7 @@ class MetricsCollector(private val api: PrometheusApi) {
      */
     fun collect(
         startMs: Long, endMs: Long, outages: List<LongRange>, evalAtMs: Long = endMs, burst: BurstWindows? = null,
-        bounds: BucketBounds = BucketBounds(),
+        bounds: BucketBounds = BucketBounds(), i3: I3Plan? = null,
     ): CollectedMetrics {
         val lag = lagSec(endMs, evalAtMs)
         fun scalar(promql: String) = api.query(promql, evalAtMs).firstOrNull()?.value?.takeUnless { it.isNaN() }
@@ -99,12 +103,12 @@ class MetricsCollector(private val api: PrometheusApi) {
             outageBaselineIncomplete = incomplete,
             burstCalls = burst?.let { burstCalls(it, evalAtMs) },
             stage2 = stage2(startMs, endMs, evalAtMs, burst, bounds),
-            stage3 = stage3(startMs, endMs, evalAtMs),
+            stage3 = stage3(startMs, endMs, evalAtMs, i3),
         )
     }
 
     /** 앱 여러 대의 지표(08 문서 6.6). 시리즈가 없으면 비어 있거나 null이다. */
-    private fun stage3(startMs: Long, endMs: Long, evalAtMs: Long): Stage3Metrics {
+    private fun stage3(startMs: Long, endMs: Long, evalAtMs: Long, i3: I3Plan?): Stage3Metrics {
         val off = offset(lagSec(endMs, evalAtMs))
         val runSec = ((endMs - startMs) / 1000).coerceAtLeast(1)
         fun rows(promql: String) = api.query(promql, evalAtMs).filter { !it.value.isNaN() }
@@ -118,7 +122,30 @@ class MetricsCollector(private val api: PrometheusApi) {
                 val sid = r.labels["sid"] ?: ""
                 sid to ScorerHolders(r.value, heldEnd[sid])
             },
+            i3 = i3?.let { i3Metrics(it, startMs, evalAtMs) },
         )
+    }
+
+    /** I3의 두 구간에서 공급사마다 잰 값(08 문서 6.6). 앱 지표는 모두 `sum`으로 집계한다. 못 구하면 null */
+    private fun i3Metrics(plan: I3Plan, startMs: Long, evalAtMs: Long): I3Metrics {
+        fun window(range: SecRange): Map<String, I3Window> {
+            val sec = range.lengthSec().coerceAtLeast(1)
+            val off = offset(lagSec(startMs + range.toSec * 1000, evalAtMs))
+            fun value(promql: String) = api.query(promql, evalAtMs).firstOrNull()?.value?.takeUnless { it.isNaN() }
+            fun quantileMs(q: String, metric: String, sid: String) =
+                value("histogram_quantile($q, sum by (le) (increase(${metric}_bucket{sid=\"$sid\"}[${sec}s]$off)))")?.let { it * 1000 }
+            fun okCalls(sid: String) = value("sum(increase(metasearchlayer_sync_calls_total{sid=\"$sid\",outcome=\"ok\"}[${sec}s]$off))")
+            return plan.others.associateWith { sid ->
+                I3Window(
+                    syncOkCalls = okCalls(sid),
+                    quoteP95Ms = quantileMs("0.95", "metasearchlayer_quote_seconds", sid),
+                    quotes = value("sum(increase(metasearchlayer_quote_seconds_count{sid=\"$sid\"}[${sec}s]$off))"),
+                )
+            } + plan.faulted.associateWith { sid ->
+                I3Window(syncOkCalls = okCalls(sid), mockP99Ms = quantileMs("0.99", "mocksupplier_response_seconds", sid))
+            }
+        }
+        return I3Metrics(window(plan.baseline), window(plan.fault))
     }
 
     /** 2단계 지표(08 문서 2.2, 6.4, 6.5). 모두 부하 구간의 증가량이고, 지표가 없으면 기본값이다. */
