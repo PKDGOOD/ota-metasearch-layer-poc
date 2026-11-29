@@ -53,7 +53,7 @@ GET /api/properties?region=<RegionId>&checkin=<yyyy-MM-dd>&nights=<1..7>&adults=
 - 조회마다 수요를 기록한다: `SeenStays.touch(regionId, stay)` (07 문서).
 - 요청 전체를 `BrowseMarker.during("list") { ... }` 안에서 처리한다(04 문서).
 - 요청 헤더에 `X-Debug-Option: true`가 있으면 `price`에 `roomTypeId`, `optionId`, `rateType`을 더해 준다. 부하 스크립트가 결제 확인을 부르는 데 쓴다(08 문서). 헤더가 없으면 이 필드들은 응답에 없다.
-- 표본 추출 대상이면 대조용 기록을 남긴다(08 문서).
+- 표본 추출 대상이면 대조용 기록을 남긴다(08 문서). 2단계: 필터가 걸린 요청은 `ListSample`을 남기지 않는다(1.1).
 
 ### 1.1 필터 (2단계, 작업 2-11)
 
@@ -76,6 +76,7 @@ GET /api/properties?region=rg017&checkin=2027-01-10&nights=2&adults=2&stars=4,5&
 - 필터는 카탈로그 값으로만 거른다(FR-4). 저장소를 읽기 **전에** 거른다. 거른 숙소 목록에 1절의 1 ~ 6을 그대로 한다.
 - 커서는 걸러진 목록에서 마지막으로 살펴본 숙소의 순위다. 커서에 필터를 담지 않는다. 필터를 바꾼 클라이언트는 커서 없이 처음부터 부른다. 바뀐 필터에 옛 커서를 주면 서버는 그 순위 다음부터 새 필터로 이어 갈 뿐 오류로 보지 않는다.
 - `metasearchlayer_list_scanned`는 저장소를 읽은 숙소 수다. 필터에서 걸러진 숙소는 세지 않는다. 필터가 없으면 1단계와 같은 값이다.
+- 필터가 하나라도 걸린 요청은 대조용 기록 `ListSample`을 남기지 않는다. `ListSample`에는 필터가 없어(08 문서 1절, 형식은 바꾸지 않는다), 사후 대조가 지역 전체의 정답과 견주면 필터 때문에 빈 페이지를 리스트의 결함으로 잘못 센다. 따라서 Q1(`emptyListWithBookable`)과 `realtimeMatchRate`는 필터 없는 요청으로만 판정한다. `CoverageSnapshot`은 필터와 무관하게 (지역, 조합) 전체를 담으므로 그대로 남긴다.
 - 가격대 필터(`minPrice`, `maxPrice`)는 저장소 값으로 거르는 것이라 정렬 인덱스와 함께 4단계에서 더한다.
 
 하위 지역은 01 문서의 `PropertyInfo.subRegionId`(오케스트레이터 PR)를 쓴다. 숙소가 어느 하위 지역에 속하는지와 지역에 속한 하위 지역의 목록은 그 값에서 얻는다. 그 PR이 합쳐지기 전까지 2-11은 `stars`와 `minReview`만 한다.
@@ -130,7 +131,7 @@ enum class ListWaitOutcome { FILLED, PARTIAL, TIMED_OUT, NO_BUDGET, FAILED, RECE
 | `PARTIAL` | 일부 호출만 `Ok`였다(나머지는 예산 없음이나 실패). `Ok`인 것은 반영됐다 |
 | `TIMED_OUT` | 상한에 닿았다. 호출은 실행기에서 계속되고 결과는 나중에 반영된다 |
 | `NO_BUDGET` | 모든 호출이 `NoBudget`이었다. 기다리지 않은 것과 같다 |
-| `FAILED` | 모든 호출이 `Throttled`나 `Failed`였거나, 발행에 실패했거나, 실행기가 가득 찼다 |
+| `FAILED` | 모든 호출이 `Throttled`나 `Failed`였거나, 발행에 실패했거나, 실행기가 가득 찼거나, 임대를 잃었다 |
 | `RECENT` | 최근에 끝난 채우기 기록(`DONE`, `FAILED`)이 있어 아무것도 하지 않았다 |
 | `DISABLED` | `metasearchlayer.listwait.enabled=false` |
 
@@ -138,7 +139,7 @@ enum class ListWaitOutcome { FILLED, PARTIAL, TIMED_OUT, NO_BUDGET, FAILED, RECE
 
 **무엇을 채우나.** 필터를 적용한 지역의 숙소 목록을 순위순으로 놓고, 공급사마다 그 공급사가 파는 숙소를 앞에서부터 `batchSize`개까지 묶어 요금 유형마다 **한 번씩** 부른다. 한 번의 채우기가 쓰는 호출은 `Σ 공급사의 요금 유형 수`를 넘지 않는다. 예: S1(묶음 250, 요금 유형 2)만 있으면 호출 2번에 상위 250개. 묶음 크기가 1인 공급사는 가장 앞의 숙소 하나만 채운다. 첫 페이지가 비지 않게 하는 것이 목적이라 하나로도 충분하고, 나머지는 수집 엔진이 맡는다.
 
-**언제 끝나나.** 실행기는 모든 호출을 동시에 내보낸다. `Ok`면 관측을 발행하고, 발행한 관측의 (공급사, 숙소, 조합, 요금 유형)마다 저장소의 그 요금 유형 버전이 발행한 버전 이상이 될 때까지 `metasearchlayer.listwait.reflect-poll-ms`마다 `PriceStore.getMany`로 확인한다. 모든 호출이 끝나고 반영이 확인되면 채우기가 끝난다. 요청 스레드는 채우기가 끝나거나 `maxWait`가 지나면 돌아와 첫 페이지를 다시 만든다. 상한에 닿았을 때 요금 유형 하나라도 반영돼 있으면 그 값이 실린다. "상한 안에 채워진 것만 응답한다"는 이 뜻이다.
+**언제 끝나나.** 실행기는 모든 호출을 동시에 내보낸다. `Ok`면 관측을 발행하고, 발행한 관측의 (공급사, 숙소, 조합, 요금 유형)마다 저장소의 그 요금 유형 버전이 발행한 버전 이상이 될 때까지 `metasearchlayer.listwait.reflect-poll-ms`마다 `PriceStore.getMany`로 확인한다. 모든 호출이 끝나고 반영이 확인되면 채우기가 끝난다. 반영 확인은 마지막 발행 뒤 `wait-cap-ms`까지만 한다. 그때까지 확인되지 않으면(반영기가 멈췄거나 밀림) 결과를 `TIMED_OUT`으로 끝내고 실행기 스레드와 `listwait:` 임대를 놓는다. 발행은 됐으므로 반영기가 살아나면 값은 저장소에 들어간다. 그래서 작업자 하나의 수명은 `fetch-timeout-ms + publish-timeout-ms(05 문서 3절) + wait-cap-ms`(기본 9초)를 넘지 않고, 반영기가 멈춰도 실행기가 막히지 않는다(상세 재조회도 같다, 09 문서 3절). 요청 스레드는 채우기가 끝나거나 `maxWait`가 지나면 돌아와 첫 페이지를 다시 만든다. 상한에 닿았을 때 요금 유형 하나라도 반영돼 있으면 그 값이 실린다. "상한 안에 채워진 것만 응답한다"는 이 뜻이다.
 
 **규칙.**
 
@@ -146,7 +147,7 @@ enum class ListWaitOutcome { FILLED, PARTIAL, TIMED_OUT, NO_BUDGET, FAILED, RECE
 - 등급은 `LIST_WAIT`다. 몫과 남는 몫을 나눠 쓰는 규칙은 04 문서의 등급을 쓴다(작업 2-1). 이 문서는 몫을 정하지 않는다.
 - 몫이 없으면 기다리지 않는다(FR-5, EC-6). 게이트웨이가 예산을 못 받으면 어댑터를 부르지 않고 곧바로 `NoBudget`을 돌려주므로, 모든 호출이 `NoBudget`이면 Redis 왕복 몇 번 만에 돌아온다.
 - 관측의 `source`는 `SYNC`다. 리스트 대기는 수집을 앞당기는 것이라 새 출처를 두지 않는다(`ObservationSource`는 계약이다).
-- 같은 (지역, 조합)의 채우기는 한 번이다. 이 인스턴스에서 진행 중이면 그 결과를 함께 기다린다. 다른 인스턴스가 잡은 `listwait:` 키가 `RUNNING`이면 새로 부르지 않고 키가 `DONE`이나 `FAILED`로 바뀌거나 상한에 닿을 때까지 `reflect-poll-ms`마다 키를 읽고 기다린다. 완료는 저장소 값이 아니라 키의 상태로 안다. 공급사가 같은 버전으로 답하면 `store_put`이 관측을 건너뛰어(05 문서 5절) 저장소 값이 바뀌지 않기 때문이다. 키가 `DONE`이면 결과는 `FILLED`, `FAILED`이거나 사라졌으면 `FAILED`다.
+- 같은 (지역, 조합)의 채우기는 한 번이다. 이 인스턴스에서 진행 중이면 그 결과를 함께 기다린다. 다른 인스턴스가 잡은 `listwait:` 키가 `RUNNING`이면 새로 부르지 않고 키가 `DONE`이나 `FAILED`로 바뀌거나 상한에 닿을 때까지 `reflect-poll-ms`마다 키를 읽고 기다린다. 완료는 저장소 값이 아니라 키의 상태로 안다. 공급사가 같은 버전으로 답하면 `store_put`이 관측을 건너뛰어(05 문서 5절) 저장소 값이 바뀌지 않기 때문이다. 합류한 요청은 키에 적힌 `outcome`을 그대로 돌려받는다. 어느 인스턴스가 받은 요청이든 같은 원인이 지표에 남는다. 키가 사라졌으면 `FAILED`, 합류한 요청 자신의 상한에 먼저 닿으면 `TIMED_OUT`이다.
 - 실행기는 `app.listwait` 안에 따로 둔다: 스레드 `metasearchlayer.listwait.threads`(기본 8), 대기열 64. 대기열이 차면 `FAILED`로 곧바로 돌아온다.
 - 실행기 스레드에는 탐색 표시가 없다(`BrowseMarker`는 `ThreadLocal`이라 넘어가지 않는다). 요청 스레드에서는 게이트웨이가 불리지 않으므로 `metasearchlayer_gateway_calls_on_browse_total`은 0으로 남는다.
 - 호출의 제한 시간은 `metasearchlayer.listwait.fetch-timeout-ms`(기본 5000)다. 상한보다 길다. 상한이 지나도 호출은 끝까지 가고 결과는 발행돼 다음 요청이 쓴다.
@@ -155,13 +156,15 @@ enum class ListWaitOutcome { FILLED, PARTIAL, TIMED_OUT, NO_BUDGET, FAILED, RECE
 **Redis 키.**
 
 ```
-listwait:<regionId>:<stayKey>     string  "<state>|<token>|<startedAtMs>|<endedAtMs>"   state = RUNNING | DONE | FAILED
+listwait:<regionId>:<stayKey>     string  "<state>|<token>|<startedAtMs>|<endedAtMs>|<outcome>"
+                                           state = RUNNING | DONE | FAILED
+                                           outcome = 소유자 실행의 ListWaitOutcome (FILLED | PARTIAL | TIMED_OUT | NO_BUDGET | FAILED). RUNNING이면 "-"
 ```
 
 | 상태 | 언제 | TTL |
 | --- | --- | --- |
 | `RUNNING` | 채우기를 시작할 때 `SET NX`. 끝날 때까지 소유자가 연장 | `metasearchlayer.listwait.lease-ms`(기본 2000) |
-| `DONE` | 결과가 `FILLED`나 `PARTIAL` | `metasearchlayer.listwait.refill-after-ms`(기본 600000) |
+| `DONE` | 결과가 `FILLED`, `PARTIAL`, 또는 발행은 됐으나 반영 확인이 상한에 닿은 `TIMED_OUT` | `metasearchlayer.listwait.refill-after-ms`(기본 600000) |
 | `FAILED` | 결과가 `NO_BUDGET`이나 `FAILED` | `metasearchlayer.listwait.retry-after-ms`(기본 5000) |
 
 키가 `DONE`이나 `FAILED`면 "최근에 끝난 채우기 기록이 있다"다. `RUNNING`은 기록이 아니라 진행 중인 채우기이고, 들어온 요청은 합류한다. 기록은 필터와 상관없이 (지역, 조합)마다 하나다. 필터 없이 채운 직후 좁은 필터의 첫 페이지가 비면 `RECENT`로 기다리지 않는다. 처음 들어오는 요청은 대개 필터가 없고(설계 3.5의 사용자 흐름), 필터마다 기록을 두면 필터 조합 수만큼 호출이 늘 수 있어서다. `DONE`의 TTL은 채웠는데도 팔 것이 정말 없는 조합(모두 품절)에 매번 호출을 쓰지 않게 한다. `FAILED`의 TTL은 공급사 중단 중에 요청마다 채우기를 다시 시도하지 않게 한다. 키의 임대와 끝내기는 09 문서 4절의 `flight:` 키와 같은 방식이다: `token`은 키를 잡은 실행마다 새로 만든 값(인스턴스 ID와 UUID)이고, 소유자는 대기열, 호출, 발행, 반영 확인 내내 `lease-ms ÷ 3`마다 `listwait_renew.lua`로 연장하며, 끝나면 `listwait_finish.lua`로 상태를 바꾼다. 두 스크립트 모두 `token`이 같을 때만 쓴다. 연장에 실패한 실행은 아직 공급사를 부르지 않았다면 부르지 않고 끝내고, 이미 불렀다면 결과는 발행하되 키를 건드리지 않는다. 남이 잡은 키의 상태를 덮어쓰지 않기 위해서다.
@@ -187,7 +190,7 @@ listwait_finish.lua   KEYS[1] = listwait:...   ARGV[1] = token  ARGV[2] = 새 �
 | 채운 숙소가 모두 팔 수 없음 | 묶음 크기가 작은 공급사만 파는 지역 | 수집 엔진에 맡김 |
 | `RECENT` 중에 저장소 값이 사라짐 | 만료와 채우기 기록의 TTL이 어긋남 | `refill-after-ms`가 만료 기간보다 짧아 다음 채우기가 덮음 |
 
-Q1은 엄격하게 센다. 위 표의 어느 이유로 남은 빈 첫 페이지도 Q1 위반이다. 원인은 판정에 쓰지 않고 지표 `metasearchlayer_list_wait_total{outcome}`(`TIMED_OUT`, `NO_BUDGET` 수)로 따로 남긴다. `ListSample`은 바꾸지 않는다.
+Q1은 엄격하게 센다. 위 표의 어느 이유로 남은 빈 첫 페이지도 Q1 위반이다. 판정은 필터 없는 요청의 `ListSample`로만 한다(필터가 걸린 요청은 `ListSample`을 남기지 않는다, 1.1). 원인은 판정에 쓰지 않고 지표 `metasearchlayer_list_wait_total{outcome}`(`TIMED_OUT`, `NO_BUDGET` 수)로 따로 남긴다. `ListSample`은 바꾸지 않는다.
 
 S1의 지연(중앙값 400ms, p99 3s, 03 문서 프로필)과 상한 1초로 어림하면, 요금 유형 둘을 동시에 물어 둘 다 900ms를 넘길 확률은 3% 안팎이다. 상한 1초로는 `TIMED_OUT`이 0이 되지 않을 수 있고, 그만큼은 Q1 실패로 드러난다. 상한은 실험 결과를 보고 조정한다.
 
@@ -441,6 +444,7 @@ A6과 A7은 리스트 대기가 꺼졌거나(`metasearchlayer.listwait.enabled=f
 | A14 | 필터를 준 채 50페이지 연속 조회 | 중복 0. 끝이 아닌 응답은 모두 20개 |
 | A15 | 필터에 걸러진 숙소 | 저장소에서 읽지 않음(가짜 저장소가 받은 숙소 ID에 없음). `metasearchlayer_list_scanned`에 세지 않음 |
 | A16 | `stars=6`, `minReview=5.5`, 다른 지역의 하위 지역 | 400 `BAD_REQUEST` |
+| A17 | 필터가 걸린 첫 페이지 요청이 표본 대상 | `ListSample`을 남기지 않음. `CoverageSnapshot`은 남김. 필터 없는 요청은 1단계대로 남김 |
 
 리스트 대기 (2-12). `ListWait`의 실제 구현과 가짜 게이트웨이, Redis 테스트 베이스로 본다:
 
@@ -459,10 +463,12 @@ A6과 A7은 리스트 대기가 꺼졌거나(`metasearchlayer.listwait.enabled=f
 | W11 | 요금 유형 A는 100ms, B는 상한보다 늦게 응답 | A의 값으로 채운 숙소가 실림. 결과 `TIMED_OUT` |
 | W12 | `stars=5` 필터로 빈 첫 페이지 | 5성 숙소 중 상위를 채움 |
 | W13 | 채우기의 호출 | 등급 `LIST_WAIT`, 관측의 `source`가 `SYNC` |
-| W14 | 다른 인스턴스가 잡은 `RUNNING` 키가 있음 | `RECENT`가 아니라 합류함. 게이트웨이 호출 0. 저장소 값이 그대로여도 키가 `DONE`이 되면 `FILLED`로 돌아와 다시 읽음 |
+| W14 | 다른 인스턴스가 잡은 `RUNNING` 키가 있음 | `RECENT`가 아니라 합류함. 게이트웨이 호출 0. 저장소 값이 그대로여도 키가 끝난 상태가 되면 키의 `outcome`으로 돌아와 다시 읽음 |
+| W15 | 실행기 대기열이 가득 참 | 결과 `FAILED`가 곧바로 돌아옴 |
 | W16 | 소유자가 연장하는 동안 TTL을 여러 번 넘기는 느린 채우기 | 키가 사라지지 않음. 다른 인스턴스가 새로 부르지 않음 |
 | W17 | 연장에 실패한(키를 남이 다시 잡은) 실행이 끝남 | 남의 키의 상태를 바꾸지 않음. 아직 부르기 전이었다면 게이트웨이 호출 0 |
-| W15 | 실행기 대기열이 가득 참 | 결과 `FAILED`가 곧바로 돌아옴 |
+| W18 | 발행은 됐는데 반영기가 멈춤 | 소유자 실행이 마지막 발행 + `wait-cap-ms` 뒤 `TIMED_OUT`으로 끝나고 키가 `DONE`(`outcome` `TIMED_OUT`). 실행기 스레드가 풀림 |
+| W19 | 다른 인스턴스의 채우기가 `NO_BUDGET`으로 끝남 / `PARTIAL`로 끝남 | 합류한 요청이 `NO_BUDGET` / `PARTIAL`을 돌려받음 |
 
 결제 확인:
 
