@@ -37,7 +37,7 @@
 
 - `windowAligned` 한도의 `permits`가 2 미만이면 `ratePerSec`이 0이 되므로 기동 때 거부한다.
 - S2의 `ratePerSec`(7)은 한도(초당 10)의 70%다. 1초 구간에서 넘으면 60초 동안 차단되는 공급사라(03 문서) 구간 경계의 여유를 크게 둔다. 이 손해가 실험 결과에 드러나면 결과 문서에 적는다.
-- 수집 일정(07 문서, `app.sync`의 갱신 빈도 계산)이 1단계의 `burst`, `ratePerSec` 식을 따로 계산해 쓴다. 그대로 두면 S2에서 `ratePerSec`이 0으로 나와 S2를 수집하지 않는다. 이 절의 2단계 식과 `backgroundShare`를 따라야 한다. 고치는 일은 07 문서와 그 작업의 몫이고, 방언 B 어댑터(작업 2-5)보다 먼저 들어가야 2-5가 핵심 모듈을 고치지 않는다(미정, PR 본문의 확인 목록).
+- 수집 일정(07 문서, `app.sync`의 갱신 빈도 계산)이 1단계의 `burst`, `ratePerSec` 식을 따로 계산해 쓴다. 그대로 두면 S2에서 `ratePerSec`이 0으로 나와 S2를 수집하지 않는다. 식을 복사하지 않고 4절의 `BudgetReader.backgroundRatePerSec`를 읽어 쓰게 한다. 07 문서를 고치는 일은 07 쪽의 몫이고, 방언 B 어댑터(작업 2-5)보다 먼저 들어가야 2-5가 핵심 모듈을 고치지 않는다.
 
 **등급별 칸 (2단계).** 버킷의 토큰은 칸 다섯에 나뉜다. 칸의 크기(`cap`)는 아래 순서로 정한다. `room = burst − 1`이고, 남는 1은 `BACKGROUND`가 늘 받을 수 있게 비워 두는 몫이다.
 
@@ -59,7 +59,7 @@
 | S2 | 2 | 0 | 0 | 1 |
 | S2, `checkout-floor-by-supplier.S2: 1` | 1 | 1 | 0 | 1 |
 
-S2처럼 `burst`가 작은 공급사에서는 앞 등급이 `room`을 다 쓰면 뒤 등급의 칸이 0이 된다. 칸이 0인 등급은 자기 몫을 보장받지 못하고 공용 칸만 쓴다. 기동 때 공급사마다 이 값을 계산해, 몫이 0보다 큰데 칸이 0인 등급이 있으면 경고 로그를 한 번 남긴다. S2의 `checkoutFloor`를 1로 낮추는 설정은 미정이다(PR 본문의 확인 목록).
+S2처럼 `burst`가 작은 공급사에서는 앞 등급이 `room`을 다 쓰면 뒤 등급의 칸이 0이 된다. 칸이 0인 등급은 자기 몫을 보장받지 못하고 공용 칸만 쓴다. 기동 때 공급사마다 이 값을 계산해, 몫이 0보다 큰데 칸이 0인 등급이 있으면 경고 로그를 한 번 남긴다. S2는 `application.yml`에 `metasearchlayer.budget.checkout-floor-by-supplier.S2: 1`을 두어 `DETAIL` 칸을 1로 만든다(위 표의 셋째 줄). 파일을 고치는 것은 구현 작업이 한다.
 
 **1단계 7절의 한계 "`checkoutFloor ≥ burst`"의 결정.** 거부하지 않고 `capC = min(checkoutFloor, burst − 1)`로 줄인다. 이유: 실효 한도가 내려가면 `burst`가 실행 중에 작아진다(3.3절). 기동 때 맞던 설정이 실행 중에 어긋나는 것을 거부로 다룰 수 없다. 줄여도 `CHECKOUT`은 모든 칸에서 가져갈 수 있으므로(1.1절) 결제 확인이 막히지는 않고, 남겨 두는 양만 줄어든다.
 
@@ -282,6 +282,21 @@ sealed interface LimitSignal {
   4. `lowered = 1`이면 상태 변경 로그 `[budget] 실효 한도 하향: sid= from= to=`를 남기고, 바닥에 닿았으면 `[budget] 실효 한도 바닥: sid= permits=`를 남긴다.
 - 차단 중에는 모든 등급의 `tryAcquire`가 false다(3.1절 6단계). 부르는 쪽에는 `NoBudget`으로 보인다.
 
+**`BACKGROUND` 몫을 다른 모듈이 읽는 방법 (2단계).** 수집 일정(07 문서)은 갱신 빈도를 나누려면 공급사마다 `BACKGROUND`가 초당 얼마를 받는지 알아야 한다. 1단계에서는 `app.sync`가 1절의 식을 복사해 계산했다. 2단계는 식을 `app.budget`에만 두고, 읽기 전용 인터페이스로 내준다. 공급사를 부르지도 예산을 쓰지도 않으므로 `BudgetClient`와 나눈다.
+
+```kotlin
+/** app.budget에 둔다. 예산을 쓰지 않고 읽기만 한다. */
+interface BudgetReader {
+    /** 지금 실효 한도에서 BACKGROUND 칸에 채워지는 속도(초당 토큰). = ratePerSec(effectivePermits) × backgroundShare */
+    fun backgroundRatePerSec(supplierId: SupplierId): Double
+}
+```
+
+- 실효 한도는 Redis 해시의 `effectivePermits`를 `HGET`으로 읽는다. 키나 필드가 없으면 능력 선언의 `permits`를 쓴다. Lua를 실행하지 않으므로 회복(3.3절)이 아직 반영되지 않은 값일 수 있다. 일정 계산의 주기(초 단위) 안의 차이라 받아들인다.
+- `ratePerSec`은 1절의 식을 Lua와 같은 Kotlin 코드(`BudgetParams`)로 계산한다. 차단 중(`blockedUntilMs > now`, 시각은 `app`의 시계)이면 0을 돌려준다.
+- 공용 칸으로 넘쳐 `BACKGROUND`가 더 받는 몫은 넣지 않는다. 보장된 양만 내준다.
+- Redis에 닿지 않으면 능력 선언의 `permits`로 계산한 값을 돌려주고 경고 로그를 남긴다. 예외를 던지지 않는다.
+
 **임대 폐기의 범위.** 2-3이 버리는 것은 보고한 인스턴스의 임대다. 다른 인스턴스는 임대가 끝날 때까지(최대 `lease-ttl-ms`, `windowAligned`면 구간 경계까지) 남은 임대로 호출할 수 있다. 3.2절 3단계가 Redis의 토큰을 0으로 만들어 새 임대는 나가지 않는다. 다른 인스턴스에 즉시 알리는 방법은 다중 인스턴스를 재는 3단계(L4)에서 필요가 드러나면 정한다. 2단계 실험은 인스턴스 하나라 영향이 없다.
 
 ## 5. 게이트웨이
@@ -423,6 +438,7 @@ object BrowseMarker {
 | L7 | L6에서 Redis에 닿지 않음 | 임대는 버려짐. 예외 없음. 경고 로그 |
 | L8 | `DETAIL`, `LIST_WAIT`를 두 번 부름 | 부를 때마다 Lua를 `want = 1`로 실행. 예외 없음 |
 | L9 | `report(Blocked(until))` | Lua에 `untilMs = until`의 epoch 밀리초가 넘어감. `until`이 null이면 0 |
+| L10 | `BudgetReader.backgroundRatePerSec`: 빈 키, 실효 한도를 반으로 낮춘 키, 차단 중인 키, Redis에 닿지 않음 | S1에서 각각 `9.83 × 0.85`, 낮춘 한도로 계산한 값 × 0.85, 0, `9.83 × 0.85`. 예외 없음 |
 
 게이트웨이 (어댑터와 `BudgetClient`를 가짜로 바꿔서):
 
