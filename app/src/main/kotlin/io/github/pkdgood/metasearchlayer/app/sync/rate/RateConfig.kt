@@ -2,8 +2,8 @@ package io.github.pkdgood.metasearchlayer.app.sync.rate
 
 import io.github.pkdgood.metasearchlayer.app.gateway.SupplierGateway
 import io.github.pkdgood.metasearchlayer.app.sync.ChangeRates
+import io.github.pkdgood.metasearchlayer.app.sync.SyncProperties
 import io.micrometer.core.instrument.MeterRegistry
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -20,8 +20,8 @@ class RateConfig {
         redis: StringRedisTemplate,
         clock: Clock,
         props: RateProperties,
-        @Value("\${metasearchlayer.sync.seen-ttl-ms:604800000}") seenTtlMs: Long,
-    ): RateStats = RedisRateStats(redis, clock, props.maxIntervals, Duration.ofMillis(seenTtlMs))
+        sync: SyncProperties,
+    ): RateStats = RedisRateStats(redis, clock, props.maxIntervals, Duration.ofMillis(sync.seenTtlMs))
 
     @Bean
     fun rateEstimator(

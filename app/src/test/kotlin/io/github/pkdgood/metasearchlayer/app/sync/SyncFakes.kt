@@ -1,5 +1,6 @@
 package io.github.pkdgood.metasearchlayer.app.sync
 
+import io.github.pkdgood.metasearchlayer.app.budget.BudgetReader
 import io.github.pkdgood.metasearchlayer.app.gateway.GatewayResult
 import io.github.pkdgood.metasearchlayer.app.gateway.SupplierGateway
 import io.github.pkdgood.metasearchlayer.app.projector.ObservationPublisher
@@ -120,3 +121,25 @@ fun properties(region: RegionId, count: Int, suppliers: List<SupplierId>, prefix
     (0 until count).map {
         PropertyInfo(PropertyId("$prefix%05d".format(it)), "n$it", region, 3, 4.0, it, suppliers)
     }
+
+/** 일정 계산이 읽는 BACKGROUND 몫(초당 토큰). 기본 8.36은 S1의 9.83 x 0.85다. */
+class FakeBudgetReader(var ratePerSec: Double = 8.36) : BudgetReader {
+    override fun backgroundRatePerSec(supplierId: SupplierId): Double = ratePerSec
+}
+
+/** 조합마다 정해 둔 수요를 돌려준다. 정하지 않은 조합은 수요가 없다. */
+class FakeDemandSignals(var byStay: Map<String, StayDemand> = emptyMap()) : DemandSignals {
+    override fun record(clientId: String, channel: DemandChannel, stay: StayQuery, regionId: RegionId?, propertyIds: List<PropertyId>) =
+        Unit
+
+    override fun read(stay: StayQuery): StayDemand = byStay[stay.key] ?: StayDemand(emptyMap(), emptyMap())
+}
+
+/** 숙소마다 정해 둔 변경 빈도(초당)를 돌려준다. 정하지 않은 숙소는 [default]다. */
+class FakeChangeRates(var default: Double = 1.0 / 3600, var byProperty: Map<PropertyId, Double> = emptyMap()) : ChangeRates {
+    override fun perSec(supplierId: SupplierId, propertyId: PropertyId, stay: StayQuery): Double =
+        byProperty[propertyId] ?: default
+
+    override fun perSecMany(supplierId: SupplierId, stay: StayQuery, propertyIds: List<PropertyId>): Map<PropertyId, Double> =
+        propertyIds.associateWith { perSec(supplierId, it, stay) }
+}

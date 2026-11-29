@@ -30,13 +30,17 @@ class CellFetcher(
     private val publisher: ObservationPublisher,
     private val meters: MeterRegistry,
     private val timeout: Duration,
+    private val latency: LatencyRecorder = LatencyRecorder { _, _ -> },
 ) {
     private val log = LoggerFactory.getLogger(CellFetcher::class.java)
 
     fun fetch(supplierId: SupplierId, stay: StayQuery, propertyIds: List<PropertyId>): FetchOutcome {
         for (rateType in gateway.capabilities(supplierId).rateTypes) {
             val request = RateRequest(stay, propertyIds, rateType, ObservationSource.SYNC, timeout)
+            val startedAt = System.nanoTime()
             val result = gateway.fetchRates(supplierId, request, BudgetClass.BACKGROUND)
+            // 예산이 없어 공급사를 부르지 않은 시도는 호출 시간에 넣지 않는다(07 문서 11절).
+            if (result != GatewayResult.NoBudget) latency.record(supplierId, (System.nanoTime() - startedAt) / 1_000_000.0)
             record(supplierId, result, propertyIds.size)
             when (result) {
                 is GatewayResult.Ok ->

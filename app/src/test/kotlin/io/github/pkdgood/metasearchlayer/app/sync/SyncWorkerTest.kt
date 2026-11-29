@@ -36,7 +36,10 @@ class SyncWorkerTest(
     /** 숙소 [count]개를 모두 지금 마감으로 items에 넣는다. 일정 계산 결과(Y1)와 같다. */
     private fun seedItems(count: Int, props: SyncProperties = SyncProperties()) {
         val catalog = FakeCatalog(mapOf(region to properties(region, count, listOf(sid))))
-        UniformScheduler(redis, queue, FakeSeenStays(listOf(region to STAY)), catalog, FakePriceStore(), gateway, props, clock, "test")
+        UniformScheduler(
+            redis, queue, FakeSeenStays(listOf(region to STAY)), catalog, FakePriceStore(), gateway,
+            FakeBudgetReader(), FakeDemandSignals(), FakeChangeRates(), props, clock, "test",
+        )
             .runOnce(sid)
     }
 

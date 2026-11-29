@@ -1,6 +1,7 @@
 package io.github.pkdgood.metasearchlayer.app.sync
 
 import io.github.pkdgood.metasearchlayer.app.adapter.registry.AdapterRegistry
+import io.github.pkdgood.metasearchlayer.app.budget.BudgetReader
 import io.github.pkdgood.metasearchlayer.app.gateway.SupplierGateway
 import io.github.pkdgood.metasearchlayer.app.projector.ObservationPublisher
 import io.github.pkdgood.metasearchlayer.app.store.PriceStore
@@ -31,18 +32,23 @@ class SyncConfig {
         meters: MeterRegistry,
         registry: AdapterRegistry,
         gateway: SupplierGateway,
+        budget: BudgetReader,
+        demand: DemandSignals,
+        changeRates: ChangeRates,
         publisher: ObservationPublisher,
         store: PriceStore,
         catalog: Catalog,
         @Value("\${metasearchlayer.gateway.timeout-ms:5000}") timeoutMs: Long,
     ): SyncEngine {
         val queue = SyncQueue(redis)
-        val fetcher = CellFetcher(gateway, publisher, meters, Duration.ofMillis(timeoutMs))
+        val sizer = WorkerSizer(props, budget::backgroundRatePerSec, meters)
+        val fetcher = CellFetcher(gateway, publisher, meters, Duration.ofMillis(timeoutMs), sizer)
         return SyncEngine(
             registry.supplierIds(),
-            UniformScheduler(redis, queue, seen, catalog, store, gateway, props, clock),
+            UniformScheduler(redis, queue, seen, catalog, store, gateway, budget, demand, changeRates, props, clock, meters = meters),
             SyncWorker(queue, fetcher, gateway, props, clock),
             props,
+            sizer,
         )
     }
 

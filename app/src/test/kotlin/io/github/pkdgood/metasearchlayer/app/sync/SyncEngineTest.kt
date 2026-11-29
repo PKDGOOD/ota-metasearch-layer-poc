@@ -27,20 +27,22 @@ import java.util.UUID
 class SyncEngineTest(
     @Autowired private val redis: StringRedisTemplate,
 ) : IntegrationTestBase() {
-    @Test
-    fun `일정 계산과 워커가 함께 돌아 조회된 조합의 숙소를 수집한다`() {
+    private fun runEngine(props: SyncProperties): Pair<FakePublisher, WorkerSizer> {
         val clock = Clock.systemUTC()
         val sid = SupplierId("S-${UUID.randomUUID()}")
         val region = RegionId("rg-${UUID.randomUUID()}")
         val stay = StayQuery(LocalDate.now(clock).plusDays(30), 1, Occupancy(2, 0))
-        val props = SyncProperties(workers = 2, scheduleIntervalMs = 100)
         val gateway = FakeGateway()
         val publisher = FakePublisher()
         val queue = SyncQueue(redis)
         val catalog = FakeCatalog(mapOf(region to properties(region, 5, listOf(sid))))
-        val scheduler = UniformScheduler(redis, queue, FakeSeenStays(listOf(region to stay)), catalog, FakePriceStore(), gateway, props, clock)
-        val fetcher = CellFetcher(gateway, publisher, SimpleMeterRegistry(), Duration.ofSeconds(5))
-        val engine = SyncEngine(listOf(sid), scheduler, SyncWorker(queue, fetcher, gateway, props, clock), props)
+        val scheduler = UniformScheduler(
+            redis, queue, FakeSeenStays(listOf(region to stay)), catalog, FakePriceStore(), gateway,
+            FakeBudgetReader(), FakeDemandSignals(), FakeChangeRates(), props, clock,
+        )
+        val sizer = WorkerSizer(props, { 8.0 })
+        val fetcher = CellFetcher(gateway, publisher, SimpleMeterRegistry(), Duration.ofSeconds(5), sizer)
+        val engine = SyncEngine(listOf(sid), scheduler, SyncWorker(queue, fetcher, gateway, props, clock), props, sizer)
 
         engine.start()
         try {
@@ -48,8 +50,22 @@ class SyncEngineTest(
         } finally {
             engine.stop()
         }
+        return publisher to sizer
+    }
+
+    @Test
+    fun `일정 계산과 워커가 함께 돌아 조회된 조합의 숙소를 수집한다`() {
+        val (publisher, _) = runEngine(SyncProperties(workers = 2, scheduleIntervalMs = 100))
 
         assertThat(publisher.published.map { it.propertyId.value }.toSet()).hasSize(5)
+    }
+
+    @Test
+    fun `워커 수를 자동으로 두면 정한 수의 워커가 수집한다`() {
+        val (publisher, sizer) = runEngine(SyncProperties(workers = 0, workersMax = 6, scheduleIntervalMs = 100))
+
+        assertThat(publisher.published.map { it.propertyId.value }.toSet()).hasSize(5)
+        assertThat(sizer.loopCount).isEqualTo(6)
     }
 }
 
@@ -90,6 +106,9 @@ class SyncConfigTest {
         runner
             .withBean(AdapterRegistry::class.java, { registry })
             .withBean(io.github.pkdgood.metasearchlayer.app.gateway.SupplierGateway::class.java, { FakeGateway() })
+            .withBean(io.github.pkdgood.metasearchlayer.app.budget.BudgetReader::class.java, { FakeBudgetReader() })
+            .withBean(DemandSignals::class.java, { FakeDemandSignals() })
+            .withBean(ChangeRates::class.java, { FakeChangeRates() })
             .withBean(io.github.pkdgood.metasearchlayer.app.projector.ObservationPublisher::class.java, { FakePublisher() })
             .withBean(io.github.pkdgood.metasearchlayer.app.store.PriceStore::class.java, { FakePriceStore() })
             .withBean(io.github.pkdgood.metasearchlayer.core.model.Catalog::class.java, { FakeCatalog(emptyMap()) })
