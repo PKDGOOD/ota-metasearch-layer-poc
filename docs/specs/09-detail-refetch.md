@@ -95,32 +95,62 @@ interface ChangeRates {
 **Redis 키.**
 
 ```
-flight:{<pid>}:<sid>:<stayKey>     string  "<startedAtMs>|<state>"   state = RUNNING | DONE | FAILED
+flight:{<pid>}:<sid>:<stayKey>     string  "<state>|<token>|<startedAtMs>|<endedAtMs>|<reason>"
+                                           state = RUNNING | DONE | FAILED
+                                           reason = NO_BUDGET | THROTTLED | FAILED (FAILED일 때만. 아니면 "-")
+                                           endedAtMs = RUNNING이면 "-"
 ```
 
 | 상태 | 언제 | TTL |
 | --- | --- | --- |
-| `RUNNING` | 재조회를 시작할 때 `SET NX` | `fetch-timeout-ms + wait-cap-ms` |
+| `RUNNING` | 재조회를 시작할 때 `SET NX`. 끝날 때까지 소유자가 연장 | `metasearchlayer.detail.flight-lease-ms`(기본 2000) |
 | `DONE` | 결과가 `REFRESHED` | `wait-cap-ms` |
 | `FAILED` | 결과가 `NO_BUDGET`, `THROTTLED`, `FAILED` | `wait-cap-ms` |
 
-`startedAtMs`는 키를 잡은 인스턴스의 시계(`Clock`)로 잰 시작 시각이다.
+- `token`은 키를 잡은 실행마다 새로 만든 값(인스턴스 ID와 UUID)이다. 키의 소유자를 가린다.
+- `startedAtMs`, `endedAtMs`는 키를 잡은 인스턴스의 시계(`Clock`)로 잰 시각이다.
+- `DONE`은 소유자가 결과를 발행했고, 3절의 반영 확인(버전 비교)을 마쳤거나 그 확인의 상한에 닿았다는 뜻이다.
+
+**임대.** `RUNNING`의 TTL은 짧게 두고 소유자가 연장한다. 재조회 한 번의 수명(실행기 대기열, 호출 최대 `fetch-timeout-ms`, 발행 최대 `publish-timeout-ms`(05 문서 3절), 반영 확인 최대 `wait-cap-ms`)은 기본값으로 10초를 넘을 수 있고 대기열에서 얼마나 머물지는 정해져 있지 않아, 고정 TTL로는 위를 막을 수 없기 때문이다.
+
+- 소유자는 키를 잡은 때부터 끝낼 때까지 `flight-lease-ms ÷ 3`마다 `detail_flight_renew.lua`로 연장한다.
+- 끝낼 때는 `detail_flight_finish.lua`로 상태를 바꾼다.
+- 두 스크립트 모두 키의 `token`이 자기 것일 때만 쓴다. 키가 사라졌거나 남이 다시 잡았으면 0을 돌려주고 아무것도 바꾸지 않는다.
+- 연장에 실패한 실행은 아직 게이트웨이를 부르기 전이면 부르지 않고 `FAILED`로 끝낸다(합류한 이 인스턴스의 요청에도 `FAILED`). 이미 불렀다면 받은 결과는 발행하되 키는 건드리지 않는다. 원래 실행이 늦게 끝나도 새로 잡은 실행의 상태를 덮어쓰지 않는다.
+- 소유 인스턴스가 죽으면 연장이 멈추고 `flight-lease-ms` 뒤 키가 사라져 다른 요청이 다시 잡을 수 있다.
+
+```
+detail_flight_renew.lua
+  KEYS[1] = flight:{<pid>}:<sid>:<stayKey>
+  ARGV[1] = token
+  ARGV[2] = leaseMs
+  반환: 1(연장함) | 0(키가 없거나 token이 다름)
+
+detail_flight_finish.lua
+  KEYS[1] = flight:{<pid>}:<sid>:<stayKey>
+  ARGV[1] = token
+  ARGV[2] = 새 값 ("DONE|..." 또는 "FAILED|...")
+  ARGV[3] = ttlMs
+  반환: 1(바꿈) | 0(키가 없거나 token이 다름)
+```
 
 순서:
 
 1. 이 인스턴스의 진행 중 표(`ConcurrentHashMap<(pid, sid, stayKey), CompletableFuture<결과>>`)에 있으면 그 `CompletableFuture`를 기다린다.
 2. 없으면 `flight:` 키를 `SET NX`로 잡는다. 잡으면 재조회를 시작하고 표에 넣는다. 끝나면 키의 상태를 바꾸고 표에서 뺀다.
-3. 못 잡으면 다른 인스턴스(또는 끝난 지 얼마 안 된 재조회)의 것이다. 새로 부르지 않고 `reflect-poll-ms`마다 저장값과 키를 읽는다.
-   - 저장값의 모든 요금 유형 `requestedAt`이 키의 `startedAtMs` 이상이면 `REFRESHED`로 끝낸다.
-   - 키가 `FAILED`거나 사라졌으면 `FAILED`로 끝낸다.
+3. 못 잡으면 다른 인스턴스(또는 끝난 지 얼마 안 된 재조회)의 것이다. 새로 부르지 않고 `reflect-poll-ms`마다 키를 읽는다.
+   - 키가 `DONE`이면 `REFRESHED`로 끝낸다.
+   - 키가 `FAILED`면 키의 `reason`(`NO_BUDGET`, `THROTTLED`, `FAILED`)으로 끝낸다. 키가 사라졌으면 `FAILED`.
    - 상한에 닿으면 `TIMED_OUT`.
+
+   완료를 저장값의 변화(`requestedAt`이 `startedAtMs` 이상)로 알아보지 않는다. 공급사가 바뀌지 않은 값을 같은 버전으로 답하면 `store_put`이 그 관측을 건너뛰어(05 문서 5절) 저장값이 그대로 남고, 합류한 쪽은 성공한 재조회를 알아볼 수 없기 때문이다. 버전 비교로 반영을 확인하는 것은 발행한 버전을 아는 소유자뿐이고, 합류한 쪽은 소유자가 키에 쓴 결과를 따른다.
 
 규칙:
 
 - 합류한 요청은 클라이언트별 상한을 쓰지 않는다(5절). 호출을 늘리지 않기 때문이다.
 - 등급이 다른 요청끼리도 합친다. 결제 확인의 전체 재조회(`CHECKOUT`)가 진행 중인 상세 재조회(`DETAIL`)에 합류할 수 있고 그 반대도 된다.
-- 설계는 `flight:` 키의 TTL을 상한 시간으로 적었다. 이 문서는 `RUNNING`의 TTL을 `fetch-timeout-ms + wait-cap-ms`로 정한다. 공급사 응답이 상한보다 늦을 때(S1의 p99는 3초) TTL이 먼저 끝나면 같은 대상을 또 묻게 되기 때문이다. 끝난 뒤 `wait-cap-ms` 동안 키를 남기는 것은, 반영되기 전에 도착한 요청이 저장값을 낡았다고 판단해 또 묻는 것을 막기 위해서다.
-- `DONE` 키가 남아 있는 동안 도착한 요청은 2절에서 이미 새 값을 보고 대상에서 빠지거나, 아직 반영 전이면 3의 규칙으로 기다린다. 어느 쪽이든 새 호출이 없다.
+- 설계는 `flight:` 키의 TTL을 상한 시간으로 적었다. 이 문서는 `RUNNING`을 소유자가 연장하는 임대로 둔다(위 "임대"). 공급사 응답이 상한보다 늦을 때(S1의 p99는 3초) 키가 먼저 사라지면 같은 대상을 또 묻게 되기 때문이다. 끝난 뒤 `wait-cap-ms` 동안 키를 남기는 것은, 반영되기 전에 도착한 요청이 저장값을 낡았다고 판단해 또 묻는 것을 막기 위해서다.
+- `DONE` 키가 남아 있는 동안 도착한 요청은 2절에서 이미 새 값을 보고 대상에서 빠지거나, 아직 반영 전이면 3의 규칙대로 키의 `DONE`을 보고 곧바로 `REFRESHED`로 끝낸다. 어느 쪽이든 새 호출이 없다.
 - 끼워 실은 숙소에는 `flight:` 키를 두지 않는다. 그 숙소의 상세가 같은 때 열리면 따로 물을 수 있다. 드물고, 키를 늘리면 끼워 싣기가 합치기와 얽힌다.
 - Redis에 닿지 않아 키를 잡지 못하면 재조회를 시작하지 않고 `FAILED`로 저장값을 싣는다. 이때는 저장소도 같은 Redis라 대개 503이 먼저 난다.
 
@@ -205,10 +235,13 @@ enum class RefetchOutcome { NOT_NEEDED, REFRESHED, TIMED_OUT, NO_BUDGET, THROTTL
 
 | 이름 | 종류 | 라벨 | 뜻 |
 | --- | --- | --- | --- |
-| `metasearchlayer_detail_refetch_total` | counter | `sid`, `class`(`DETAIL`, `CHECKOUT`), `outcome`(`RefetchOutcome`), `joined`(`true`, `false`) | 공급사별 판단과 재조회의 결과. 상세 재조회율(설계 3.3) = `outcome != NOT_NEEDED`이고 `joined = false`인 것 ÷ `class = DETAIL` 전체 |
+| `metasearchlayer_detail_requests_total` | counter | `called`(`true`, `false`) | 상세 요청(`DetailService.detail`) 수. 그 요청이 시작한 재조회 중 하나라도 게이트웨이에서 `NoBudget`이 아닌 결과를 받았으면(어댑터까지 갔으면) `called = true`. 합류만 한 요청, `CLIENT_CAP`, `NO_BUDGET`은 `false`. 결제 확인의 `refreshAll`은 세지 않는다 |
+| `metasearchlayer_detail_refetch_total` | counter | `sid`, `class`(`DETAIL`, `CHECKOUT`), `outcome`(`RefetchOutcome`), `joined`(`true`, `false`) | 공급사별 판단과 재조회의 결과. 원인 분석용이고 재조회율 계산에는 쓰지 않는다 |
 | `metasearchlayer_detail_refetch_wait_seconds` | histogram | - | 재조회가 있었던 상세 요청이 기다린 시간 |
 | `metasearchlayer_detail_piggyback_items` | histogram | `sid` | 재조회 호출 하나에 끼워 실은 숙소 수 |
 | `metasearchlayer_detail_client_capped_total` | counter | - | 클라이언트별 상한에 걸린 요청 |
+
+상세 재조회율(설계 3.3, "상세 조회 중 공급사를 다시 부른 비율") = `metasearchlayer_detail_requests_total{called="true"}` ÷ `metasearchlayer_detail_requests_total` 전체. 요청 단위로 세므로 공급사 수에 따라 가중되지 않고, `CHECKOUT` 등급의 재조회는 분자와 분모 어디에도 들어가지 않는다.
 
 상세 응답 시간 `metasearchlayer_detail_seconds`는 06 문서 4절.
 
@@ -224,6 +257,7 @@ metasearchlayer:
     refetch-threads: 32
     piggyback-max: 49
     client-refetch-per-minute: 20
+    flight-lease-ms: 2000
 ```
 
 초안 값들(`recheck-threshold`, `wait-cap-ms`, `piggyback-max`, `client-refetch-per-minute`)은 실험 A5(3단계)와 2단계 실험에서 바꿔 가며 잰다. 설계 3.13의 실험 설정 `detail: { recheck_threshold, wait_cap, repoll }` 중 앞의 둘이 이 설정으로 간다. `repoll`(30초)은 부하 스크립트의 값이다.
@@ -270,10 +304,14 @@ metasearchlayer:
 | # | 상황 | 기대 |
 | --- | --- | --- |
 | K17 | 같은 대상에 동시 요청 1,000개 | 게이트웨이 호출이 요금 유형 수만큼. 1,000개 모두 같은 `refetch`와 같은 값 |
-| K18 | 다른 인스턴스가 잡은 `RUNNING` 키만 있고 그 뒤 저장값이 새로 반영됨 | 게이트웨이 호출 0. `REFRESHED` |
-| K19 | 다른 인스턴스의 키가 `FAILED`로 바뀜 | 다음 확인에서 곧바로 돌아옴. `FAILED`, 저장값 |
-| K20 | `DONE` 키가 남았고 저장값은 아직 반영 전 | 게이트웨이 호출 0. 반영되면 `REFRESHED` |
+| K18 | 다른 인스턴스가 잡은 `RUNNING` 키가 `DONE`으로 바뀜. 공급사가 같은 버전으로 답해 저장값은 그대로 | 게이트웨이 호출 0. `REFRESHED` |
+| K19 | 다른 인스턴스의 키가 `FAILED`(`reason` `NO_BUDGET`)로 바뀜 | 다음 확인에서 곧바로 돌아옴. `NO_BUDGET`, 저장값 |
+| K20 | `DONE` 키가 남았고 저장값은 아직 반영 전 | 게이트웨이 호출 0. `REFRESHED` |
 | K21 | 상세 재조회 중에 같은 대상의 `refreshAll` | 게이트웨이 호출이 늘지 않음 |
+| K34 | 소유자의 실행이 `flight-lease-ms`의 몇 배 걸림(대기열과 느린 호출) | 연장으로 키가 남아 있음. 다른 인스턴스가 새로 부르지 않음 |
+| K35 | 연장이 끊긴 뒤 다른 실행이 키를 다시 잡았고, 원래 실행이 늦게 끝남 | `detail_flight_finish.lua`가 0. 새 실행의 키가 그대로 |
+| K36 | 대기열에서 꺼냈을 때 연장에 실패 | 게이트웨이 호출 0. `FAILED` |
+| K37 | 상세 요청 셋: 하나는 재조회해 공급사를 부름, 하나는 합류, 하나는 `NO_BUDGET` | `detail_requests_total{called=true}` 1, 전체 3. `refreshAll`은 세지 않음 |
 
 끼워 싣기 (2-17):
 
@@ -301,7 +339,7 @@ metasearchlayer:
 
 | 설계 | 이 문서 | 이유 |
 | --- | --- | --- |
-| `flight:` 키의 TTL은 상한 시간 (3.6) | `RUNNING`은 `fetch-timeout-ms + wait-cap-ms`, 끝난 뒤 `wait-cap-ms` 동안 상태를 남김 | 4절. 공급사가 상한보다 늦을 때 같은 대상을 다시 묻지 않게 |
+| `flight:` 키의 TTL은 상한 시간 (3.6) | `RUNNING`은 소유자 확인과 함께 연장하는 임대, 끝난 뒤 `wait-cap-ms` 동안 결과를 남김. 합류한 쪽은 저장값이 아니라 키의 결과로 완료를 앎 | 4절. 공급사가 상한보다 늦을 때 같은 대상을 다시 묻지 않고, 같은 버전 응답에서도 합류한 쪽이 완료를 알게 |
 | Kafka 중단 시 받은 값을 그 요청에만 씀 (EC-13) | 2단계에서는 저장값으로 답함 | 3절. 3단계 E3에서 더한다 |
 | 클라이언트별 분당 "재조회 유발 수" (3.9) | 새 재조회를 시작하는 요청 하나를 1로 셈. 합류와 결제 확인의 전체 재조회는 세지 않음 | 5절. 호출을 늘리는 것만 막는다 |
 | 끼워 싣는 수는 측정으로 정함 (3.9) | 초안 기본값 49로 시작하고 설정으로 바꿈 | 2단계 실험에서 잰다 |
