@@ -4,7 +4,15 @@ import io.github.pkdgood.metasearchlayer.lab.audit.AuditLog
 import io.github.pkdgood.metasearchlayer.lab.audit.GroundTruth
 import io.github.pkdgood.metasearchlayer.lab.audit.Judge
 import io.github.pkdgood.metasearchlayer.lab.audit.JudgeConfig
-import io.github.pkdgood.metasearchlayer.lab.audit.LegacyModel
+import io.github.pkdgood.metasearchlayer.lab.audit.PolicyLookup
+import io.github.pkdgood.metasearchlayer.lab.audit.SupplierTargets
+import io.github.pkdgood.metasearchlayer.lab.audit.TheoryInputs
+import io.github.pkdgood.metasearchlayer.lab.audit.TheorySource
+import io.github.pkdgood.metasearchlayer.core.seed.SeedCatalog
+import io.github.pkdgood.metasearchlayer.core.seed.SeedConfig
+import io.github.pkdgood.metasearchlayer.core.seed.SupplierSeed
+import io.github.pkdgood.metasearchlayer.core.model.SupplierId
+import io.github.pkdgood.metasearchlayer.lab.audit.ChangeModel
 import io.github.pkdgood.metasearchlayer.lab.audit.Summary
 import tools.jackson.databind.json.JsonMapper
 import tools.jackson.databind.SerializationFeature
@@ -30,6 +38,12 @@ class LabRun(
     private val commands: CommandRunner,
     private val resultsRoot: Path = repoRoot.resolve("results"),
     private val zone: ZoneId = ZoneId.systemDefault(),
+    /** 이론 한계(08 문서 6.1)의 정책 구현. `core.policy`의 구현을 이름으로 찾는다. null이면 이론 한계 값은 null이고 `note`에 이유를 적는다 */
+    private val policies: PolicyLookup? = null,
+    /** 정책의 `maxRate`는 `1000 ÷ min-period-ms`다. 앱 기본값 10000(07 문서 9절) */
+    private val minPeriodMs: Long = 10_000,
+    /** 수요의 반감기(앱 설정 `metasearchlayer.sync.demand.half-life-ms`의 기본 30분) */
+    private val demandHalfLifeMs: Long = 1_800_000,
 ) {
     private val mapper: JsonMapper = JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build()
 
@@ -66,7 +80,7 @@ class LabRun(
             steps.warm(scenario)
             val limits = profiles.values.map { it.limit }
             stage = "6단계: 부하"
-            val window = steps.runLoad(scenario, limits, resultDir)
+            val window = steps.runLoad(scenario, limits, resultDir, profiles.values.map { it.share })
             stage = "7단계: 수집"
             val collected = steps.collect(scenario, window)
             stage = "8단계: 사후 대조와 기록"
@@ -116,13 +130,58 @@ class LabRun(
             asserts = s.assert,
             limits = profiles.mapValues { it.value.limit },
             shares = profiles.mapValues { it.value.share },
-            legacyModel = LegacyModel(s.legacyModel.callsPerListPage, s.legacyModel.cacheHit),
+            legacyModel = s.legacy(profiles.values.map { it.share }),
             storeMemoryCapMb = s.storeMemoryCapMb,
             propertiesPerRegion = s.data.properties.toDouble() / s.data.regions,
             avgNights = universe.map { it.nights }.average(),
             outages = steps.outageRanges(s, window).size,
+            directI4Suppliers = profiles.filterValues { !it.pinsPriceCheck }.keys,
+            limitDrops = limitDrops(s, profiles),
+            blockingSuppliers = profiles.filterValues { it.blocks }.keys,
+            theory = theory(s, profiles, window, collected),
         )
         return Judge.judge(config, log, collected.metrics, truth)
+    }
+
+    /** 공급사마다 `faults`가 `limitPermits`를 직전 값보다 낮추는 횟수(I2의 `k`). 처음 값은 프로필(과 `supplierOverrides`)의 `permits`다. */
+    fun limitDrops(s: Scenario, profiles: Map<String, SupplierProfile>): Map<String, Int> =
+        profiles.mapValues { (sid, profile) ->
+            var current = profile.limit.permits.toDouble()
+            var drops = 0
+            s.faults.filter { it.supplier == sid }.sortedBy { it.atMs }.forEach { f ->
+                (f.set["limitPermits"] as? Number)?.toDouble()?.let { next ->
+                    if (next < current) drops++
+                    current = next
+                }
+            }
+            drops
+        }
+
+    /** 이론 한계의 입력(08 문서 6.1). 스냅샷이나 정책 구현이 없으면 값은 null이고 이유가 `note`에 남는다. */
+    private fun theory(s: Scenario, profiles: Map<String, SupplierProfile>, window: LoadWindow, collected: Collected): TheorySource {
+        val snapshot = collected.redisSnapshot ?: return TheorySource.Unavailable("seen:stays를 읽지 못함: ${collected.redisSnapshotNote}")
+        val lookup = policies ?: return TheorySource.Unavailable("정책 구현(core.policy)이 연결되지 않음")
+        val catalog = SeedCatalog(
+            SeedConfig(
+                seed = s.seed, properties = s.data.properties, regions = s.data.regions, days = s.data.days,
+                losRuleRatio = s.data.losRuleRatio, suppliers = profiles.values.map { SupplierSeed(SupplierId(it.id), it.share) },
+            ),
+        )
+        val durationMs = window.endMs - window.startMs
+        val baseRates = profiles.mapNotNull { (sid, p) ->
+            val raw = p.changeRatePerHour ?: return@mapNotNull null
+            val changes = s.faults.filter { it.supplier == sid && it.set["changeRateMultiplier"] is Number }
+                .map { it.atMs to (it.set["changeRateMultiplier"] as Number).toDouble() }
+            sid to raw * ChangeModel.weightedMultiplier(p.changeRateMultiplier, changes, durationMs)
+        }.toMap()
+        val missing = profiles.keys - baseRates.keys
+        if (missing.isNotEmpty()) return TheorySource.Unavailable("프로필에 changeRatePerHour가 없는 공급사: $missing")
+        val targets = TheoryInputs(catalog, demandHalfLifeMs, s.prices.skew).build(snapshot, baseRates, window.endMs)
+        val s2 = collected.metrics.stage2
+        return TheorySource.Inputs(
+            targets = targets.mapValues { (sid, list) -> SupplierTargets(list, s2.syncObservationRate[sid] ?: 0.0, s2.syncTargets[sid]) },
+            policies = lookup, runningPolicy = s.sync.policy, maxRate = 1000.0 / minPeriodMs,
+        )
     }
 
     /** 8단계의 기록 부분: 결과 디렉터리에 파일을 쓴다. `k6-summary.json`은 6단계가 이미 썼다. */
@@ -131,6 +190,7 @@ class LabRun(
         Files.writeString(dir.resolve("summary.json"), mapper.writeValueAsString(summary))
         Files.write(dir.resolve("audit-events.jsonl"), collected.auditLines)
         Files.writeString(dir.resolve("metrics.json"), mapper.writeValueAsString(collected.metrics))
+        collected.redisSnapshot?.let { Files.writeString(dir.resolve("redis-snapshot.json"), mapper.writeValueAsString(it)) }
         Files.writeString(dir.resolve("environment.json"), mapper.writeValueAsString(environment()))
     }
 

@@ -1,5 +1,7 @@
 package io.github.pkdgood.metasearchlayer.lab.audit
 
+import kotlin.math.roundToLong
+
 /** 판정에 필요한 설정. 실험 설정과 공급사 프로필에서 만든다. */
 data class JudgeConfig(
     val name: String,
@@ -20,7 +22,29 @@ data class JudgeConfig(
     val checkoutTimeoutMs: Long = 5_000,
     /** 이보다 적은 커버리지 스냅샷으로는 Q1을 판정하지 않는다(08 문서 7절) */
     val minCoverageSnapshots: Int = 30,
+    /** 2단계. 가격 확인 결과를 고정하지 않아 I4를 정답과 직접 비교하는 공급사(방언 B). 비면 1단계 방식 */
+    val directI4Suppliers: Set<String> = emptySet(),
+    /** 2단계. 공급사 -> `faults`가 `limitPermits`를 직전 값보다 낮추는 횟수(I2의 `k`) */
+    val limitDrops: Map<String, Int> = emptyMap(),
+    /** 2단계. 한도를 넘으면 차단하는 공급사(프로필에 `limit.blockFor`) */
+    val blockingSuppliers: Set<String> = emptySet(),
+    /** 2단계. U1과 U4를 판정하는 최소 표본(08 문서 6.4) */
+    val minExperienceSamples: Int = 30,
+    /** 2단계 이론 한계의 입력. null이면 1단계 방식의 `theoreticalFreshness`만 낸다 */
+    val theory: TheorySource? = null,
 )
+
+/** 이론 한계(08 문서 6.1)의 입력. 읽지 못했으면 [Unavailable]이고 값은 null, 이유는 `note`다. */
+sealed interface TheorySource {
+    data class Inputs(
+        val targets: Map<String, SupplierTargets>,
+        val policies: PolicyLookup,
+        val runningPolicy: String,
+        val maxRate: Double,
+    ) : TheorySource
+
+    data class Unavailable(val note: String) : TheorySource
+}
 
 data class Measured(
     val realtimeMatchRate: Double?,
@@ -40,7 +64,55 @@ data class Measured(
     val samples: Map<String, Int>,
     val supplierCallsPerSecBeforeBurst: Double? = null,
     val supplierCallsPerSecDuringBurst: Double? = null,
+    // 2단계(08 문서 7절). 값을 구할 수 없으면 null
+    val firstSelectionFailureRate: Double? = null,
+    val idealFailureRate: Double? = null,
+    val idealFailureRateAtLastView: Double? = null,
+    val ideal: IdealSummary? = null,
+    val secondFailures: SecondFailures? = null,
+    val priceMatchRate: Double? = null,
+    val priceMismatch: Map<String, Int>? = null,
+    val unbookableInDetailRate: Double? = null,
+    val soldOutMeanwhileRate: Double? = null,
+    val unbookableButBookable: Int? = null,
+    val detailRefetchRate: Double? = null,
+    val detailRefetchOutcomes: Map<String, Map<String, Map<String, Long>>>? = null,
+    val partnerPricedRate: Double? = null,
+    val listWaitOutcomes: Map<String, Long>? = null,
+    val budgetGranted: Map<String, Map<String, Long>>? = null,
+    val limitSignals: Map<String, Map<String, Long>>? = null,
+    val detailP95Ms: Double? = null,
+    val listNowaitP95Ms: Double? = null,
+    val partnerP95Ms: Double? = null,
+    val nfr1: Nfr1? = null,
+    val theoreticalLimit: TheoreticalLimitSummary? = null,
+    val i4: Map<String, I4Summary>? = null,
+    val windows: WindowsSummary? = null,
 )
+
+data class IdealSummary(val targets: Int, val failures: Int, val notSelectable: Int, val unmatched: Int)
+
+data class I4Summary(val checked: Int, val violations: Int, val matchedAtWindowEnd: Int, val unverifiable: Int)
+
+/** N1의 네 값(비율). 그 실행에 요청이 없으면 null */
+data class Nfr1(
+    val listWithin300ms: Double?,
+    val listNowaitWithin300ms: Double?,
+    val detailRefetchedWithinCap: Double?,
+    val detailNotRefetchedWithin300ms: Double?,
+    val partnerWithinDeadline: Double?,
+)
+
+data class TheoreticalLimitSummary(
+    val binaryOptimal: Double?,
+    val harmonicOptimal: Double?,
+    val running: Double?,
+    val targets: Map<String, TargetCounts>,
+    val observationsPerSec: Map<String, Double>,
+    val note: String?,
+)
+
+data class WindowsSummary(val baseline: WindowMetrics, val hold: WindowMetrics)
 
 data class Summary(
     val name: String,
@@ -68,9 +140,19 @@ object Judge {
 
         val callsPerSec = metrics.supplierRequestsInRun.mapValues { it.value / config.durationSec }
         val totalCalls = metrics.supplierRequestsInRun.values.sum()
+        val s2 = metrics.stage2
         val legacy = Theory.legacyCallsPerSec(
             metrics.listRequests.toLong(), metrics.quoteRequests.toLong(), config.durationSec, config.legacyModel,
+            s2.detailRequests.toLong(), s2.partnerRequests.toLong(),
         )
+        val screens = log.detailSamples.isNotEmpty() || log.quotes.any { it.screenId != null }
+        val ideal = if (screens) IdealLine.compute(log.quotes, log.detailSamples, truth) else null
+        val second = if (screens) SecondFailures.compute(log.quotes, truth) else null
+        val honesty = if (log.detailSamples.any { it.listed != null }) PriceHonesty.compute(log.detailSamples, truth) else null
+        val directQuotes = log.quotes.filter { it.supplierId in config.directI4Suppliers }
+        val direct = config.directI4Suppliers.associateWith { sid -> QuoteAudit.verifyDirect(directQuotes.filter { it.supplierId == sid }, truth) }
+            .filter { (sid, _) -> directQuotes.any { it.supplierId == sid } }
+        val theoryLimit = theoryLimit(config.theory)
         val measured = Measured(
             realtimeMatchRate = match.rate,
             listInclusionRate = inclusion.rate,
@@ -86,19 +168,53 @@ object Judge {
             quoteP95Ms = metrics.quoteP95Ms,
             legacyCallsPerSec = legacy,
             demandToBudgetActual = Theory.demandToBudget(legacy, config.limits.values),
-            theoreticalFreshness = theoreticalFreshness(config, log, metrics, truth),
+            theoreticalFreshness = theoryLimit?.freshness ?: if (config.theory == null) theoreticalFreshness(config, log, metrics, truth) else null,
             storeMemoryMaxBytes = metrics.storeMemoryMaxBytes,
-            samples = mapOf("listSample" to log.listSamples.size, "coverageSnapshot" to log.coverageSnapshots.size, "quote" to log.quotes.size),
+            samples = mapOf("listSample" to log.listSamples.size, "coverageSnapshot" to log.coverageSnapshots.size, "quote" to log.quotes.size) +
+                if (log.detailSamples.isEmpty()) emptyMap() else mapOf(
+                    "detailSample" to log.detailSamples.size,
+                    "honestyPairs" to (honesty?.pairs ?: 0),
+                    "honestyPairsUsed" to (honesty?.pairsUsed ?: 0),
+                ),
+            firstSelectionFailureRate = ideal?.firstSelectionFailureRate,
+            idealFailureRate = ideal?.idealFailureRate,
+            idealFailureRateAtLastView = ideal?.idealFailureRateAtLastView,
+            ideal = ideal?.let { IdealSummary(it.targets, it.failures, it.notSelectable, it.unmatched) },
+            secondFailures = second,
+            priceMatchRate = honesty?.priceMatchRate,
+            priceMismatch = honesty?.mismatch,
+            unbookableInDetailRate = honesty?.unbookableInDetailRate,
+            soldOutMeanwhileRate = honesty?.soldOutMeanwhileRate,
+            unbookableButBookable = honesty?.unbookableButBookable,
+            detailRefetchRate = if (s2.detailRequests > 0) s2.detailRequestsCalled / s2.detailRequests else null,
+            detailRefetchOutcomes = refetchOutcomes(s2.detailRefetch),
+            partnerPricedRate = if (s2.partnerItemsTotal > 0) s2.partnerItemsPriced / s2.partnerItemsTotal else null,
+            listWaitOutcomes = s2.listWait.mapValues { it.value.roundToLong() },
+            budgetGranted = s2.budgetGranted.mapValues { (_, byClass) -> byClass.mapValues { it.value.roundToLong() } },
+            limitSignals = s2.limitSignals.mapValues { (_, bySignal) -> bySignal.mapValues { it.value.roundToLong() } },
+            detailP95Ms = s2.detailP95Ms,
+            listNowaitP95Ms = s2.listNowaitP95Ms,
+            partnerP95Ms = s2.partnerP95Ms,
+            nfr1 = nfr1(s2),
+            theoreticalLimit = theoryLimit?.let {
+                TheoreticalLimitSummary(it.binaryOptimal, it.harmonicOptimal, it.running, it.targets, it.observationsPerSec, it.note)
+            },
+            i4 = direct.takeIf { it.isNotEmpty() }?.mapValues { (_, r) -> I4Summary(r.checked, r.violations, r.matchedAtWindowEnd, r.unverifiable) },
+            windows = if (s2.baselineWindow != null && s2.holdWindow != null) WindowsSummary(s2.baselineWindow, s2.holdWindow) else null,
         )
 
         val all = linkedMapOf<String, () -> Verdict>(
             "I1" to { i1(metrics, config.outages) },
-            "I2" to { i2(metrics, config.limits) },
-            "I4" to { QuoteAudit.verdict(QuoteAudit.verify(log.quotes, truth, config.checkoutTimeoutMs)) },
+            "I2" to { i2(metrics, config.limits, config.limitDrops, config.blockingSuppliers) },
+            "I4" to { i4(log.quotes, truth, config, direct) },
             "Q1" to { q1(measured, config.minCoverageSnapshots, log.listSamplesWithoutFirstPage) },
             "Q2" to { q2(counts) },
             "Q3" to { q3(metrics, config.storeMemoryCapMb) },
             "G1" to { g1(metrics.burstCalls) },
+            "U1" to { u1(ideal, config.minExperienceSamples) },
+            "U2" to { u2(second) },
+            "U4" to { u4(honesty, config.minExperienceSamples) },
+            "N1" to { n1(s2) },
         )
         val verdicts = config.asserts.associateWith { gate(it, all.getValue(it)(), metrics.auditPublishFailed) }
         val pass = when {
@@ -112,6 +228,7 @@ object Judge {
     /** 그 판정이 기대는 기록 종류 */
     private val recordTypes = mapOf(
         "I4" to listOf("QUOTE"), "Q2" to listOf("QUOTE"), "Q1" to listOf("LIST_SAMPLE", "COVERAGE_SNAPSHOT"),
+        "U1" to listOf("QUOTE", "DETAIL_SAMPLE"), "U2" to listOf("QUOTE", "DETAIL_SAMPLE"), "U4" to listOf("DETAIL_SAMPLE"),
     )
 
     /**
@@ -146,22 +263,48 @@ object Judge {
                 details += "중단 #$i: 리스트 p95 전 ${before}ms, 중 ${during}ms(허용 ${before * 1.1}ms)"
             }
         }
+        val detail = metrics.stage2
+        if (detail.detailRequests > 0) {
+            val cap = detail.detailAllWithinCap
+            if (cap == null) {
+                unknown = true
+                details += "상세 응답 시간 지표를 읽지 못해 상한 확인 불가"
+            } else if (cap.within < cap.total) {
+                failed = true
+                details += "상세 응답 ${cap.total.toLong()}건 중 상한(wait-cap-ms + 100ms) 안 ${cap.within.toLong()}건"
+            } else {
+                details += "상세 응답 ${cap.total.toLong()}건 모두 상한 안"
+            }
+        }
         val pass = if (failed) false else if (unknown) null else true
         return Verdict(pass, details.joinToString("; "))
     }
 
-    fun i2(metrics: CollectedMetrics, limits: Map<String, SupplierLimit>): Verdict {
+    /**
+     * 공급사마다 `rate_limited`, `blocked`, 구간 최대 요청 수를 본다. `drops`는 `faults`가 `limitPermits`를 낮추는 횟수 `k`.
+     * `k = 0`이면 `rate_limited`가 0이어야 한다. `k > 0`이고 차단하는 공급사면 `rate_limited <= k`. `blocked`는 늘 0이어야 한다(NFR-4).
+     * `k > 0`이고 차단하지 않는 공급사(방언 A)는 NFR-3의 상한이 3단계에서 정해지므로 위반이 없어도 판정 불가다.
+     */
+    fun i2(
+        metrics: CollectedMetrics, limits: Map<String, SupplierLimit>,
+        drops: Map<String, Int> = emptyMap(), blocking: Set<String> = emptySet(),
+    ): Verdict {
         val problems = mutableListOf<String>()
         val unknown = mutableListOf<String>()
         limits.forEach { (sid, limit) ->
+            val k = drops[sid] ?: 0
             val limited = metrics.rateLimited[sid] ?: 0.0
-            if (limited > 0) problems += "$sid rate_limited ${limited.toLong()}건"
+            val allowed = if (k > 0 && sid in blocking) k else 0
+            if (limited > allowed) problems += "$sid rate_limited ${limited.toLong()}건(허용 $allowed)"
+            val blocked = metrics.stage2.blocked[sid] ?: 0.0
+            if (blocked > 0) problems += "$sid 차단 중 호출(blocked) ${blocked.toLong()}건"
+            if (k > 0 && sid !in blocking) unknown += "$sid(한도 하락 ${k}회, 차단하지 않는 공급사의 상한은 3단계에서 정함)"
             val max = metrics.windowRequestsMax[sid]
-            if (max == null) unknown += sid else if (max > limit.permits) problems += "$sid 구간 최대 ${max.toLong()} > permits ${limit.permits}"
+            if (max == null) unknown += "$sid 구간 최대 요청 수 지표 없음" else if (max > limit.permits) problems += "$sid 구간 최대 ${max.toLong()} > permits ${limit.permits}"
         }
         return when {
             problems.isNotEmpty() -> Verdict(false, problems.joinToString("; "))
-            unknown.isNotEmpty() -> Verdict(null, "구간 최대 요청 수 지표가 없음: $unknown")
+            unknown.isNotEmpty() -> Verdict(null, "판정 불가: $unknown")
             else -> Verdict(true, limits.keys.joinToString { sid -> "$sid 구간 최대 ${metrics.windowRequestsMax[sid]?.toLong()} <= ${limits.getValue(sid).permits}" })
         }
     }
@@ -193,10 +336,99 @@ object Judge {
         return Verdict(pass, "공급사 호출률 평상시 ${base}/s, 유지 ${during}/s(변화 5% 이내여야 함)")
     }
 
+    /**
+     * I4. 가격 확인 결과를 고정하는 공급사는 공급사가 내준 기록과(1단계), 고정하지 않는 공급사(`direct`)는 정답과 직접 비교한다(08 문서 6.4).
+     * 위반이 하나라도 있으면 실패, 없고 `unverifiable`이 있으면 판정 불가.
+     */
+    fun i4(
+        quotes: List<io.github.pkdgood.metasearchlayer.core.event.QuoteRecord>, truth: GroundTruth, config: JudgeConfig,
+        direct: Map<String, QuoteAudit.DirectResult>,
+    ): Verdict {
+        val pinned = quotes.filter { it.supplierId !in config.directI4Suppliers }
+        val pinnedVerdict = QuoteAudit.verdict(QuoteAudit.verify(pinned, truth, config.checkoutTimeoutMs))
+        if (direct.isEmpty()) return pinnedVerdict
+        val directVerdict = QuoteAudit.directVerdict(direct)
+        val pass = when {
+            pinnedVerdict.pass == false || directVerdict.pass == false -> false
+            directVerdict.pass == null -> null
+            else -> true
+        }
+        return Verdict(pass, "${pinnedVerdict.detail}; ${directVerdict.detail}")
+    }
+
+    /** U1: 대상이 30개 이상이고 `firstSelectionFailureRate <= idealFailureRate + 0.02`. 수로 비교한다(08 문서 6.4). */
+    fun u1(ideal: IdealLine?, minTargets: Int): Verdict {
+        if (ideal == null || ideal.targets < minTargets) return Verdict(null, "이상선의 대상 ${ideal?.targets ?: 0}개(최소 ${minTargets}개 필요, 같은 화면의 DetailSample이 없는 ${ideal?.unmatched ?: 0}건 제외)")
+        val ok = 50L * ideal.selectionFailures <= 50L * ideal.failures + ideal.targets
+        return Verdict(ok, "첫 결제 확인 ${ideal.targets}건 중 실패 ${ideal.selectionFailures}건, 이상선 실패 ${ideal.failures}건(허용: 이상선 + 2%p)")
+    }
+
+    /** U2: `avoidable`인 두 번째 실패가 0. 첫 실패 뒤 유효 시간 안에 다시 고른 화면이 없으면 판정 불가. */
+    fun u2(second: SecondFailures?): Verdict {
+        if (second == null || second.reselectedScreens == 0) return Verdict(null, "첫 실패 뒤 유효 시간 안에 다시 고른 화면이 없음")
+        return Verdict(second.avoidable == 0, "다시 고른 화면 ${second.reselectedScreens}개, avoidable ${second.avoidable}건(0이어야 함), afterRefresh ${second.afterRefresh}건(보고만)")
+    }
+
+    /** U4: 쌍이 30개 이상이고 `unbookableInDetailRate <= soldOutMeanwhileRate + 0.02`. 수로 비교한다. */
+    fun u4(h: PriceHonesty?, minPairs: Int): Verdict {
+        if (h == null || h.pairsUsed < minPairs) return Verdict(null, "리스트와 상세의 가격 쌍 ${h?.pairsUsed ?: 0}개(최소 ${minPairs}개 필요)")
+        val ok = 50L * h.unbookableInDetail <= 50L * h.soldOutMeanwhile + h.pairsUsed
+        return Verdict(ok, "쌍 ${h.pairsUsed}개 중 상세에서 예약 불가 ${h.unbookableInDetail}건, 그사이 품절 ${h.soldOutMeanwhile}건(허용: 그사이 품절 + 2%p), 예약 불가인데 정답은 팔 수 있음 ${h.unbookableButBookable}건")
+    }
+
+    /** N1(NFR-1): 리스트, 상세(다시 묻지 않음), 상세(다시 물음), 서버 간 조회 중 그 실행에 요청이 있는 것을 모두 만족. 보간 없이 버킷 수로 센다. */
+    fun n1(s2: Stage2Metrics): Verdict {
+        val parts = mutableListOf<String>()
+        var failed = false
+        var checked = 0
+        fun item(name: String, bucket: BucketCount?, ok: (BucketCount) -> Boolean, rule: String) {
+            if (bucket == null || bucket.total <= 0) {
+                parts += "$name: 요청이 없어 건너뜀"
+                return
+            }
+            checked++
+            val pass = ok(bucket)
+            if (!pass) failed = true
+            parts += "$name: ${bucket.within.toLong()}/${bucket.total.toLong()} ($rule) ${if (pass) "통과" else "실패"}"
+        }
+        item("리스트", s2.list300ms, { 20 * it.within >= 19 * it.total }, "300ms 안 0.95 이상")
+        item("상세(다시 묻지 않음)", s2.detailNotRefetched300ms, { 20 * it.within >= 19 * it.total }, "300ms 안 0.95 이상")
+        item("상세(다시 물음)", s2.detailRefetchedWithinCap, { it.within >= it.total }, "wait-cap-ms + 100ms 안 모두")
+        item("서버 간 조회", s2.partnerWithinDeadline, { 100 * it.within >= 99 * it.total }, "deadline-ms 안 0.99 이상")
+        val listNowait = s2.listNowait300ms?.takeIf { it.total > 0 }?.let { " 참고: 기다리지 않은 리스트 ${it.within.toLong()}/${it.total.toLong()}" }.orEmpty()
+        val pass = if (failed) false else if (checked == 0) null else true
+        return Verdict(pass, parts.joinToString("; ") + listNowait)
+    }
+
     fun q3(metrics: CollectedMetrics, capMb: Long): Verdict {
         val max = metrics.storeMemoryMaxBytes ?: return Verdict(null, "저장소 메모리 지표가 없음")
         val cap = capMb * 1024 * 1024
         return Verdict(max <= cap, "저장소 메모리 최댓값 ${max.toLong()}B, 상한 ${cap}B")
+    }
+
+    private fun theoryLimit(source: TheorySource?): TheoreticalLimit? = when (source) {
+        null -> null
+        is TheorySource.Unavailable -> TheoreticalLimit.unavailable(source.note)
+        is TheorySource.Inputs -> TheoreticalLimit.compute(source.targets, source.policies, source.runningPolicy, source.maxRate)
+    }
+
+    /** 공급사를 합쳐 `class` -> `outcome` -> {`joined`, `new`} */
+    private fun refetchOutcomes(counts: List<DetailRefetchCount>): Map<String, Map<String, Map<String, Long>>> =
+        counts.groupBy { it.clazz }.mapValues { (_, byClass) ->
+            byClass.groupBy { it.outcome }.mapValues { (_, byOutcome) ->
+                mapOf(
+                    "joined" to byOutcome.filter { it.joined }.sumOf { it.count }.roundToLong(),
+                    "new" to byOutcome.filter { !it.joined }.sumOf { it.count }.roundToLong(),
+                )
+            }
+        }
+
+    private fun nfr1(s2: Stage2Metrics): Nfr1 {
+        fun rate(b: BucketCount?) = b?.takeIf { it.total > 0 }?.let { it.within / it.total }
+        return Nfr1(
+            rate(s2.list300ms), rate(s2.listNowait300ms), rate(s2.detailRefetchedWithinCap),
+            rate(s2.detailNotRefetched300ms), rate(s2.partnerWithinDeadline),
+        )
     }
 
     /**

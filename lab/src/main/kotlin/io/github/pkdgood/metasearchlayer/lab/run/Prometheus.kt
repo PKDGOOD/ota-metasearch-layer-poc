@@ -1,7 +1,11 @@
 package io.github.pkdgood.metasearchlayer.lab.run
 
+import io.github.pkdgood.metasearchlayer.lab.audit.BucketCount
 import io.github.pkdgood.metasearchlayer.lab.audit.BurstCalls
 import io.github.pkdgood.metasearchlayer.lab.audit.CollectedMetrics
+import io.github.pkdgood.metasearchlayer.lab.audit.DetailRefetchCount
+import io.github.pkdgood.metasearchlayer.lab.audit.Stage2Metrics
+import io.github.pkdgood.metasearchlayer.lab.audit.WindowMetrics
 import tools.jackson.databind.json.JsonMapper
 import java.net.URI
 import java.net.URLEncoder
@@ -38,6 +42,13 @@ class HttpPrometheus(
     }
 }
 
+/** 버킷 경계가 설정에서 오는 지표의 값(08 문서 2.2). 앱 기본값은 상세 `wait-cap-ms` 1000, 서버 간 조회 `deadline-ms` 500. */
+data class BucketBounds(val detailWaitCapMs: Long = 1_000, val partnerDeadlineMs: Long = 500) {
+    /** 상세의 상한: `(wait-cap-ms + 100) ÷ 1000`초 */
+    val detailCapSec: Double get() = (detailWaitCapMs + 100) / 1000.0
+    val partnerDeadlineSec: Double get() = partnerDeadlineMs / 1000.0
+}
+
 /** 지표 수집(5절 7단계). 질의는 [PrometheusApi]에 위임한다. */
 class MetricsCollector(private val api: PrometheusApi) {
     /**
@@ -47,7 +58,10 @@ class MetricsCollector(private val api: PrometheusApi) {
      * @param outages 중단 구간들(절대 시각). 구간마다 직전 같은 길이 구간과 비교할 리스트 p95를 따로 구한다.
      * @param burst 버스트의 평상시 구간과 유지 구간(절대 시각). 있으면 두 구간의 공급사 호출 수를 따로 구한다.
      */
-    fun collect(startMs: Long, endMs: Long, outages: List<LongRange>, evalAtMs: Long = endMs, burst: BurstWindows? = null): CollectedMetrics {
+    fun collect(
+        startMs: Long, endMs: Long, outages: List<LongRange>, evalAtMs: Long = endMs, burst: BurstWindows? = null,
+        bounds: BucketBounds = BucketBounds(),
+    ): CollectedMetrics {
         val lag = lagSec(endMs, evalAtMs)
         fun scalar(promql: String) = api.query(promql, evalAtMs).firstOrNull()?.value?.takeUnless { it.isNaN() }
         fun bySid(promql: String) = api.query(promql, evalAtMs).associate { (it.labels["sid"] ?: "") to it.value }
@@ -80,6 +94,71 @@ class MetricsCollector(private val api: PrometheusApi) {
             ).associate { (it.labels["type"] ?: "") to it.value },
             outageBaselineIncomplete = incomplete,
             burstCalls = burst?.let { burstCalls(it, evalAtMs) },
+            stage2 = stage2(startMs, endMs, evalAtMs, burst, bounds),
+        )
+    }
+
+    /** 2단계 지표(08 문서 2.2, 6.4, 6.5). 모두 부하 구간의 증가량이고, 지표가 없으면 기본값이다. */
+    private fun stage2(startMs: Long, endMs: Long, evalAtMs: Long, burst: BurstWindows?, bounds: BucketBounds): Stage2Metrics {
+        val lag = lagSec(endMs, evalAtMs)
+        val runSec = ((endMs - startMs) / 1000).coerceAtLeast(1)
+        val range = "[${runSec}s]${offset(lag)}"
+        fun scalar(promql: String) = api.query(promql, evalAtMs).firstOrNull()?.value?.takeUnless { it.isNaN() }
+        fun rows(promql: String) = api.query(promql, evalAtMs).filter { !it.value.isNaN() }
+        fun bucket(metric: String, le: Double, filter: String = ""): BucketCount? {
+            val within = scalar("sum(increase(${metric}_bucket{le=\"$le\"$filter}$range))") ?: return null
+            val total = scalar("sum(increase(${metric}_count{${filter.removePrefix(",")}}$range))") ?: return null
+            return BucketCount(within, total)
+        }
+        fun merge(a: BucketCount?, b: BucketCount?) = if (a == null || b == null) null else BucketCount(a.within + b.within, a.total + b.total)
+        val cap = bounds.detailCapSec
+        val refetched = bucket("metasearchlayer_detail_seconds", cap, ",refetched=\"true\"")
+        val notRefetched = bucket("metasearchlayer_detail_seconds", cap, ",refetched=\"false\"")
+        return Stage2Metrics(
+            blocked = rows("sum by (sid) (increase(mocksupplier_requests_total{outcome=\"blocked\"}$range))").associate { (it.labels["sid"] ?: "") to it.value },
+            detailRequests = scalar("sum(increase(metasearchlayer_detail_requests_total$range))") ?: 0.0,
+            detailRequestsCalled = scalar("sum(increase(metasearchlayer_detail_requests_total{called=\"true\"}$range))") ?: 0.0,
+            partnerRequests = scalar("sum(increase(metasearchlayer_partner_seconds_count$range))") ?: 0.0,
+            partnerItemsPriced = scalar("sum(increase(metasearchlayer_partner_items_total{priced=\"true\"}$range))") ?: 0.0,
+            partnerItemsTotal = scalar("sum(increase(metasearchlayer_partner_items_total$range))") ?: 0.0,
+            detailRefetch = rows("sum by (sid, class, outcome, joined) (increase(metasearchlayer_detail_refetch_total$range))").map {
+                DetailRefetchCount(it.labels["sid"] ?: "", it.labels["class"] ?: "", it.labels["outcome"] ?: "", it.labels["joined"] == "true", it.value)
+            },
+            listWait = rows("sum by (outcome) (increase(metasearchlayer_list_wait_total$range))").associate { (it.labels["outcome"] ?: "") to it.value },
+            budgetGranted = rows("sum by (sid, class) (increase(metasearchlayer_budget_granted_total$range))")
+                .groupBy({ it.labels["sid"] ?: "" }, { (it.labels["class"] ?: "") to it.value }).mapValues { it.value.toMap() },
+            limitSignals = rows("sum by (sid, signal) (increase(metasearchlayer_budget_limit_signals_total$range))")
+                .groupBy({ it.labels["sid"] ?: "" }, { (it.labels["signal"] ?: "") to it.value }).mapValues { it.value.toMap() },
+            detailP95Ms = p95("metasearchlayer_detail_seconds", startMs, endMs, evalAtMs),
+            listNowaitP95Ms = p95("metasearchlayer_list_nowait_seconds", startMs, endMs, evalAtMs),
+            partnerP95Ms = p95("metasearchlayer_partner_seconds", startMs, endMs, evalAtMs),
+            list300ms = bucket("metasearchlayer_list_seconds", 0.3),
+            listNowait300ms = bucket("metasearchlayer_list_nowait_seconds", 0.3),
+            detailNotRefetched300ms = bucket("metasearchlayer_detail_seconds", 0.3, ",refetched=\"false\""),
+            detailRefetchedWithinCap = refetched,
+            detailAllWithinCap = merge(refetched, notRefetched),
+            partnerWithinDeadline = bucket("metasearchlayer_partner_seconds", bounds.partnerDeadlineSec),
+            syncObservationRate = rows("avg by (sid) (avg_over_time(metasearchlayer_sync_observation_rate$range))").associate { (it.labels["sid"] ?: "") to it.value },
+            syncTargets = rows("max by (sid) (metasearchlayer_sync_targets)").associate { (it.labels["sid"] ?: "") to it.value },
+            baselineWindow = burst?.let { windowMetrics(it.baseline, evalAtMs) },
+            holdWindow = burst?.let { windowMetrics(it.hold, evalAtMs) },
+        )
+    }
+
+    /** 버스트의 한 구간에서 잰 값(08 문서 6.5 `windows`). 구간이 너무 짧아도 값은 구해 본다. 못 구하면 null. */
+    private fun windowMetrics(w: LongRange, evalAtMs: Long): WindowMetrics {
+        val sec = ((w.last - w.first) / 1000).coerceAtLeast(1)
+        val off = offset(lagSec(w.last, evalAtMs))
+        fun scalar(promql: String) = api.query(promql, evalAtMs).firstOrNull()?.value?.takeUnless { it.isNaN() }
+        return WindowMetrics(
+            seconds = (w.last - w.first) / 1000.0,
+            supplierCallsPerSec = supplierCalls(w.first, w.last, evalAtMs)?.let { it / sec },
+            quoteP95Ms = p95("metasearchlayer_quote_seconds", w.first, w.last, evalAtMs),
+            listP95Ms = p95("metasearchlayer_list_seconds", w.first, w.last, evalAtMs),
+            detailP95Ms = p95("metasearchlayer_detail_seconds", w.first, w.last, evalAtMs),
+            detailRefetchNoBudget = scalar("sum(increase(metasearchlayer_detail_refetch_total{class=\"DETAIL\",outcome=\"NO_BUDGET\"}[${sec}s]$off))"),
+            grantedPerSec = api.query("sum by (class) (increase(metasearchlayer_budget_granted_total[${sec}s]$off))", evalAtMs)
+                .filter { !it.value.isNaN() }.associate { (it.labels["class"] ?: "") to it.value / sec },
         )
     }
 

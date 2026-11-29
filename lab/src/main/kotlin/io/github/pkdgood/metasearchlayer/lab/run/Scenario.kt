@@ -1,5 +1,6 @@
 package io.github.pkdgood.metasearchlayer.lab.run
 
+import io.github.pkdgood.metasearchlayer.lab.audit.LegacyModel
 import tools.jackson.databind.DeserializationFeature
 import tools.jackson.dataformat.yaml.YAMLMapper
 import tools.jackson.module.kotlin.kotlinModule
@@ -23,9 +24,47 @@ data class TrafficSpec(
     val stayUniverse: Int = 200,
     val scrollMean: Double = 3.0,
     val checkoutRatio: Double = 0.01,
+    // 2단계(08 문서 4.1). 모두 선택이고 기본값이면 1단계와 같게 돈다
+    val detailRatio: Double = 0.0,
+    val dwellMean: String = "2m",
+    val repoll: String = "30s",
+    val partnerRatio: Double = 0.0,
+    val filterChangeRatio: Double = 0.0,
+    val scrollDist: String = "geometric",
+    val detailOnly: DetailOnlySpec? = null,
+) {
+    val dwellMeanMs: Long get() = Durations.parseMs(dwellMean)
+    val repollMs: Long get() = Durations.parseMs(repoll)
+}
+
+/** 리스트 없이 상세만 여는 흐름. `rps`와 `users` 중 하나만 0보다 크다. `shape`는 `rps`일 때만 줄 수 있다. */
+data class DetailOnlySpec(
+    val rps: Double = 0.0,
+    val users: Int = 0,
+    val shape: String? = null,
+    val target: String = "spread",
+) {
+    val effectiveShape: String get() = shape ?: "constant"
+}
+
+/**
+ * @property callsPerDetail `"auto"`(공급사 `share`의 합)이거나 0 이상의 수
+ */
+data class LegacyModelSpec(
+    val callsPerListPage: Double,
+    val cacheHit: Double,
+    val callsPerDetail: Any = "auto",
+    val callsPerPartnerRequest: Double = 1.0,
 )
 
-data class LegacyModelSpec(val callsPerListPage: Double, val cacheHit: Double)
+data class PricesSpec(val skew: Double = 1.0)
+
+/** 앱 기본값을 덮어쓰는 설정. 없으면 앱 기본값 */
+data class DetailSpec(val recheckThreshold: Double? = null, val waitCap: String? = null) {
+    val waitCapMs: Long? get() = waitCap?.let { Durations.parseMs(it) }
+}
+
+data class BudgetSpec(val detailShare: Double? = null, val listWaitShare: Double? = null)
 
 data class SyncSpec(val policy: String = "uniform", val packing: Boolean = true)
 
@@ -53,12 +92,29 @@ data class Scenario(
     val faults: List<FaultSpec> = emptyList(),
     val storeMemoryCapMb: Long,
     val assert: List<String>,
+    val prices: PricesSpec = PricesSpec(),
+    val detail: DetailSpec? = null,
+    val budget: BudgetSpec? = null,
 ) {
+    /** 계산선의 호출 모델. `callsPerDetail: auto`는 공급사 `share`의 합(숙소 하나를 파는 공급사 수의 평균)이다. */
+    fun legacy(shares: Collection<Double>): LegacyModel = LegacyModel(
+        legacyModel.callsPerListPage, legacyModel.cacheHit,
+        callsPerDetail = (legacyModel.callsPerDetail as? Number)?.toDouble() ?: shares.sum(),
+        callsPerPartnerRequest = legacyModel.callsPerPartnerRequest,
+    )
+
+    /** 6.5의 구간을 정하는 버스트 모양. `traffic.shape`나 `detailOnly.shape` 중 burst인 것(둘 다 burst면 설정 오류). */
+    val burstShape: String
+        get() = traffic.shape.takeIf { it.startsWith("burst") }
+            ?: traffic.detailOnly?.takeIf { it.rps > 0 }?.effectiveShape?.takeIf { it.startsWith("burst") }
+            ?: traffic.shape
+
     val warmupMs: Long get() = Durations.parseMs(warmup)
     val durationMs: Long get() = Durations.parseMs(duration)
 
     companion object {
-        private val knownAsserts = setOf("I1", "I2", "I4", "Q1", "Q2", "Q3", "G1")
+        private val knownAsserts = setOf("I1", "I2", "I4", "Q1", "Q2", "Q3", "G1", "U1", "U2", "U4", "N1")
+        val policies = listOf("uniform", "change-proportional", "demand-only", "binary-optimal", "harmonic-optimal")
         private val chaosKeys = setOf("latencyMultiplier", "errorRate", "limitPermits", "changeRateMultiplier", "outage")
 
         private val mapper: YAMLMapper = YAMLMapper.builder()
@@ -66,7 +122,7 @@ data class Scenario(
             .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
             .build()
 
-        /** 1단계의 필드만 받는다. 모르는 필드나 틀린 값은 [ScenarioException]. */
+        /** 1단계와 2단계의 필드를 받는다. 모르는 필드나 틀린 값은 [ScenarioException]. */
         fun parse(yaml: String): Scenario {
             val scenario = try {
                 mapper.readValue(yaml, Scenario::class.java)
@@ -88,7 +144,8 @@ data class Scenario(
         if (traffic.checkoutRatio !in 0.0..1.0) fail("traffic.checkoutRatio는 0 ~ 1")
         if (data.properties < 1 || data.regions < 1 || data.days < 1) fail("data의 값은 1 이상이어야 한다")
         if (legacyModel.cacheHit !in 0.0..1.0 || legacyModel.callsPerListPage < 0) fail("legacyModel이 범위를 벗어남")
-        if (sync.policy != "uniform") fail("1단계의 sync.policy는 uniform뿐이다: ${sync.policy}")
+        if (sync.policy !in policies) fail("sync.policy는 $policies 중 하나: ${sync.policy}")
+        validateStage2(::fail)
         if (warmStays < 0) fail("warmStays는 0 이상")
         if (storeMemoryCapMb <= 0) fail("storeMemoryCapMb는 0보다 커야 한다")
         if (assert.isEmpty()) fail("assert가 비었다")
@@ -106,6 +163,42 @@ data class Scenario(
         warmupMs
         durationMs
     }
+}
+
+/** 2단계 필드의 검증(08 문서 4.1의 표). 어기면 종료 코드 2 */
+private fun Scenario.validateStage2(fail: (String) -> Nothing) {
+    val t = traffic
+    if (t.detailRatio !in 0.0..1.0) fail("traffic.detailRatio는 0 ~ 1")
+    if (t.detailRatio > 0 && t.checkoutRatio > t.detailRatio) fail("traffic.detailRatio가 0보다 크면 checkoutRatio(${t.checkoutRatio}) <= detailRatio(${t.detailRatio})여야 한다")
+    if (t.dwellMeanMs < 1_000) fail("traffic.dwellMean은 1초 이상: ${t.dwellMean}")
+    if (t.repollMs < 1_000) fail("traffic.repoll은 1초 이상: ${t.repoll}")
+    if (t.partnerRatio !in 0.0..0.95) fail("traffic.partnerRatio는 0 이상 0.95 이하: ${t.partnerRatio}")
+    if (t.filterChangeRatio !in 0.0..1.0) fail("traffic.filterChangeRatio는 0 ~ 1")
+    if (t.scrollDist !in setOf("geometric", "fixed")) fail("traffic.scrollDist는 geometric이나 fixed: ${t.scrollDist}")
+    t.detailOnly?.let { d ->
+        if ((d.rps > 0) == (d.users > 0)) fail("traffic.detailOnly는 rps와 users 중 정확히 하나가 0보다 커야 한다")
+        if (d.rps < 0 || d.users < 0) fail("traffic.detailOnly의 rps와 users는 0 이상")
+        if (d.users > 0 && d.shape != null) fail("traffic.detailOnly.users에는 shape를 줄 수 없다")
+        if (d.target !in setOf("spread", "hot")) fail("traffic.detailOnly.target은 spread나 hot: ${d.target}")
+        if (!d.effectiveShape.matches(Regex("constant|burst:[0-9.]+:\\d+:\\d+"))) fail("traffic.detailOnly.shape가 틀렸다: ${d.effectiveShape}")
+        if (d.users == 0 && t.shape.startsWith("burst") && d.effectiveShape.startsWith("burst")) {
+            fail("traffic.shape와 traffic.detailOnly.shape가 둘 다 burst다(버스트 구간이 하나여야 한다)")
+        }
+    }
+    val perDetail = legacyModel.callsPerDetail
+    if (perDetail != "auto" && !(perDetail is Number && perDetail.toDouble() >= 0)) fail("legacyModel.callsPerDetail은 auto이거나 0 이상의 수: $perDetail")
+    if (legacyModel.callsPerPartnerRequest < 0) fail("legacyModel.callsPerPartnerRequest는 0 이상")
+    if (prices.skew < 0) fail("prices.skew는 0 이상")
+    detail?.let { d ->
+        d.recheckThreshold?.let { if (it <= 0 || it >= 1) fail("detail.recheckThreshold는 0 초과 1 미만: $it") }
+        d.waitCapMs?.let { if (it < 100) fail("detail.waitCap은 100ms 이상: ${d.waitCap}") }
+    }
+    budget?.let { b ->
+        val detailShare = b.detailShare ?: 0.1
+        val listWaitShare = b.listWaitShare ?: 0.05
+        if (detailShare < 0 || listWaitShare < 0 || detailShare + listWaitShare >= 1) fail("budget.detailShare, listWaitShare는 0 이상이고 합이 1 미만이어야 한다")
+    }
+    if (assert.any { it in setOf("U1", "U2", "U4") } && t.detailRatio <= 0) fail("U1, U2, U4를 판정하려면 traffic.detailRatio가 0보다 커야 한다(판정할 화면이 생기지 않는다)")
 }
 
 object Durations {
