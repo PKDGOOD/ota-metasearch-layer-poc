@@ -309,6 +309,32 @@ GET /actuator/health      Spring Boot 기본
 GET /actuator/prometheus  지표
 ```
 
+### 3.1 지역 목록 (5단계, 작업 5-3)
+
+```
+GET /api/regions
+```
+
+데모 화면의 홈과 필터가 쓴다(`docs/demo-design.md` Q1). 카탈로그만 읽는다. 저장소, 게이트웨이, 수요 신호를 부르지 않는다.
+
+```json
+{
+  "regions": [
+    { "regionId": "rg001", "propertyCount": 812, "subRegions": ["rg001-s01", "rg001-s02"] }
+  ]
+}
+```
+
+- `regions`는 `Catalog.regions()` 순서, `subRegions`는 `Catalog.subRegions(regionId)` 순서(01 문서).
+- 지역 이름은 없다. 카탈로그가 이름을 갖지 않는다. 화면은 `regionId`를 그대로 보인다.
+- 오류: 없음(카탈로그는 메모리에 있다).
+- 탐색 표시를 단다(`/api/regions`도 탐색 화면이다). 구조 규칙 R5는 `app.catalog`에 그대로 적용된다.
+
+| # | 상황 | 기대 |
+| --- | --- | --- |
+| RG1 | 시드 카탈로그(지역 10) | 지역 10개, 각 `propertyCount`의 합이 숙소 수, `subRegions`가 카탈로그와 같음 |
+| RG2 | 요청 처리 중 | 저장소, 게이트웨이, 수요 신호의 가짜가 한 번도 불리지 않음 |
+
 ## 4. 상세 (2단계, 작업 2-13)
 
 숙소 하나, 조합 하나의 공급사별 객실과 옵션이다. 2-13은 저장값으로만 응답한다. 공급사를 다시 묻는 판단과 실행(2-14 ~ 2-18)은 [09 문서](09-detail-refetch.md)다. 이 절은 HTTP의 모양과 저장값을 응답으로 바꾸는 규칙만 정한다.

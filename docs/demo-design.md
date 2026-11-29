@@ -1,6 +1,6 @@
 # 데모 화면 설계
 
-2026-11-29 · 작업 5-1 · 상태: 승인 대기(저장소 오너) · 기준 문서: [plan.md](plan.md) 5단계, [design.md](design.md) 3.5, [specs/06](specs/06-public-api.md), [specs/09](specs/09-detail-refetch.md), [specs/08](specs/08-lab-audit-metrics.md)
+2026-11-29 · 작업 5-1 · 상태: 승인(저장소 오너, 2026-11-29. 7절의 권하는 답대로) · 기준 문서: [plan.md](plan.md) 5단계, [design.md](design.md) 3.5, [specs/06](specs/06-public-api.md), [specs/09](specs/09-detail-refetch.md), [specs/08](specs/08-lab-audit-metrics.md)
 
 이 문서는 데모 화면의 범위, 화면이 부르는 API, 기술 선택, 로컬 실행 방법을 정한다. 코드는 승인 뒤 5-2에서 정의하는 작업으로 만든다. 문서에 나오는 공급사와 수치는 모두 가상이다.
 
@@ -364,6 +364,8 @@ docker compose -f deploy/compose.yaml --profile demo down
 ## 7. 열린 질문
 
 승인자가 정한다. 권하는 답을 함께 적는다.
+
+**결정(2026-11-29):** 저장소 오너가 모두 권하는 답대로 정했다. Q1의 지역 목록 API는 06 문서 3.1에 더했다(작업 5-3).
 
 | # | 질문 | 권하는 답 |
 | --- | --- | --- |
