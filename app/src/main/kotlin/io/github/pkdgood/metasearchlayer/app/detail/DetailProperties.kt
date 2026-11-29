@@ -1,0 +1,26 @@
+package io.github.pkdgood.metasearchlayer.app.detail
+
+import org.springframework.boot.context.properties.ConfigurationProperties
+
+/** 09 문서 9절의 `metasearchlayer.detail`. 기본값 가운데 일부는 초안 값이다. */
+@ConfigurationProperties("metasearchlayer.detail")
+data class DetailProperties(
+    /** 상세 요청이 재조회를 기다리는 상한 */
+    val waitCapMs: Long = 1000,
+    /** 바뀌었을 확률 p가 이 값을 넘으면 재조회 대상(초안 값) */
+    val recheckThreshold: Double = 0.1,
+    /** 공급사 호출 하나의 제한 시간. 상한보다 길다. 상한이 지나도 호출은 끝까지 가고 결과는 발행된다 */
+    val fetchTimeoutMs: Long = 5000,
+    /** 발행한 관측이 저장소에 반영됐는지 확인하는 간격 */
+    val reflectPollMs: Long = 50,
+    /** 재조회 실행기의 스레드 수 */
+    val refetchThreads: Int = 32,
+) {
+    init {
+        require(recheckThreshold in 0.0..1.0) { "recheck-threshold는 0 이상 1 이하여야 한다: $recheckThreshold" }
+        require(fetchTimeoutMs > 0) { "fetch-timeout-ms는 0보다 커야 한다: $fetchTimeoutMs" }
+        require(reflectPollMs > 0) { "reflect-poll-ms는 0보다 커야 한다: $reflectPollMs" }
+        require(refetchThreads >= 1) { "refetch-threads는 1 이상이어야 한다: $refetchThreads" }
+        require(waitCapMs > 0) { "wait-cap-ms는 0보다 커야 한다: $waitCapMs" }
+    }
+}
