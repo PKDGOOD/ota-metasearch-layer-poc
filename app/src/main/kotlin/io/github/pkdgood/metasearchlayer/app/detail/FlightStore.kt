@@ -16,7 +16,7 @@ data class FlightRecord(
     val token: String,
     val startedAtMs: Long,
     val endedAtMs: Long?,
-    /** FAILED일 때만. NO_BUDGET, THROTTLED, FAILED */
+    /** FAILED일 때, 또는 RUNNING의 이른 결과(NO_BUDGET). NO_BUDGET, THROTTLED, FAILED */
     val reason: RefetchOutcome?,
 ) {
     fun encode(): String = "$state|$token|$startedAtMs|${endedAtMs ?: "-"}|${reason ?: "-"}"
@@ -44,8 +44,11 @@ interface FlightStore {
     /** `SET NX`. 잡으면 true */
     fun tryStart(key: String, record: FlightRecord): Boolean
 
-    /** 소유자의 RUNNING 키를 연장한다. 잃었으면 false */
-    fun renew(key: String, token: String): Boolean
+    /**
+     * 소유자의 RUNNING 키를 연장한다. 잃었으면 false.
+     * [earlyReason]이 있으면 RUNNING인 채로 reason만 그것으로 바꾼다(이른 결과, 09 문서 4절). 없으면 reason은 그대로다.
+     */
+    fun renew(key: String, token: String, earlyReason: RefetchOutcome? = null): Boolean
 
     /** 소유자일 때만 바꾼다. 남이 다시 잡았거나 사라졌으면 false */
     fun finish(key: String, token: String, record: FlightRecord, ttlMs: Long): Boolean
@@ -63,8 +66,8 @@ class RedisFlightStore(
     override fun tryStart(key: String, record: FlightRecord): Boolean =
         redis.opsForValue().setIfAbsent(key, record.encode(), Duration.ofMillis(props.flightLeaseMs)) == true
 
-    override fun renew(key: String, token: String): Boolean =
-        redis.execute(renewScript, listOf(key), token, props.flightLeaseMs.toString()) == 1L
+    override fun renew(key: String, token: String, earlyReason: RefetchOutcome?): Boolean =
+        redis.execute(renewScript, listOf(key), token, props.flightLeaseMs.toString(), earlyReason?.name ?: "-") == 1L
 
     override fun finish(key: String, token: String, record: FlightRecord, ttlMs: Long): Boolean =
         redis.execute(finishScript, listOf(key), token, record.encode(), ttlMs.toString()) == 1L

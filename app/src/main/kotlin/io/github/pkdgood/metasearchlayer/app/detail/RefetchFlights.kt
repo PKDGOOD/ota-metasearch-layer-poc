@@ -36,10 +36,19 @@ class RefetchFlights(
 ) : AutoCloseable {
     private val log = LoggerFactory.getLogger(RefetchFlights::class.java)
     private val instanceId = UUID.randomUUID().toString()
-    private val inflight = ConcurrentHashMap<String, CompletableFuture<RefetchResult>>()
+    private val inflight = ConcurrentHashMap<String, Running>()
     private val renewer: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "detail-flight-renew").apply { isDaemon = true }
     }
+
+    /**
+     * 이 인스턴스의 진행 중 재조회. [done]은 호출과 발행이 모두 끝난 결과이고, [early]는 요금 유형 하나가 `NoBudget`을 받았을 때
+     * 기다리는 요청에 곧바로 돌려줄 "이른 결과"다(09 문서 4절). 둘 중 먼저 끝난 것이 기다리는 쪽의 결과다.
+     */
+    private class Running(
+        val done: CompletableFuture<RefetchResult> = CompletableFuture(),
+        val early: CompletableFuture<RefetchResult> = CompletableFuture(),
+    )
 
     /** 이미 진행 중이면 그 재조회에 합류하는 손잡이를, 없으면 null. 새로 시작하지 않는다. */
     fun find(supplierId: SupplierId, propertyId: PropertyId, stay: StayQuery): Flight? {
@@ -71,35 +80,47 @@ class RefetchFlights(
         }
         if (!acquired) return remoteJoin(key)
 
-        val future = CompletableFuture<RefetchResult>()
-        inflight[key] = future
+        val running = Running()
+        inflight[key] = running
         val renewal = renewer.scheduleAtFixedRate(
             { renew(key, token) }, props.flightLeaseMs / 3, props.flightLeaseMs / 3, TimeUnit.MILLISECONDS,
         )
         // 제출이 거절돼 재조회가 먼저 끝났어도, 이미 받아들인 호출은 끝까지 가서 발행한다
         val ended = AtomicBoolean(false)
         val guard = { ended.get() || renew(key, token) }
-        refetcher.start(supplierId, propertyId, stay, budgetClass, guard).whenComplete { result, error ->
+        // 요금 유형 하나가 NoBudget이면 기다리는 요청에 곧바로 NO_BUDGET을 돌려주고, 키는 RUNNING인 채로 reason만 바꾼다.
+        // 나간 호출은 끝까지 가고 임대도 계속 늘린다. 끝나면 아래에서 FAILED|...|NO_BUDGET으로 바꾼다.
+        // 다른 인스턴스와 이어서 온 요청이 키에서 같은 것을 보도록 키를 먼저 바꾸고 이 인스턴스의 요청을 깨운다.
+        val earlySent = AtomicBoolean(false)
+        val onNoBudget = {
+            if (earlySent.compareAndSet(false, true)) {
+                renew(key, token, RefetchOutcome.NO_BUDGET)
+                running.early.complete(RefetchResult(RefetchOutcome.NO_BUDGET, called = false))
+            }
+        }
+        refetcher.start(supplierId, propertyId, stay, budgetClass, guard, onNoBudget).whenComplete { result, error ->
             val outcome = result ?: RefetchResult(RefetchOutcome.FAILED, called = true)
             try {
                 ended.set(true)
                 renewal.cancel(false)
                 finish(key, token, startedAtMs, outcome.outcome)
             } finally {
-                inflight.remove(key, future)
-                future.complete(outcome)
+                inflight.remove(key, running)
+                running.done.complete(outcome)
             }
             if (error != null) log.warn("[detail] 재조회 비정상 종료: key={} error={}", key, error.toString())
         }
-        return Flight(joined = false) { deadline -> wait(future, deadline, called = true) }
+        return Flight(joined = false) { deadline -> wait(running, deadline, called = true) }
     }
 
-    private fun localJoin(future: CompletableFuture<RefetchResult>) =
-        Flight(joined = true) { deadline -> wait(future, deadline, called = false).copy(called = false) }
+    private fun localJoin(running: Running) =
+        Flight(joined = true) { deadline -> wait(running, deadline, called = false).copy(called = false) }
 
-    private fun wait(future: CompletableFuture<RefetchResult>, deadlineNanos: Long, called: Boolean): RefetchResult =
+    private fun wait(running: Running, deadlineNanos: Long, called: Boolean): RefetchResult =
         try {
-            future.get(maxOf(deadlineNanos - System.nanoTime(), 0L), TimeUnit.NANOSECONDS)
+            @Suppress("UNCHECKED_CAST")
+            val first = CompletableFuture.anyOf(running.done, running.early) as CompletableFuture<RefetchResult>
+            first.get(maxOf(deadlineNanos - System.nanoTime(), 0L), TimeUnit.NANOSECONDS)
         } catch (e: TimeoutException) {
             RefetchResult(RefetchOutcome.TIMED_OUT, called)
         } catch (e: ExecutionException) {
@@ -124,6 +145,8 @@ class RefetchFlights(
                 read is Staged.TimedOut -> RefetchResult(RefetchOutcome.TIMED_OUT, called = false)
                 record == null -> RefetchResult(RefetchOutcome.FAILED, called = false)
                 record.state != FlightState.RUNNING -> resultOf(record)
+                // 소유자가 요금 유형 하나의 NoBudget을 알렸다. 나간 다른 호출이 끝나기를 기다리지 않는다(이른 결과).
+                record.reason == RefetchOutcome.NO_BUDGET -> RefetchResult(RefetchOutcome.NO_BUDGET, called = false)
                 else -> {
                     val remainingMs = (deadline - System.nanoTime()) / 1_000_000
                     if (remainingMs <= 0) {
@@ -145,9 +168,9 @@ class RefetchFlights(
             RefetchResult(record.reason ?: RefetchOutcome.FAILED, called = false)
         }
 
-    private fun renew(key: String, token: String): Boolean =
+    private fun renew(key: String, token: String, earlyReason: RefetchOutcome? = null): Boolean =
         try {
-            store.renew(key, token).also { if (!it) log.warn("[detail] flight 임대를 잃음: key={}", key) }
+            store.renew(key, token, earlyReason).also { if (!it) log.warn("[detail] flight 임대를 잃음: key={}", key) }
         } catch (e: RuntimeException) {
             log.warn("[detail] flight 임대 연장 실패: key={} error={}", key, e.toString())
             false
