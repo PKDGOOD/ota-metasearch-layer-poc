@@ -13,8 +13,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # PR에서는 새 커밋이 오면 예전 실행을 취소한다. main은 머지마다 결과를 확인해야 하므로 취소하지 않는다.
+  # PR은 브랜치마다 그룹 하나: 새 커밋이 오면 예전 실행을 취소한다.
+  # main은 커밋마다 그룹을 따로 둔다. 같은 그룹이면 GitHub이 대기 중인 실행을 새 실행으로 바꿔 치워서
+  # (cancel-in-progress가 false여도) 연달아 머지할 때 중간 커밋의 결과가 사라진다.
+  group: ci-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
