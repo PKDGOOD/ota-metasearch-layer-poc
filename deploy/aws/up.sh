@@ -52,7 +52,7 @@ git -C /opt/app checkout --detach $COMMIT
 cd /opt/app
 UD
   if [ "$1" = app ]; then
-    echo 'DATA_PROPERTIES=5000 SEED=20261129 docker compose -f deploy/compose.yaml --profile demo up -d --build --wait'
+    echo "DATA_PROPERTIES=$DATA_PROPERTIES DATA_REGIONS=$DATA_REGIONS SEED=$SEED docker compose -f deploy/compose.yaml --profile demo up -d --build --wait"
   else
     echo "curl -fsSL https://github.com/grafana/k6/releases/download/v$K6_VERSION/k6-v$K6_VERSION-linux-amd64.tar.gz | tar -xz -C /usr/local/bin --strip-components=1 --wildcards '*/k6'"
     echo 'k6 version'

@@ -39,10 +39,10 @@ check_json() { # <파일>
   python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$1" || die "JSON이 아님(잘렸을 수 있음): $1"
 }
 
-query_prometheus() { # <단계 이름> <창 초>. 질의마다 따로 받는다.
+query_prometheus() { # <단계 이름> <창 초> <끝 시각(epoch 초)>. 질의마다 따로 받되 모두 같은 시각(time)으로 평가한다.
   local name q
   while IFS='|' read -r name q; do
-    ssm_run "$APP_ID" "curl -fsS --data-urlencode 'query=${q//__W__/$2s}' http://localhost:9090/api/v1/query" \
+    ssm_run "$APP_ID" "curl -fsS --data-urlencode 'query=${q//__W__/$2s}' --data-urlencode 'time=$3' http://localhost:9090/api/v1/query" \
       '{"status":"success","data":{"result":[]}}' 120 > "$OUT/$1-$name.json"
     check_json "$OUT/$1-$name.json"
     grep -q '"status":"success"' "$OUT/$1-$name.json" || die "Prometheus 질의 실패: $1-$name"
@@ -51,7 +51,7 @@ query_prometheus() { # <단계 이름> <창 초>. 질의마다 따로 받는다.
 
 run_phase() { # <단계 이름> <SHAPE> <DURATION>
   local start end k6env script
-  k6env="-e BASE_URL=http://$APP_IP:8080 -e SEED=20261129 -e PROPERTIES=5000 -e LIST_RPS=$LIST_RPS -e SHAPE=$2 -e DURATION=$3"
+  k6env="-e BASE_URL=http://$APP_IP:8080 -e SEED=$SEED -e PROPERTIES=$DATA_PROPERTIES -e REGIONS=$DATA_REGIONS -e LIST_RPS=$LIST_RPS -e SHAPE=$2 -e DURATION=$3"
   k6env+=" -e DETAIL_RATIO=0.3 -e PARTNER_RATIO=0.1 -e DWELL_MEAN=30s"
   # 이전 요약을 지우고 시작하므로 이번에 새로 쓴 요약이 없으면 test -s에서 실패한다. 임계값 실패(종료 코드)는 .tail에 남는다.
   script=$(cat <<EOF
@@ -65,13 +65,14 @@ python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1])), sepa
 EOF
 )
   log "단계 $1 시작: SHAPE=$2 DURATION=$3"
-  start=$(date +%s)
+  # 시각은 Prometheus가 있는 app 서버의 시계로 잰다(로컬 시계와 어긋날 수 있다)
+  start=$(ssm_run "$APP_ID" 'date +%s' "$(date +%s)" 60)
   ssm_run "$LOAD_ID" "$script" '{}' 2400 > "$OUT/k6-$1.json"
   check_json "$OUT/k6-$1.json"
   ssm_run "$LOAD_ID" "cat /tmp/k6-$1.tail" "" 60 > "$OUT/k6-$1.log"
   nap 10   # 마지막 수집(5초 간격)을 기다린다
-  end=$(date +%s)
-  query_prometheus "$1" $((end - start))
+  end=$(ssm_run "$APP_ID" 'date +%s' "$(date +%s)" 60)
+  query_prometheus "$1" $((end - start)) "$end"
 }
 
 ssm_run "$LOAD_ID" "ping -c 5 -q $APP_IP | tail -2" "rtt min/avg/max/mdev = 0.1/0.2/0.3/0.0 ms" 60 > "$OUT/ping.txt"

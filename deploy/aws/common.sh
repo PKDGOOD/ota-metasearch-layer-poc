@@ -55,3 +55,9 @@ ssm_run() {
   aws_ "$fake" ssm get-command-invocation --command-id "$cid" --instance-id "$id" \
     --query StandardOutputContent --output text
 }
+
+# 앱(compose의 DATA_*, SEED)과 k6(PROPERTIES, REGIONS, SEED)가 같은 데이터를 보도록 한 곳에서 정한다.
+# 나머지 k6 변수의 기본값은 lab 시나리오의 기본값과 같다(Scenario.kt, load/browse.js).
+DATA_PROPERTIES=5000
+DATA_REGIONS=10
+SEED=20261129
