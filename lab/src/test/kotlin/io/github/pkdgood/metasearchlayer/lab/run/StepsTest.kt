@@ -43,6 +43,17 @@ class StepsTest {
     }
 
     @Test
+    fun `2단계는 이미지를 지금 코드로 다시 빌드해서 띄운다`() {
+        val pause = VirtualPause()
+        val commands = FakeCommands(pause)
+
+        steps(pause, commands).startStack(scenario)
+
+        val (cmd, _) = commands.ran.single()
+        assertThat(cmd).containsSequence("up", "-d", "--build")
+    }
+
+    @Test
     fun `compose가 실패하면 실행 실패다`() {
         val pause = VirtualPause()
         val commands = FakeCommands(pause, answer = { CommandResult(1, "boom") })
