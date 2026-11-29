@@ -6,6 +6,7 @@ import io.github.pkdgood.metasearchlayer.core.model.PropertyId
 import io.github.pkdgood.metasearchlayer.core.model.PropertyInfo
 import io.github.pkdgood.metasearchlayer.core.model.RegionId
 import io.github.pkdgood.metasearchlayer.core.model.RoomTypeId
+import io.github.pkdgood.metasearchlayer.core.model.SubRegionId
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
 import io.github.pkdgood.metasearchlayer.core.supplier.SupplierIdMapping
 import io.github.pkdgood.metasearchlayer.core.supplier.SupplierOptionRef
@@ -49,6 +50,7 @@ class SeedCatalog(val config: SeedConfig) : Catalog, SupplierIdMapping {
     init {
         val regionOfProperty = assignRegions()
         val rankOfProperty = assignRanks(regionOfProperty)
+        val subRegionOfProperty = assignSubRegions(regionOfProperty)
         propertyList = List(config.properties) { n ->
             PropertyInfo(
                 id = propertyId(n),
@@ -58,6 +60,7 @@ class SeedCatalog(val config: SeedConfig) : Catalog, SupplierIdMapping {
                 reviewScore = 2.0 + Math.round(SeedHash.unit(config.seed, "review", n.toLong()) * 30) / 10.0,
                 rank = rankOfProperty[n],
                 suppliers = suppliersOf(n),
+                subRegionId = SubRegionId("${regionIds[regionOfProperty[n]].value}-s%02d".format(subRegionOfProperty[n])),
             )
         }
         byRegion = propertyList.groupBy { it.regionId }.mapValues { (_, list) -> list.sortedBy { it.rank } }
@@ -147,6 +150,19 @@ class SeedCatalog(val config: SeedConfig) : Catalog, SupplierIdMapping {
                 if (k < 0) k = -k - 1
                 k.coerceAtMost(regions - 1)
             }
+        }
+    }
+
+    /**
+     * 하위 지역 번호(1부터). 지역마다 `min(8, 1 + 지역 숙소 수 ÷ 100)`개로 나누고, 숙소는 해시로 고르게 배정한다(03 문서).
+     * 다른 값과 다른 해시 종류를 써서 기존 배정(지역, 순위, 등급, 공급사)을 바꾸지 않는다.
+     */
+    private fun assignSubRegions(regionOfProperty: IntArray): IntArray {
+        val sizes = IntArray(config.regions)
+        regionOfProperty.forEach { sizes[it]++ }
+        return IntArray(regionOfProperty.size) { n ->
+            val count = minOf(8, 1 + sizes[regionOfProperty[n]] / 100)
+            SeedHash.int(config.seed, "subRegion", 1, count, n.toLong())
         }
     }
 
