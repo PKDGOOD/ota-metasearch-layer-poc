@@ -1,0 +1,9 @@
+{
+  "runId": "20261129-133926",
+  "region": "ap-northeast-2",
+  "listRps": 1,
+  "baseDuration": "5m",
+  "burstShape": "burst:100:30:180",
+  "appInstanceType": "m6i.xlarge",
+  "note": "서버 크기는 up.sh의 APP_TYPE, LOAD_TYPE. 서버 간 지연은 ping.txt"
+}
