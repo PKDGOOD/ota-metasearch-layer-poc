@@ -116,7 +116,7 @@ baseUrl: "http://mock-supplier:8081"
 | `auth.secret` | 필수 | 없음 |
 | `limit.blockFor` | 없음 | 필수. 한도를 넘었을 때 차단하는 시간 |
 
-`app`의 방언 B 어댑터는 `batchSize`, `rateTypes`, `limit`(`blockFor` 포함), `auth.key`, `baseUrl`을 쓴다. 프로필을 읽는 코드는 `mock-supplier`(작업 2-4)와 `app.adapter.registry`(작업 2-5)에 따로 있고, 각 작업이 자기 쪽을 고친다. `lab`은 `id`, `share`, `limit`만 읽으므로 바뀌지 않는다.
+`app`의 방언 B 어댑터는 `batchSize`, `rateTypes`, `limit`(`blockFor` 포함), `auth.key`, `baseUrl`을 쓴다. 프로필을 읽는 코드는 `mock-supplier`(작업 2-4)와 `app.adapter.registry`(작업 2-5)에 따로 있고, 각 작업이 자기 쪽을 고친다. `lab`은 `id`, `share`, `limit`에 더해 2단계 판정에서 `changeRatePerHour`, `priceCheckValidity`, `limit.blockFor`를 읽는다(08 문서 6.1, 6.4). 읽기만 하고 형식은 바꾸지 않는다.
 
 `limit.blockFor`는 능력 선언(`LimitSpec.Rate`)에 들어가지 않는다. 차단 시간은 방언 B의 성질이고, 어댑터가 `Blocked.until`을 만드는 데만 쓴다(8절).
 

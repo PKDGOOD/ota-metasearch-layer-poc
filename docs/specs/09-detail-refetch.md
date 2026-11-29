@@ -248,7 +248,7 @@ enum class RefetchOutcome { NOT_NEEDED, REFRESHED, TIMED_OUT, NO_BUDGET, THROTTL
 
 상세 재조회율(설계 3.3, "상세 조회 중 공급사를 다시 부른 비율") = `metasearchlayer_detail_requests_total{called="true"}` ÷ `metasearchlayer_detail_requests_total` 전체. 요청 단위로 세므로 공급사 수에 따라 가중되지 않고, `CHECKOUT` 등급의 재조회는 분자와 분모 어디에도 들어가지 않는다.
 
-상세 응답 시간 `metasearchlayer_detail_seconds`는 06 문서 4절.
+상세 응답 시간 `metasearchlayer_detail_seconds`(라벨 `refetched`)는 06 문서 4절. `refetched`는 3절의 `refetch`가 모든 공급사에서 `NOT_NEEDED`이면 `false`다. 히스토그램의 버킷 경계는 08 문서 2.2.
 
 ## 9. 설정
 
