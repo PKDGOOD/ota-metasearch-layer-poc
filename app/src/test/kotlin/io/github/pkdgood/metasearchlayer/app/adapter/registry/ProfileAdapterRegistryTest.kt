@@ -2,6 +2,7 @@ package io.github.pkdgood.metasearchlayer.app.adapter.registry
 
 import io.github.pkdgood.metasearchlayer.app.adapter.FakeSupplierIdMapping
 import io.github.pkdgood.metasearchlayer.app.adapter.a.DialectAAdapter
+import io.github.pkdgood.metasearchlayer.app.adapter.b.DialectBAdapter
 import io.github.pkdgood.metasearchlayer.core.model.RateType
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
 import io.github.pkdgood.metasearchlayer.core.supplier.LimitSpec
@@ -77,6 +78,75 @@ class ProfileAdapterRegistryTest {
         assertThat(adapter.capabilities.batchSize).isEqualTo(250)
         assertThat(adapter.capabilities.limit).isEqualTo(LimitSpec.Rate(600, Duration.ofSeconds(60), true))
         assertThat(adapter.capabilities.priceCheck).isEqualTo(PriceCheckSupport.Dedicated(Duration.ofSeconds(60)))
+    }
+
+    private fun profileYamlB(id: String = "S2") = """
+        id: $id
+        dialect: b
+        share: 0.35
+        batchSize: 1
+        rateTypes: [A]
+        limit: { kind: rate, permits: 10, per: 1s, windowAligned: true, blockFor: 60s }
+        latency: { p50: 100ms, p99: 500ms }
+        errorRate: 0.005
+        changeRatePerHour: 0.05
+        auth: { key: "test-key-s2" }
+        baseUrl: "http://localhost:8081"
+    """.trimIndent()
+
+    @Test
+    fun `방언 B 프로필은 priceCheckValidity와 auth secret 없이 읽고 blockFor를 담는다`() {
+        Files.writeString(dir.resolve("S2.yaml"), profileYamlB())
+
+        val profile = SupplierProfile.loadAll(dir).single()
+
+        assertThat(profile.dialect).isEqualTo("b")
+        assertThat(profile.blockFor).isEqualTo(Duration.ofSeconds(60))
+        assertThat(profile.priceCheckValidity).isNull()
+        assertThat(profile.authSecret).isNull()
+        assertThat(profile.authKey).isEqualTo("test-key-s2")
+    }
+
+    @Test
+    fun `방언 B 프로필로 방언 B 어댑터가 등록되고 능력 선언이 프로필을 따른다`() {
+        Files.writeString(dir.resolve("S1.yaml"), profileYaml("S1"))
+        Files.writeString(dir.resolve("S2.yaml"), profileYamlB())
+
+        val registry = registry(SupplierProfile.loadAll(dir))
+
+        assertThat(registry.adapter(SupplierId("S1"))).isInstanceOf(DialectAAdapter::class.java)
+        val adapter = registry.adapter(SupplierId("S2"))
+        assertThat(adapter).isInstanceOf(DialectBAdapter::class.java)
+        assertThat(adapter.capabilities.batchSize).isEqualTo(1)
+        assertThat(adapter.capabilities.limit).isEqualTo(LimitSpec.Rate(10, Duration.ofSeconds(1), true))
+        assertThat(adapter.capabilities.priceCheck).isEqualTo(PriceCheckSupport.ViaRates)
+        assertThat(adapter.capabilities.providesVersion).isFalse()
+    }
+
+    @Test
+    fun `BB10 방언 B 프로필에 blockFor가 없거나 batchSize가 1이 아니거나 rateTypes가 A 하나가 아니면 거부한다`() {
+        val broken = mapOf(
+            ", blockFor: 60s" to "",
+            "batchSize: 1" to "batchSize: 2",
+            "rateTypes: [A]" to "rateTypes: [A, B]",
+            "rateTypes: [A]" to "rateTypes: [B]",
+        )
+        for ((from, to) in broken) {
+            Files.writeString(dir.resolve("S2.yaml"), profileYamlB().replace(from, to))
+
+            assertThatThrownBy { registry(SupplierProfile.loadAll(dir)) }
+                .describedAs(to).isInstanceOf(IllegalArgumentException::class.java)
+        }
+    }
+
+    @Test
+    fun `방언 A 프로필에 priceCheckValidity나 auth secret이 없으면 거부한다`() {
+        val broken = listOf("priceCheckValidity: 60s\n", ", secret: \"test-secret-s1\"")
+        for (part in broken) {
+            Files.writeString(dir.resolve("S1.yaml"), profileYaml("S1").replace(part, ""))
+
+            assertThatThrownBy { SupplierProfile.loadAll(dir) }.describedAs(part).isInstanceOf(IllegalArgumentException::class.java)
+        }
     }
 
     @Test

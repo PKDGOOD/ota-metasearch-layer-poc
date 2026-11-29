@@ -2,6 +2,8 @@ package io.github.pkdgood.metasearchlayer.app.adapter.registry
 
 import io.github.pkdgood.metasearchlayer.app.adapter.a.DialectAAdapter
 import io.github.pkdgood.metasearchlayer.app.adapter.a.DialectAConfig
+import io.github.pkdgood.metasearchlayer.app.adapter.b.DialectBAdapter
+import io.github.pkdgood.metasearchlayer.app.adapter.b.DialectBConfig
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
 import io.github.pkdgood.metasearchlayer.core.supplier.SupplierAdapter
 import io.github.pkdgood.metasearchlayer.core.supplier.SupplierIdMapping
@@ -36,7 +38,14 @@ class ProfileAdapterRegistry(
             "a" -> DialectAAdapter(
                 DialectAConfig(
                     profile.id, profile.batchSize, profile.rateTypes, profile.limit,
-                    profile.priceCheckValidity, profile.baseUrl, profile.authKey, profile.authSecret,
+                    requireNotNull(profile.priceCheckValidity), profile.baseUrl, profile.authKey, requireNotNull(profile.authSecret),
+                ),
+                mapping, clock, meters,
+            )
+            "b" -> DialectBAdapter(
+                DialectBConfig(
+                    profile.id, profile.batchSize, profile.rateTypes, profile.limit,
+                    requireNotNull(profile.blockFor), profile.baseUrl, profile.authKey,
                 ),
                 mapping, clock, meters,
             )

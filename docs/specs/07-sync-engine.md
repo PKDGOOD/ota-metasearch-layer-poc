@@ -535,13 +535,13 @@ ARGV[4..] = 마감(ms 또는 "+inf"), propertyId 쌍의 나열
 W = clamp(⌈ratePerSec × L̂ × 2⌉, 1, workers-max)
 ```
 
-- `ratePerSec`: 04 문서의 그 공급사의 초당 호출 수. `budget-share`를 곱하지 않는다. 워커가 예산보다 먼저 막히지 않게 하는 것이 목적이다.
+- `ratePerSec`: 그 공급사의 `BudgetReader.backgroundRatePerSec`(04 문서 4절). 수집 워커가 쓰는 것은 `BACKGROUND` 몫뿐이므로 그 몫만큼 호출할 수 있으면 된다. 워커가 예산보다 먼저 막히지 않게 하는 것이 목적이다.
 - `L̂`: 이 인스턴스에서 그 공급사로 나간 BACKGROUND 호출 한 번의 시간(게이트웨이 호출 앞뒤)의 지수 이동 평균. 새 값의 비중 0.2. `NoBudget`은 공급사를 부르지 않았으므로 빼고, `Ok`, `Throttled`, `Failed`는 넣는다. 잰 것이 없으면 `initial-latency-ms`.
 - `2`: 여유. `NoBudget`으로 쉬는 워커, 지연의 꼬리, 이동 평균의 늦음을 덮는다.
 - 일정 계산 주기마다 다시 구한다. 담당(`scorer`)과 무관하게 인스턴스마다 한다.
 - `limit`이 `rate`가 아닌 공급사(3단계의 `concurrency`)는 3단계에서 정한다.
 
-예: S1은 `ratePerSec` 9.83, `L̂` 0.58초면 `⌈9.83 × 0.58 × 2⌉ = ⌈11.4⌉ = 12`. 처음에는 `L̂` = 1초로 20개에서 시작해 잰 값으로 줄어든다.
+예: S1의 `BACKGROUND` 몫은 기본 몫 0.85에서 초당 `9.83 × 0.85 ≈ 8.36`이다. `L̂` 0.58초면 `⌈8.36 × 0.58 × 2⌉ = ⌈9.70⌉ = 10`. 처음에는 `L̂` = 1초로 시작한다(S1 기본값이면 `⌈8.36 × 2⌉ = 17`개). 잰 값이 쌓이면 줄어든다.
 
 **실행.** 공급사마다 워커 루프를 `workers-max`개 띄우고, 번호가 지금의 `W` 이상인 루프는 일하지 않고 200ms 쉰다. `W`가 바뀌면 로그를 남긴다: `[sync] 워커 수 변경: sid=... from=... to=... latencyMs=...`. `workers`가 1 이상이면 그 수만 띄우고 다시 구하지 않는다.
 
@@ -605,8 +605,8 @@ W = clamp(⌈ratePerSec × L̂ × 2⌉, 1, workers-max)
 | # | 상황 | 기대 |
 | --- | --- | --- |
 | Y44 | 마지막 조회가 8일 전인 조합 | 일정 계산 뒤 `seen:stays`, `items`, `cells`에서 사라짐 |
-| Y45 | `ratePerSec` 9.83, `L̂` 0.58초, `workers` 0 | W = 12 |
-| Y46 | 잰 것이 없음 / `workers` 5로 고정 / 계산값이 `workers-max`를 넘음 | W = 20 / 5 / `workers-max` |
+| Y45 | `backgroundRatePerSec` 9.83(입력값), `L̂` 0.58초, `workers` 0 | W = 12 |
+| Y46 | `backgroundRatePerSec` 9.83이고 잰 것이 없음 / `workers` 5로 고정 / 계산값이 `workers-max`를 넘음 | W = 20 / 5 / `workers-max` |
 | Y47 | `NoBudget`만 받음 | `L̂`이 바뀌지 않음 |
 
 ## 13. 알려진 한계 (뒤 단계에서 다룸)

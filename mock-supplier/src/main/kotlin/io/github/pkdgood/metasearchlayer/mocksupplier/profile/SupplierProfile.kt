@@ -17,24 +17,50 @@ data class SupplierProfile(
     val batchSize: Int,
     val rateTypes: List<String>,
     val limit: LimitProfile,
-    val priceCheckValidity: String,
+    val priceCheckValidity: String? = null,
     val latency: LatencyProfile,
     val errorRate: Double,
     val changeRatePerHour: Double,
     val auth: AuthProfile,
     val baseUrl: String? = null,
 ) {
-    val priceCheckValidityMs: Long get() = parseDurationMs(priceCheckValidity)
+    /** 방언 A만 쓴다. 방언 B에는 없다. */
+    val priceCheckValidityMs: Long get() = parseDurationMs(requireNotNull(priceCheckValidity) { "priceCheckValidity가 없음" })
 
+    /** 방언 B의 차단 시간. 방언 A에는 없다. */
+    val blockForMs: Long get() = parseDurationMs(requireNotNull(limit.blockFor) { "limit.blockFor가 없음" })
+
+    /** 방언 A의 서명 비밀 값 */
+    val authSecret: String get() = requireNotNull(auth.secret) { "auth.secret이 없음" }
+
+    /** 03 문서 3절의 방언별 필수 필드. 어긋나면 기동 때 거부한다. */
     init {
-        require(batchSize >= 1) { "batchSize는 1 이상: $batchSize" }
-        require(rateTypes.isNotEmpty()) { "rateTypes가 비어 있음" }
         require(errorRate in 0.0..1.0) { "errorRate 범위를 벗어남: $errorRate" }
+        if (dialect == DIALECT_B) {
+            require(batchSize == 1) { "방언 B의 batchSize는 1이어야 함: $batchSize" }
+            require(rateTypes == listOf("A")) { "방언 B의 rateTypes는 [A]여야 함: $rateTypes" }
+            requireNotNull(limit.blockFor) { "방언 B에는 limit.blockFor가 필요함" }
+        } else {
+            require(batchSize >= 1) { "batchSize는 1 이상: $batchSize" }
+            require(rateTypes.isNotEmpty()) { "rateTypes가 비어 있음" }
+            requireNotNull(priceCheckValidity) { "priceCheckValidity가 필요함" }
+            requireNotNull(auth.secret) { "auth.secret이 필요함" }
+        }
+    }
+
+    companion object {
+        const val DIALECT_B = "b"
     }
 }
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class LimitProfile(val kind: String, val permits: Int, val per: String, val windowAligned: Boolean = false) {
+data class LimitProfile(
+    val kind: String,
+    val permits: Int,
+    val per: String,
+    val windowAligned: Boolean = false,
+    val blockFor: String? = null,
+) {
     val perMs: Long get() = parseDurationMs(per)
 }
 
@@ -45,7 +71,7 @@ data class LatencyProfile(val p50: String, val p99: String) {
 }
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-data class AuthProfile(val key: String, val secret: String)
+data class AuthProfile(val key: String, val secret: String? = null)
 
 private val DURATION = Regex("""(\d+)(ms|s|m|h)""")
 

@@ -240,7 +240,7 @@ enum class RefetchOutcome { NOT_NEEDED, REFRESHED, TIMED_OUT, NO_BUDGET, THROTTL
 
 | 이름 | 종류 | 라벨 | 뜻 |
 | --- | --- | --- | --- |
-| `metasearchlayer_detail_requests_total` | counter | `called`(`true`, `false`) | 상세 요청(`DetailService.detail`) 수. 그 요청이 시작한 재조회 중 하나라도 게이트웨이에서 `NoBudget`이 아닌 결과를 받았으면(어댑터까지 갔으면) `called = true`. 합류만 한 요청, `CLIENT_CAP`, `NO_BUDGET`은 `false`. 결제 확인의 `refreshAll`은 세지 않는다 |
+| `metasearchlayer_detail_requests_total` | counter | `called`(`true`, `false`) | 상세 요청(`DetailService.detail`) 수. 그 요청이 시작한 재조회 중 하나라도 어댑터까지 갔으면 `called = true`. 게이트웨이에서 `NoBudget`이 아닌 결과를 받은 경우와, 공급사 호출을 시작했지만 요청의 기다림 상한에 닿아 `TIMED_OUT`이 된 경우다(느린 공급사가 분자에서 빠지지 않게). 합류만 한 요청, `CLIENT_CAP`, `NO_BUDGET`은 `false`. 결제 확인의 `refreshAll`은 세지 않는다 |
 | `metasearchlayer_detail_refetch_total` | counter | `sid`, `class`(`DETAIL`, `CHECKOUT`), `outcome`(`RefetchOutcome`), `joined`(`true`, `false`) | 공급사별 판단과 재조회의 결과. 원인 분석용이고 재조회율 계산에는 쓰지 않는다 |
 | `metasearchlayer_detail_refetch_wait_seconds` | histogram | - | 재조회가 있었던 상세 요청이 기다린 시간 |
 | `metasearchlayer_detail_piggyback_items` | histogram | `sid` | 재조회 호출 하나에 끼워 실은 숙소 수 |
