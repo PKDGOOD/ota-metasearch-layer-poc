@@ -1,42 +1,29 @@
--- 04 문서 3절. 공급사 하나의 토큰 버킷에서 토큰을 받는다.
+-- 04 문서 3.1절. 공급사 하나의 토큰 버킷에서 토큰을 받는다. 앞에 budget_common.lua를 붙여 실행한다.
 -- KEYS[1] = budget:{<sid>}
--- ARGV = budgetClass, want, ratePerSec, burst, checkoutFloor
--- 반환: { granted, nowMs }
-local t = redis.call('TIME')
-local nowMs = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
-
+-- ARGV = budgetClass, want, permits, perMs, windowAligned, checkoutFloor, detailShare, listWaitShare
+-- 반환: { granted, nowMs, effectivePermits, blockedUntilMs }
 local budgetClass = ARGV[1]
 local want = tonumber(ARGV[2])
-local ratePerSec = tonumber(ARGV[3])
-local burst = tonumber(ARGV[4])
-local checkoutFloor = tonumber(ARGV[5])
+local cfg = {
+  permits = tonumber(ARGV[3]),
+  perMs = tonumber(ARGV[4]),
+  aligned = ARGV[5] == '1',
+  checkoutFloor = tonumber(ARGV[6]),
+  detailShare = tonumber(ARGV[7]),
+  listWaitShare = tonumber(ARGV[8]),
+}
 
-local state = redis.call('HMGET', KEYS[1], 'tokens', 'updatedAtMs')
-local tokens = tonumber(state[1])
-local updatedAtMs = tonumber(state[2])
-if tokens == nil or updatedAtMs == nil then
-  tokens = burst
-else
-  local elapsedMs = math.max(0, nowMs - updatedAtMs)
-  tokens = math.min(burst, tokens + elapsedMs / 1000 * ratePerSec)
+local now = readNowMs()
+local s = loadState(KEYS[1], cfg, now)
+local burst, rate = shape(s.eff, cfg)
+local caps = capsOf(burst, cfg)
+normalize(s, burst, caps)
+fill(s, now, rate, burst, caps, cfg)
+
+local granted = 0
+if now >= s.blockedUntilMs then
+  granted = take(s, budgetClass, want)
 end
 
-local available
-if budgetClass == 'CHECKOUT' then
-  available = math.floor(tokens)
-else
-  available = math.max(0, math.floor(tokens - checkoutFloor))
-end
-
-local granted = math.min(want, available)
-tokens = tokens - granted
-
-redis.call('HSET', KEYS[1],
-  'tokens', tostring(tokens),
-  'updatedAtMs', tostring(nowMs),
-  'ratePerSec', tostring(ratePerSec),
-  'burst', tostring(burst),
-  'checkoutFloor', tostring(checkoutFloor))
-redis.call('EXPIRE', KEYS[1], 3600)
-
-return { granted, nowMs }
+saveState(KEYS[1], s, cfg, now, burst, rate)
+return { granted, now, s.eff, s.blockedUntilMs }

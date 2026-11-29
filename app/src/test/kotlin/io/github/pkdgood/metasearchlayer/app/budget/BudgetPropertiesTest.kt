@@ -18,6 +18,22 @@ class BudgetPropertiesTest {
     }
 
     @Test
+    fun `P5 share의 합이 1 이상이거나 음수면 거부한다`() {
+        assertThatThrownBy { BudgetProperties(share = BudgetProperties.Share(detail = 0.5, listWait = 0.5)) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+        assertThatThrownBy { BudgetProperties(share = BudgetProperties.Share(detail = -0.1)) }
+            .isInstanceOf(IllegalArgumentException::class.java)
+    }
+
+    @Test
+    fun `share 기본값은 detail 0_1, list-wait 0_05이다`() {
+        val share = BudgetProperties().share
+
+        assertThat(share.detail).isEqualTo(0.1)
+        assertThat(share.listWait).isEqualTo(0.05)
+    }
+
+    @Test
     fun `0은 허용하고 공급사별 값이 기본값을 덮어쓴다`() {
         val properties = BudgetProperties(checkoutFloor = 0, checkoutFloorBySupplier = mapOf("S1" to 3))
 

@@ -12,7 +12,20 @@ data class BudgetProperties(
     val checkoutFloor: Int = 2,
     /** 공급사 ID별로 기본값을 덮어쓴다 */
     val checkoutFloorBySupplier: Map<String, Int> = emptyMap(),
+    /** 채워지는 토큰 중 DETAIL, LIST_WAIT의 몫 */
+    val share: Share = Share(),
 ) {
+    data class Share(
+        val detail: Double = BudgetParams.DEFAULT_DETAIL_SHARE,
+        val listWait: Double = BudgetParams.DEFAULT_LIST_WAIT_SHARE,
+    ) {
+        init {
+            require(detail >= 0 && listWait >= 0 && detail + listWait < 1) {
+                "metasearchlayer.budget.share(detail=$detail, list-wait=$listWait)는 0 이상이고 합이 1 미만이어야 한다"
+            }
+        }
+    }
+
     init {
         require(checkoutFloor >= 0) { "metasearchlayer.budget.checkout-floor는 0 이상이어야 한다: $checkoutFloor" }
         checkoutFloorBySupplier.forEach { (sid, floor) ->

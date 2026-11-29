@@ -4,12 +4,11 @@ import io.github.pkdgood.metasearchlayer.core.model.BudgetClass
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.junit.jupiter.api.Test
 
 class LeasingBudgetClientTest {
     private val sid = SupplierId("S1")
-    private val params = BudgetParams(ratePerSec = 3.0, burst = 3, checkoutFloor = 1)
+    private val params = BudgetParams(permits = 3, perMs = 1000, windowAligned = false, checkoutFloor = 1)
     private val meters = SimpleMeterRegistry()
     private var nowNanos = 0L
     private var redisCalls = mutableListOf<Pair<BudgetClass, Int>>()
@@ -43,7 +42,7 @@ class LeasingBudgetClientTest {
     fun `L5 windowAligned에서 구간 경계 직전에 임대를 받으면 경계가 지난 뒤 남은 임대를 버리고 Lua를 다시 실행한다`() {
         redisReplies.addAll(listOf(3, 3))
         redisNowMs = 59_000L // 60초 구간의 끝까지 1초
-        val client = client(ttlMs = 2000, params = params.copy(alignedWindowMs = 60_000))
+        val client = client(ttlMs = 2000, params = params.copy(windowAligned = true, perMs = 60_000, permits = 200))
         assertThat(client.tryAcquire(sid, BudgetClass.BACKGROUND)).isTrue()
 
         nowNanos += 999_000_000L
@@ -66,7 +65,7 @@ class LeasingBudgetClientTest {
             nowNanos += 150_000_000L // 응답이 150ms 늦게 도착
             Acquired(redisReplies.removeFirst(), redisNowMs)
         }
-        val client = client(acquirer = slow, params = params.copy(alignedWindowMs = 60_000))
+        val client = client(acquirer = slow, params = params.copy(windowAligned = true, perMs = 60_000, permits = 200))
 
         val first = client.tryAcquire(sid, BudgetClass.BACKGROUND)
         redisNowMs = 60_200L
@@ -81,7 +80,7 @@ class LeasingBudgetClientTest {
     fun `windowAligned라도 경계가 lease-ttl-ms보다 멀면 ttl까지 임대를 쓴다`() {
         redisReplies.addAll(listOf(3, 3))
         redisNowMs = 10_000L
-        val client = client(ttlMs = 2000, params = params.copy(alignedWindowMs = 60_000))
+        val client = client(ttlMs = 2000, params = params.copy(windowAligned = true, perMs = 60_000, permits = 200))
         client.tryAcquire(sid, BudgetClass.BACKGROUND)
 
         nowNanos += 1_999_000_000L
@@ -177,10 +176,20 @@ class LeasingBudgetClientTest {
     }
 
     @Test
-    fun `1단계에서 지원하지 않는 등급은 IllegalArgumentException이다`() {
+    fun `L8 DETAIL과 LIST_WAIT은 부를 때마다 want 1로 Lua를 실행하고 예외가 없다`() {
+        redisReplies.addAll(listOf(1, 1, 1, 0))
         val client = client()
 
-        assertThatThrownBy { client.tryAcquire(sid, BudgetClass.DETAIL) }.isInstanceOf(IllegalArgumentException::class.java)
-        assertThatThrownBy { client.tryAcquire(sid, BudgetClass.LIST_WAIT) }.isInstanceOf(IllegalArgumentException::class.java)
+        val results = listOf(
+            client.tryAcquire(sid, BudgetClass.DETAIL),
+            client.tryAcquire(sid, BudgetClass.DETAIL),
+            client.tryAcquire(sid, BudgetClass.LIST_WAIT),
+            client.tryAcquire(sid, BudgetClass.LIST_WAIT),
+        )
+
+        assertThat(results).containsExactly(true, true, true, false)
+        assertThat(redisCalls).containsExactly(
+            BudgetClass.DETAIL to 1, BudgetClass.DETAIL to 1, BudgetClass.LIST_WAIT to 1, BudgetClass.LIST_WAIT to 1,
+        )
     }
 }
