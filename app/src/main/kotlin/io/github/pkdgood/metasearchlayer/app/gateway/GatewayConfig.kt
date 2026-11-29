@@ -13,5 +13,6 @@ class GatewayConfig {
         registry: AdapterRegistry,
         budget: BudgetClient,
         meters: MeterRegistry,
-    ): SupplierGateway = DefaultSupplierGateway({ registry.adapter(it) }, budget, meters)
+        bulkhead: BulkheadProperties,
+    ): SupplierGateway = DefaultSupplierGateway({ registry.adapter(it) }, budget, meters, registry.supplierIds(), bulkhead)
 }
