@@ -188,6 +188,8 @@ class DefaultQuoteService(
             reason = (outcome as? QuoteOutcome.Unverified)?.reason,
             totalMinor = (outcome as? QuoteOutcome.Verified)?.response?.totalMinor,
             validUntilMs = (outcome as? QuoteOutcome.Verified)?.response?.validUntilMs,
+            screenId = context.screenId,
+            checkedAtMs = (outcome as? QuoteOutcome.Verified)?.response?.checkedAtMs,
         )
         try {
             audit.quote(record)

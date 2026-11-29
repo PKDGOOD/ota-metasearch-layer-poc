@@ -23,8 +23,8 @@ data class QuoteInput(
     val displayedTotalMinor: Long,
 )
 
-/** X-Request-Id, X-Client-Id 헤더에서 온 값(08 문서 1절). */
-data class RequestContext(val requestId: String, val clientId: String)
+/** X-Request-Id, X-Client-Id, X-Debug-Screen 헤더에서 온 값(08 문서 1, 1.1절). screenId는 실험에서만 붙는다. */
+data class RequestContext(val requestId: String, val clientId: String, val screenId: String? = null)
 
 sealed interface QuoteOutcome {
     data class Verified(val response: QuoteResponse) : QuoteOutcome
