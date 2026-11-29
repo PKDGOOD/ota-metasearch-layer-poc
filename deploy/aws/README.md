@@ -18,7 +18,7 @@ AWS CLI 스크립트로 서버 둘을 띄워 앱 1대의 N1 응답 시간과 100
 
 ### 필요한 권한(최소 목록)
 
-실행하는 사람의 권한이다. 가능하면 `project=ota-metasearch-poc` 태그 조건을 건다.
+실행하는 사람의 권한이다. 가능하면 `project=metasearch-layer` 태그 조건을 건다.
 
 - EC2: `RunInstances`, `CreateTags`, `TerminateInstances`, `CreateSecurityGroup`, `AuthorizeSecurityGroupIngress`, `DeleteSecurityGroup`, `Describe{Instances,Vpcs,Subnets,SecurityGroups,Volumes}`
 - IAM: `PassRole` (위 인스턴스 프로파일의 역할 하나에만)
@@ -70,3 +70,24 @@ RUN_ID=<출력된 값> ./down.sh      # 지우고 verify-clean
 ## 비용 추정
 
 가정은 설계 7.2와 같다. 서버 둘이 시간당 약 0.3 달러이고, 설치(10 ~ 20분), 측정(약 15분), 스크린샷을 합쳐 2 ~ 3시간이면 1 달러 안팎이다. 지우는 것을 잊어도 TTL(기본 4시간)에 끝나므로 5 달러 안팎이 상한이다. 실제 단가는 지역마다 다르니 첫 실행 전에 확인한다.
+
+## 손으로 만든 것과 지우는 명령
+
+스크립트(`up.sh`/`down.sh`)가 만들고 지우는 서버와 보안 그룹 말고, 처음 한 번 손이나 CLI로 만든 것이다. 모두 `project=metasearch-layer` 태그가 붙어 있다. 정식 배포로 가면 역할과 프로파일은 IaC로 옮긴다. 실행용 IAM 사용자는 IaC를 돌릴 권한 자체라 IaC 밖에 둔다.
+
+| 리소스 | 이름 | 만든 방법 |
+| --- | --- | --- |
+| IAM 사용자 | `metasearch-layer`(`AdministratorAccess`) | 콘솔 |
+| 액세스 키 | 위 사용자의 키 하나 | 콘솔. 로컬 `~/.aws/credentials`의 기본 프로필 |
+| IAM 역할 | `metasearch-layer-ssm`(`AmazonSSMManagedInstanceCore`) | CLI |
+| 인스턴스 프로파일 | `metasearch-layer-ssm` | CLI |
+
+측정이 끝나면 `./down.sh`로 서버를 지운 뒤 아래 순서로 지운다. 사용자는 루트나 다른 관리자 계정으로 지운다(자기 자신은 지울 수 없다).
+
+```sh
+aws iam remove-role-from-instance-profile --instance-profile-name metasearch-layer-ssm --role-name metasearch-layer-ssm
+aws iam delete-instance-profile --instance-profile-name metasearch-layer-ssm
+aws iam detach-role-policy --role-name metasearch-layer-ssm --policy-arn arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+aws iam delete-role --role-name metasearch-layer-ssm
+# 콘솔(루트): IAM → 사용자 → metasearch-layer → 액세스 키 삭제 → 사용자 삭제
+```

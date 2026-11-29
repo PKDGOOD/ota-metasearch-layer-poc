@@ -101,7 +101,7 @@ fi
 AMI=$(aws_ ami-fake ssm get-parameter --name /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id \
   --query Parameter.Value --output text)
 
-SG_ID=$(aws_ sg-fake ec2 create-security-group --group-name "ota-mvp-$RUN_ID" --description "ota-metasearch-poc mvp $RUN_ID" \
+SG_ID=$(aws_ sg-fake ec2 create-security-group --group-name "metasearch-layer-$RUN_ID" --description "metasearch-layer mvp $RUN_ID" \
   --vpc-id "$VPC" --tag-specifications "ResourceType=security-group,Tags=[$TAGS]" --query GroupId --output text)
 # 들어오는 규칙: 실행하는 사람의 IP의 8080, 8088과 같은 보안 그룹끼리의 통신뿐. SSH 포트는 없다.
 aws_ "" ec2 authorize-security-group-ingress --group-id "$SG_ID" --ip-permissions \
