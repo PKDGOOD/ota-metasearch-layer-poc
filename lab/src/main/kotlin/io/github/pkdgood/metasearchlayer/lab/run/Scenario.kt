@@ -68,6 +68,9 @@ data class DetailSpec(val recheckThreshold: Double? = null, val waitCap: String?
 
 data class BudgetSpec(val detailShare: Double? = null, val listWaitShare: Double? = null)
 
+/** 대조용 기록의 표본 비율(08 문서 4.1, 4.3). 없으면 앱 기본 */
+data class AuditSpec(val listSampleRate: Double? = null, val coverageSampleRate: Double? = null)
+
 data class SyncSpec(val policy: String = "uniform", val packing: Boolean = true)
 
 data class FaultSpec(
@@ -97,6 +100,7 @@ data class Scenario(
     val prices: PricesSpec = PricesSpec(),
     val detail: DetailSpec? = null,
     val budget: BudgetSpec? = null,
+    val audit: AuditSpec? = null,
 ) {
     /** 계산선의 호출 모델. `callsPerDetail: auto`는 공급사 `share`의 합(숙소 하나를 파는 공급사 수의 평균)이다. */
     fun legacy(shares: Collection<Double>): LegacyModel = LegacyModel(
@@ -195,6 +199,10 @@ private fun Scenario.validateStage2(fail: (String) -> Nothing) {
     detail?.let { d ->
         d.recheckThreshold?.let { if (it <= 0 || it >= 1) fail("detail.recheckThreshold는 0 초과 1 미만: $it") }
         d.waitCapMs?.let { if (it < 100) fail("detail.waitCap은 100ms 이상: ${d.waitCap}") }
+    }
+    audit?.let { a ->
+        a.listSampleRate?.let { if (it <= 0 || it > 1) fail("audit.listSampleRate는 0 초과 1 이하: $it") }
+        a.coverageSampleRate?.let { if (it <= 0 || it > 1) fail("audit.coverageSampleRate는 0 초과 1 이하: $it") }
     }
     budget?.let { b ->
         val detailShare = b.detailShare ?: 0.1

@@ -114,6 +114,28 @@ class Stage2ScenarioTest {
     }
 
     @Test
+    fun `audit 표본 비율은 0 초과 1 이하만 받는다`() {
+        fails(base.replace("assert:", "audit: { listSampleRate: 0 }\nassert:"))
+        fails(base.replace("assert:", "audit: { coverageSampleRate: 1.5 }\nassert:"))
+        fails(base.replace("assert:", "audit: { listSampleRate: -0.1 }\nassert:"))
+        fails(base.replace("assert:", "audit: { sampleRate: 0.1 }\nassert:"))
+        val a = Scenario.parse(base.replace("assert:", "audit: { listSampleRate: 0.06, coverageSampleRate: 1 }\nassert:")).audit
+        assertThat(a?.listSampleRate).isEqualTo(0.06)
+        assertThat(a?.coverageSampleRate).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `audit 표본 비율은 환경 변수로 넘기고 없으면 넘기지 않는다`() {
+        val pause = VirtualPause()
+        val commands = FakeCommands(pause)
+        steps(pause, commands).startStack(Scenario.parse(base.replace("assert:", "audit: { listSampleRate: 0.06, coverageSampleRate: 0.03 }\nassert:")))
+        steps(pause, commands).startStack(Scenario.parse(base))
+
+        assertThat(commands.ran[0].second).containsEntry("AUDIT_LIST_SAMPLE_RATE", "0.06").containsEntry("AUDIT_COVERAGE_SAMPLE_RATE", "0.03")
+        assertThat(commands.ran[1].second.keys).noneMatch { it.startsWith("AUDIT_") }
+    }
+
+    @Test
     fun `모르는 2단계 필드는 여전히 오류다`() {
         fails(base.replace("  partnerRatio: 0.1", "  partnerRatio: 0.1\n  detailRatios: 3"))
         fails(base.replace("assert:", "detail: { waitCapMs: 1000 }\nassert:"))

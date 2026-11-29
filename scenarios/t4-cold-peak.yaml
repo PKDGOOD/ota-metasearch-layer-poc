@@ -10,7 +10,7 @@ traffic:
   comboZipf: 1.2
   stayUniverse: 50
   scrollMean: 3
-  checkoutRatio: 0.01
+  checkoutRatio: 0.03
   detailRatio: 0.1
   dwellMean: 2m
   repoll: 30s
@@ -20,6 +20,7 @@ prices: { skew: 1.0 }
 sync: { policy: harmonic-optimal, packing: true }
 warmStays: 0
 warmup: 0s
-duration: 15m
+duration: 5m
 storeMemoryCapMb: 512
+audit: { listSampleRate: 0.06, coverageSampleRate: 0.03 }   # 작은 실험의 표본 비율(08 문서 4.3)
 assert: [I1, I2, I4, Q1, Q2, Q3, U1, U2, U4]

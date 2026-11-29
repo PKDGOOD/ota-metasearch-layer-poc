@@ -45,8 +45,8 @@ class Stage2ScenarioFilesTest {
         assertThat(s.traffic.partnerRatio).isEqualTo(0.1)
         assertThat(s.sync).isEqualTo(SyncSpec("harmonic-optimal", true))
         assertThat(s.warmStays).isEqualTo(20)
-        assertThat(s.warmupMs).isEqualTo(120_000)
-        assertThat(s.durationMs).isEqualTo(900_000)
+        assertThat(s.warmupMs).isEqualTo(60_000)
+        assertThat(s.durationMs).isEqualTo(300_000)
         assertThat(s.assert).containsExactly("I1", "I2", "I4", "Q1", "Q2", "Q3", "U1", "U2", "U4")
     }
 
@@ -84,15 +84,15 @@ class Stage2ScenarioFilesTest {
             assertThat(it.scrollMean).isEqualTo(50.0)
             assertThat(it.filterChangeRatio).isEqualTo(0.2)
             assertThat(it.detailRatio).isEqualTo(0.05)
-            assertThat(it.checkoutRatio).isEqualTo(0.005)
+            assertThat(it.checkoutRatio).isEqualTo(0.03)
         })
         assertThat(t6.assert).containsExactly("I1", "I2", "I4", "Q1", "Q2", "Q3")
 
         val d1 = load("d1-long-dwell")
         assertThat(d1.traffic.dwellMean).isEqualTo("5m")
         assertThat(d1.traffic.detailRatio).isEqualTo(0.2)
-        assertThat(d1.traffic.checkoutRatio).isEqualTo(0.02)
-        assertThat(d1.durationMs).isEqualTo(25 * 60_000L)
+        assertThat(d1.traffic.checkoutRatio).isEqualTo(0.03)
+        assertThat(d1.durationMs).isEqualTo(15 * 60_000L)
         assertThat(d1.supplierOverrides.mapValues { it.value["changeRateMultiplier"] }).isEqualTo(mapOf("S1" to 10, "S2" to 10))
 
         val d2 = load("d2-detail-burst")
@@ -111,10 +111,24 @@ class Stage2ScenarioFilesTest {
         assertThat(l5.traffic.detailRatio).isEqualTo(0.3)
         assertThat(l5.traffic.checkoutRatio).isEqualTo(0.03)
         assertThat(l5.faults.map { Triple(it.atMs, it.supplier, it.set) }).containsExactly(
-            Triple(240_000L, "S2", mapOf("limitPermits" to 5)),
-            Triple(540_000L, "S2", mapOf("limitPermits" to 10)),
+            Triple(120_000L, "S2", mapOf("limitPermits" to 5)),
+            Triple(240_000L, "S2", mapOf("limitPermits" to 10)),
         )
+        // 장애 전후 각 2분 이상(08 문서 4.3)
+        assertThat(l5.faults.first().atMs).isGreaterThanOrEqualTo(120_000L)
+        assertThat(l5.durationMs - l5.faults.last().atMs).isGreaterThanOrEqualTo(120_000L)
         assertThat(l5.assert).containsExactly("I1", "I2", "I4")
+    }
+
+    @Test
+    fun `2단계 실험 설정은 작은 실험의 표본 비율과 결제 확인 비율을 가진다`() {
+        stage2Files.forEach { file ->
+            val s = load(file)
+
+            assertThat(s.audit).describedAs(file).isEqualTo(AuditSpec(0.06, 0.03))
+            if (file != "d3-hot-detail") assertThat(s.traffic.checkoutRatio).describedAs(file).isEqualTo(0.03)
+            assertThat(s.traffic.detailRatio).describedAs(file).isGreaterThanOrEqualTo(s.traffic.checkoutRatio)
+        }
     }
 
     @Test
@@ -125,12 +139,12 @@ class Stage2ScenarioFilesTest {
     @Test
     fun `스윕 명령의 값은 모두 설정 검증을 통과한다`() {
         val sweeps = listOf(
-            Triple("b1-full", "traffic.demandToBudget", "0.5,1,2,5,10"),
+            Triple("b1-full", "traffic.demandToBudget", "0.5,2,10"),
             Triple("a1-policies", "sync.policy", "uniform,change-proportional,demand-only,binary-optimal,harmonic-optimal"),
-            Triple("a3-combo-zipf-uniform", "traffic.comboZipf", "0.5,0.8,1.0,1.2,1.5"),
-            Triple("a3-combo-zipf-harmonic", "traffic.comboZipf", "0.5,0.8,1.0,1.2,1.5"),
-            Triple("a4-skew-uniform", "prices.skew", "0,0.5,1,1.5,2"),
-            Triple("a4-skew-harmonic", "prices.skew", "0,0.5,1,1.5,2"),
+            Triple("a3-combo-zipf-uniform", "traffic.comboZipf", "0.5,1.0,1.5"),
+            Triple("a3-combo-zipf-harmonic", "traffic.comboZipf", "0.5,1.0,1.5"),
+            Triple("a4-skew-uniform", "prices.skew", "0,1,2"),
+            Triple("a4-skew-harmonic", "prices.skew", "0,1,2"),
         )
         sweeps.forEach { (file, param, values) ->
             val ran = mutableListOf<Path>()
