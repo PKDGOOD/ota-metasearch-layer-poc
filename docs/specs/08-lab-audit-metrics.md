@@ -349,7 +349,7 @@ legacyModel: { callsPerListPage: 2, callsPerDetail: auto, callsPerPartnerRequest
 prices: { skew: 1.0 }       # mock의 변경 빈도 편중
 sync: { policy: harmonic-optimal, packing: true }
 detail: { recheckThreshold: 0.1, waitCap: 1s }      # 선택. 앱 기본값을 덮어쓴다
-budget: { detailShare: 0.1, listWaitShare: 0.05 }   # 선택. 앱 기본값을 덮어쓴다
+budget: { detailShare: 0.1, listWaitShare: 0.15 }   # 선택. 앱 기본값을 덮어쓴다
 assert: [I1, I2, I4, Q1, Q2, Q3, U1, U2, U4]
 ```
 
