@@ -26,7 +26,11 @@ class MockMetrics(private val registry: MeterRegistry, runtimes: SupplierRuntime
 
     /** 요청 하나를 센다. 상태 코드를 outcome 라벨로 옮긴다. 목록에 없는 상태는 세지 않는다. */
     fun record(sid: String, endpoint: String, status: Int, elapsedNanos: Long) {
-        val outcome = OUTCOMES[status] ?: return
+        record(sid, endpoint, OUTCOMES[status] ?: return, elapsedNanos)
+    }
+
+    /** 요청 하나를 뜻(outcome)으로 센다. 방언 B는 오류도 200으로 답하므로 상태 코드로 구분할 수 없다. */
+    fun record(sid: String, endpoint: String, outcome: String, elapsedNanos: Long) {
         Counter.builder("mocksupplier.requests")
             .tags("sid", sid, "endpoint", endpoint, "outcome", outcome)
             .register(registry).increment()
