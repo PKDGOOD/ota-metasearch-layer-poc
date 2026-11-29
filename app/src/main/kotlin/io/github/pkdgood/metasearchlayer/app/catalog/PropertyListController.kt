@@ -1,10 +1,12 @@
 package io.github.pkdgood.metasearchlayer.app.catalog
 
+import io.github.pkdgood.metasearchlayer.app.listwait.ListFilter
 import io.github.pkdgood.metasearchlayer.app.sync.SeenStays
 import io.github.pkdgood.metasearchlayer.core.model.Catalog
 import io.github.pkdgood.metasearchlayer.core.model.Occupancy
 import io.github.pkdgood.metasearchlayer.core.model.RegionId
 import io.github.pkdgood.metasearchlayer.core.model.StayQuery
+import io.github.pkdgood.metasearchlayer.core.model.SubRegionId
 import io.micrometer.core.instrument.DistributionSummary
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
@@ -43,6 +45,9 @@ class PropertyListController(
         @RequestParam(required = false) adults: String?,
         @RequestParam(required = false) children: String?,
         @RequestParam(required = false) cursor: String?,
+        @RequestParam(required = false) stars: String?,
+        @RequestParam(required = false) minReview: String?,
+        @RequestParam(required = false) subRegion: String?,
         @RequestHeader("X-Debug-Option", required = false) debugOption: String?,
         @RequestHeader("X-Request-Id", required = false) requestIdHeader: String?,
         @RequestHeader("X-Client-Id", required = false) clientIdHeader: String?,
@@ -58,12 +63,14 @@ class PropertyListController(
                 Cursor.decode(it) ?: throw ListApiException(HttpStatus.BAD_REQUEST, "BAD_CURSOR", "풀 수 없는 커서")
             }
 
+            val filter = parseFilter(regionId, stars, minReview, subRegion)
+
             seenStays.touch(regionId, stay)
-            val page = listService.list(regionId, stay, afterRank)
+            val page = listService.list(regionId, stay, afterRank, filter)
             scannedSummary.record(page.scanned.toDouble())
 
             val requestId = requestIdHeader?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
-            auditor.record(requestId, clientIdHeader?.takeIf { it.isNotBlank() } ?: "anonymous", regionId, stay, cursor == null, page)
+            auditor.record(requestId, clientIdHeader?.takeIf { it.isNotBlank() } ?: "anonymous", regionId, stay, cursor == null, page, filtered = !filter.isEmpty)
 
             val debug = debugOption.equals("true", ignoreCase = true)
             return ListResponse(page.items.map { toItem(it, debug) }, page.nextCursor)
@@ -106,6 +113,23 @@ class PropertyListController(
         val a = adults.orBadRequest("adults").toIntOrNull()?.takeIf { it in 1..8 } ?: throw badRequest("adults는 1..8")
         val c = (children ?: "0").toIntOrNull()?.takeIf { it in 0..6 } ?: throw badRequest("children은 0..6")
         return StayQuery(date, n, Occupancy(a, c))
+    }
+
+    private fun parseFilter(regionId: RegionId, stars: String?, minReview: String?, subRegion: String?): ListFilter {
+        val starSet = stars?.let { value ->
+            value.split(",").map { it.trim().toIntOrNull()?.takeIf { n -> n in 1..5 } ?: throw badRequest("stars는 쉼표로 나눈 1..5") }
+                .toSet()
+        }.orEmpty()
+        val review = minReview?.let { value ->
+            value.trim().toDoubleOrNull()?.takeIf { it in 0.0..5.0 } ?: throw badRequest("minReview는 0.0..5.0")
+        }
+        val subRegions = subRegion?.let { value ->
+            val known = catalog.subRegions(regionId).toSet()
+            value.split(",").map { SubRegionId(it.trim()) }
+                .onEach { if (it !in known) throw badRequest("region에 속하지 않는 subRegion: ${it.value}") }
+                .toSet()
+        }.orEmpty()
+        return ListFilter(starSet, review, subRegions)
     }
 
     private fun String?.orBadRequest(name: String): String =

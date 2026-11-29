@@ -19,6 +19,7 @@ import io.github.pkdgood.metasearchlayer.core.model.RegionId
 import io.github.pkdgood.metasearchlayer.core.model.RoomTypeId
 import io.github.pkdgood.metasearchlayer.core.model.StayQuery
 import io.github.pkdgood.metasearchlayer.core.model.StockState
+import io.github.pkdgood.metasearchlayer.core.model.SubRegionId
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
@@ -30,8 +31,14 @@ val CONFIRMED_AT: Instant = Instant.ofEpochMilli(1_795_889_123_456)
 
 fun pid(rank: Int) = PropertyId("p%06d".format(rank))
 
-fun property(rank: Int, suppliers: List<SupplierId> = listOf(S1), region: RegionId = REGION) =
-    PropertyInfo(pid(rank), "숙소 $rank", region, 4, 4.3, rank, suppliers)
+fun property(
+    rank: Int,
+    suppliers: List<SupplierId> = listOf(S1),
+    region: RegionId = REGION,
+    stars: Int = 4,
+    review: Double = 4.3,
+    subRegion: String = "${region.value}-s01",
+) = PropertyInfo(pid(rank), "숙소 $rank", region, stars, review, rank, suppliers, SubRegionId(subRegion))
 
 fun option(propertyId: PropertyId, totalMinor: Long, rateType: String = "A") = OptionPrice(
     RoomTypeId("${propertyId.value}-r01"), OptionId("${propertyId.value}-r01-o01"),
@@ -64,6 +71,7 @@ class FakePriceStore(
 ) : PriceStore {
     var failure: RuntimeException? = null
     val readSizes = CopyOnWriteArrayList<Int>()
+    val readIds = CopyOnWriteArrayList<PropertyId>()
 
     fun put(propertyId: PropertyId, vararg stays: SupplierStay) {
         data[propertyId] = stays.associateBy { it.supplierId }
@@ -79,6 +87,7 @@ class FakePriceStore(
     ): Map<PropertyId, Map<SupplierId, SupplierStay>> {
         failure?.let { throw it }
         readSizes += propertyIds.size
+        readIds += propertyIds
         return propertyIds.mapNotNull { id ->
             data[id]?.let { id to it.filterKeys { s -> s in suppliersOf(id) } }
         }.toMap()
