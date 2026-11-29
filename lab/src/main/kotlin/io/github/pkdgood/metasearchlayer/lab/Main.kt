@@ -10,6 +10,7 @@ import io.github.pkdgood.metasearchlayer.lab.run.LabRun
 import io.github.pkdgood.metasearchlayer.lab.run.LabRunScenarioRunner
 import io.github.pkdgood.metasearchlayer.lab.run.LabSteps
 import io.github.pkdgood.metasearchlayer.lab.run.Sweep
+import io.github.pkdgood.metasearchlayer.lab.run.SweepPlot
 import io.github.pkdgood.metasearchlayer.lab.run.SystemCommandRunner
 import io.github.pkdgood.metasearchlayer.lab.run.SystemPause
 import io.github.pkdgood.metasearchlayer.lab.run.httpHealthy
@@ -18,7 +19,8 @@ import kotlin.system.exitProcess
 
 private const val USAGE = """사용법:
   lab run <설정 파일> [--keep]
-  lab sweep <설정 파일> --param <점으로 이은 키> --values v1,v2,..."""
+  lab sweep <설정 파일> --param <점으로 이은 키> --values v1,v2,...
+  lab plot <sweep.csv>"""
 
 fun main(args: Array<String>) {
     exitProcess(execute(args.toList()))
@@ -32,6 +34,13 @@ internal fun execute(args: List<String>): Int {
         args.firstOrNull() == "sweep" && args.size == 6 && args[2] == "--param" && args[4] == "--values" ->
             Sweep(repoRoot, LabRunScenarioRunner(buildLabRun(repoRoot)), SystemPause)
                 .run(repoRoot.resolve(args[1]), args[3], args[5].split(','))
+        args.firstOrNull() == "plot" && args.size == 2 -> try {
+            println("그렸다: ${SweepPlot.plot(repoRoot.resolve(args[1]))}")
+            ExitCodes.PASS
+        } catch (e: Exception) {
+            System.err.println("그래프를 그리지 못함: $e")
+            ExitCodes.ERROR
+        }
         else -> {
             System.err.println(USAGE)
             ExitCodes.ERROR
