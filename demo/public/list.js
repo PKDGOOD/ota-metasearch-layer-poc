@@ -34,7 +34,7 @@ export function renderList(root, { api, params }) {
 
   function cardHtml(item) {
     const p = item.price;
-    return `<a class="card" href="#/property/${encodeURIComponent(item.propertyId)}?${detailQuery}">
+    return `<a class="card" href="#/property/${encodeURIComponent(item.propertyId)}?${detailQuery}&listed=${encodeURIComponent(`${p.supplierId}:${p.totalMinor}`)}">
       <div><div>${esc(item.name)}</div><div class="meta">★${esc(item.starRating)} · ${esc(item.reviewScore)}</div></div>
       <div class="price"><div>${esc(p.supplierId)} ${formatPrice(p.totalMinor, p.currency)}</div>
         <div class="confirmed" data-confirmed="${p.confirmedAtMs}">확인 ${ageText(Date.now(), p.confirmedAtMs)}</div></div>

@@ -18,3 +18,15 @@ button { cursor: pointer; }
 .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid #999; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -2px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 #sentinel { height: 1px; }
+.detail-head { display: flex; justify-content: space-between; align-items: baseline; }
+.supplier { padding: 10px 12px; margin-bottom: 8px; background: #fff; border: 1px solid #ddd; border-radius: 6px; }
+.supplier-head { display: flex; gap: 10px; align-items: center; margin-bottom: 6px; }
+.badge { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: #eee; }
+.badge-fresh { background: #d6f0dc; }
+.badge-degraded { background: #fde9b8; }
+.room { margin: 6px 0 6px 8px; }
+.option { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 6px; margin-left: 12px; }
+.option .amount { font-variant-numeric: tabular-nums; }
+.trace { color: #777; font-size: 12px; }
+.option.changed { animation: flash 3s ease-out; }
+@keyframes flash { from { background: #ffe58a; } to { background: transparent; } }
