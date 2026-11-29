@@ -67,6 +67,8 @@ services:
       METASEARCHLAYER_MOCKSUPPLIER_REGIONS: ${DATA_REGIONS:-}
       METASEARCHLAYER_MOCKSUPPLIER_DAYS: ${DATA_DAYS:-}
       METASEARCHLAYER_MOCKSUPPLIER_LOS_RULE_RATIO: ${DATA_LOS_RULE_RATIO:-}
+      # 변경 빈도의 인기 편중(03 문서, 08 문서 4.1의 prices.skew). 비우면 기본값
+      METASEARCHLAYER_MOCKSUPPLIER_CHANGE_SKEW: ${PRICES_SKEW:-}
     healthcheck:
       test: ["CMD", "/opt/healthcheck.sh", "8081"]
       interval: 5s
@@ -99,6 +101,11 @@ services:
       METASEARCHLAYER_SYNC_PACKING: ${SYNC_PACKING:-}
       # 수집 워커 수(07 문서 5절, 기본 4). 비우면 기본값. 워커 수가 처리량의 병목이 되는지 보는 실험(L6)에서 바꾼다.
       METASEARCHLAYER_SYNC_WORKERS: ${SYNC_WORKERS:-}
+      # 2단계 실험 설정이 덮어쓰는 앱 설정(08 문서 4.1). 비우면 앱 기본값(entrypoint.sh가 빈 값은 지운다)
+      METASEARCHLAYER_DETAIL_RECHECK_THRESHOLD: ${DETAIL_RECHECK_THRESHOLD:-}
+      METASEARCHLAYER_DETAIL_WAIT_CAP_MS: ${DETAIL_WAIT_CAP_MS:-}
+      METASEARCHLAYER_BUDGET_SHARE_DETAIL: ${BUDGET_SHARE_DETAIL:-}
+      METASEARCHLAYER_BUDGET_SHARE_LIST_WAIT: ${BUDGET_SHARE_LIST_WAIT:-}
     healthcheck:
       test: ["CMD", "/opt/healthcheck.sh", "8080"]
       interval: 5s
