@@ -8,28 +8,50 @@ data class SupplierLimit(val permits: Int, val perSec: Double) {
 }
 
 /** 기존 방식(요청마다 공급사를 부르는 방식)의 호출 모델. 설정의 `legacyModel`. */
-data class LegacyModel(val callsPerListPage: Double, val cacheHit: Double)
+data class LegacyModel(
+    val callsPerListPage: Double,
+    val cacheHit: Double,
+    /** 2단계. 상세 한 번이 일으키는 호출 수(`auto`면 공급사 `share`의 합으로 풀어 넣는다). 상세 요청이 없으면 쓰이지 않는다 */
+    val callsPerDetail: Double = 0.0,
+    /** 2단계. 서버 간 조회 한 번이 일으키는 호출 수 */
+    val callsPerPartnerRequest: Double = 1.0,
+)
 
 /** 계산선과 이론 한계(08 문서 4절과 6절). */
 object Theory {
     /**
-     * 계산선: 실제 들어온 요청 수를 4절의 식에 넣은 값.
-     * 리스트 요청/초 × callsPerListPage × (1 − cacheHit) + 결제 확인 요청/초
+     * 계산선: 실제 들어온 요청 수를 4절의 식에 넣은 값(2단계에서 상세와 서버 간 조회가 더해졌다. 둘이 0이면 1단계 식과 같다).
+     * (리스트/초 × callsPerListPage + 상세/초 × callsPerDetail + 서버 간 조회/초 × callsPerPartnerRequest) × (1 − cacheHit) + 결제 확인/초
      */
-    fun legacyCallsPerSec(listRequests: Long, quoteRequests: Long, durationSec: Double, model: LegacyModel): Double {
+    fun legacyCallsPerSec(
+        listRequests: Long, quoteRequests: Long, durationSec: Double, model: LegacyModel,
+        detailRequests: Long = 0, partnerRequests: Long = 0,
+    ): Double {
         require(durationSec > 0) { "실행 시간은 0보다 커야 한다" }
         val listPerSec = listRequests / durationSec
         val quotePerSec = quoteRequests / durationSec
-        return listPerSec * model.callsPerListPage * (1 - model.cacheHit) + quotePerSec
+        val detailPerSec = detailRequests / durationSec
+        val partnerPerSec = partnerRequests / durationSec
+        val legacyCalls = listPerSec * model.callsPerListPage + detailPerSec * model.callsPerDetail + partnerPerSec * model.callsPerPartnerRequest
+        return legacyCalls * (1 - model.cacheHit) + quotePerSec
     }
 
     fun budgetPerSec(limits: Collection<SupplierLimit>): Double = limits.sumOf { it.perSecond }
 
     fun demandToBudget(callsPerSec: Double, limits: Collection<SupplierLimit>): Double = callsPerSec / budgetPerSec(limits)
 
-    /** `demandToBudget`에서 첫 페이지 기준 리스트 도착 수(`listRps`)를 거꾸로 구한다. */
-    fun listRpsFor(demandToBudget: Double, limits: Collection<SupplierLimit>, scrollMean: Double, checkoutRatio: Double, model: LegacyModel): Double {
-        val callsPerListRps = scrollMean * model.callsPerListPage * (1 - model.cacheHit) + checkoutRatio
+    /**
+     * `demandToBudget`에서 첫 페이지 기준 리스트 도착 수(`listRps`)를 거꾸로 구한다(08 문서 4.1의 식).
+     * 상세와 서버 간 조회가 0이면 1단계 식과 같다. `detailOnly`의 요청은 들어가지 않는다(따로 주는 양이다).
+     */
+    fun listRpsFor(
+        demandToBudget: Double, limits: Collection<SupplierLimit>, scrollMean: Double, checkoutRatio: Double, model: LegacyModel,
+        detailRatio: Double = 0.0, dwellMeanSec: Double = 0.0, repollSec: Double = 1.0, partnerRatio: Double = 0.0,
+    ): Double {
+        val detailPerUser = detailRatio * (1 + dwellMeanSec / repollSec)
+        val partnerPerUser = scrollMean * partnerRatio / (1 - partnerRatio)
+        val legacyPerUser = scrollMean * model.callsPerListPage + detailPerUser * model.callsPerDetail + partnerPerUser * model.callsPerPartnerRequest
+        val callsPerListRps = legacyPerUser * (1 - model.cacheHit) + checkoutRatio
         return demandToBudget * budgetPerSec(limits) / callsPerListRps
     }
 

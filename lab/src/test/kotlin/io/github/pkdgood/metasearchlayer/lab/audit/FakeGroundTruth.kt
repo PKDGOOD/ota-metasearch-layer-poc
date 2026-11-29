@@ -8,6 +8,8 @@ class FakeGroundTruth(
     private val bookable: Map<Pair<String, String>, Set<String>> = emptyMap(),
     private val checks: List<PriceCheckRecord> = emptyList(),
     private val changes: TruthChanges = TruthChanges(1, 0),
+    /** 있으면 `bookable` 대신 시각별로 답한다 */
+    private val bookableAt: ((String, String, Long) -> Set<String>)? = null,
 ) : GroundTruth {
     override fun option(
         supplierId: String, propertyId: String, roomTypeId: String, optionId: String,
@@ -18,7 +20,7 @@ class FakeGroundTruth(
     }
 
     override fun bookable(regionId: String, stayKey: String, atMs: Long): Set<String> =
-        bookable[regionId to stayKey].orEmpty()
+        bookableAt?.invoke(regionId, stayKey, atMs) ?: bookable[regionId to stayKey].orEmpty()
 
     override fun changes(supplierId: String, fromMs: Long, toMs: Long): TruthChanges = changes
 

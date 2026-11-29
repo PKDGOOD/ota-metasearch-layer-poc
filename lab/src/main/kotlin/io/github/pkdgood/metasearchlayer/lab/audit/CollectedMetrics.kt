@@ -24,6 +24,63 @@ data class CollectedMetrics(
     val outageBaselineIncomplete: Set<Int> = emptySet(),
     /** `traffic.shape`이 burst일 때의 G1용 호출 수. burst가 아니면 null. */
     val burstCalls: BurstCalls? = null,
+    /** 2단계 지표(08 문서 2.2, 6.4, 6.5). 값이 없으면 기본값이다. */
+    val stage2: Stage2Metrics = Stage2Metrics(),
+)
+
+/** `le` 버킷의 수와 전체 수. 판정은 분위수를 보간하지 않고 이 수로 한다(08 문서 2.2). */
+data class BucketCount(val within: Double, val total: Double)
+
+/** 버스트의 한 구간(평상시 또는 유지)에서 잰 값(08 문서 6.5 `windows`). 지표가 없으면 null. */
+data class WindowMetrics(
+    val seconds: Double,
+    val supplierCallsPerSec: Double? = null,
+    val quoteP95Ms: Double? = null,
+    val listP95Ms: Double? = null,
+    val detailP95Ms: Double? = null,
+    val detailRefetchNoBudget: Double? = null,
+    /** 등급 -> 초당 받은 토큰 수 */
+    val grantedPerSec: Map<String, Double> = emptyMap(),
+)
+
+data class DetailRefetchCount(val sid: String, val clazz: String, val outcome: String, val joined: Boolean, val count: Double)
+
+/** 2단계에서 더하는 지표 원본. 모두 실행 구간의 증가량이거나 히스토그램 버킷 수다. */
+data class Stage2Metrics(
+    /** 공급사 -> 실행 구간의 `mocksupplier_requests_total{outcome="blocked"}` 증가분 */
+    val blocked: Map<String, Double> = emptyMap(),
+    /** `metasearchlayer_detail_requests_total`의 전체와 `called="true"` */
+    val detailRequests: Double = 0.0,
+    val detailRequestsCalled: Double = 0.0,
+    /** `metasearchlayer_partner_seconds_count` */
+    val partnerRequests: Double = 0.0,
+    val partnerItemsPriced: Double = 0.0,
+    val partnerItemsTotal: Double = 0.0,
+    val detailRefetch: List<DetailRefetchCount> = emptyList(),
+    val listWait: Map<String, Double> = emptyMap(),
+    /** 공급사 -> 등급 -> 증가량 */
+    val budgetGranted: Map<String, Map<String, Double>> = emptyMap(),
+    /** 공급사 -> 신호 -> 증가량 */
+    val limitSignals: Map<String, Map<String, Double>> = emptyMap(),
+    val detailP95Ms: Double? = null,
+    val listNowaitP95Ms: Double? = null,
+    val partnerP95Ms: Double? = null,
+    /** N1과 I1의 버킷 수. 요청이 없으면(전체 0) 건너뛴다. 지표를 읽지 못했으면 null */
+    val list300ms: BucketCount? = null,
+    val listNowait300ms: BucketCount? = null,
+    val detailNotRefetched300ms: BucketCount? = null,
+    /** `refetched="true"` 요청 중 `wait-cap-ms + 100ms` 안 */
+    val detailRefetchedWithinCap: BucketCount? = null,
+    /** 두 라벨 합쳐 `wait-cap-ms + 100ms` 안(I1) */
+    val detailAllWithinCap: BucketCount? = null,
+    val partnerWithinDeadline: BucketCount? = null,
+    /** 공급사 -> 부하 구간 평균 `metasearchlayer_sync_observation_rate`(이론 한계의 `R_s`) */
+    val syncObservationRate: Map<String, Double> = emptyMap(),
+    /** 공급사 -> `metasearchlayer_sync_targets`의 마지막 값 */
+    val syncTargets: Map<String, Double> = emptyMap(),
+    /** 평상시와 유지 구간. burst가 아니면 null */
+    val baselineWindow: WindowMetrics? = null,
+    val holdWindow: WindowMetrics? = null,
 )
 
 /**
