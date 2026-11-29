@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 400" width="900" height="400" role="img" aria-label="손님 수요가 늘어도 이 구조의 공급사 호출은 한도 아래에서 평평하다" font-family="-apple-system, BlinkMacSystemFont, 'Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Segoe UI', sans-serif">
+<defs><marker id="a-read" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f74b5"/></marker><marker id="a-call" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b4532a"/></marker><marker id="a-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b6b6b"/></marker></defs>
+<rect width="900" height="400" fill="#ffffff"/>
+<line x1="80" y1="340.0" x2="860" y2="340.0" stroke="#ececec"/><text x="70" y="344.0" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="end">0</text>
+<line x1="80" y1="265.0" x2="860" y2="265.0" stroke="#ececec"/><text x="70" y="269.0" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="end">40</text>
+<line x1="80" y1="190.0" x2="860" y2="190.0" stroke="#ececec"/><text x="70" y="194.0" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="end">80</text>
+<line x1="80" y1="115.0" x2="860" y2="115.0" stroke="#ececec"/><text x="70" y="119.0" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="end">120</text>
+<line x1="80" y1="40.0" x2="860" y2="40.0" stroke="#ececec"/><text x="70" y="44.0" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="end">160</text>
+<text x="80.0" y="362" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="middle">0</text>
+<text x="275.0" y="362" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="middle">2</text>
+<text x="470.0" y="362" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="middle">4</text>
+<text x="665.0" y="362" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="middle">6</text>
+<text x="860.0" y="362" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="middle">8</text>
+<line x1="80" y1="340" x2="860" y2="340" stroke="#bdbdbd"/>
+<text x="470.0" y="388" font-size="13" fill="#1a1a1a" font-weight="500" text-anchor="middle">손님 수요 ÷ 공급사 호출 한도</text>
+<text x="24" y="190.0" font-size="13" fill="#1a1a1a" font-weight="500" text-anchor="middle" transform="rotate(-90 24 190.0)">공급사 호출 (건/초)</text>
+<line x1="80" y1="302.5" x2="860" y2="302.5" stroke="#1a1a1a" stroke-width="1.2" stroke-dasharray="6 4"/><text x="860" y="294.5" font-size="12" fill="#1a1a1a" font-weight="500" text-anchor="end">공급사 한도 20/s</text>
+<polyline points="122.9,323.3125 251.6,274.0 779.075,70.9375" fill="none" stroke="#b4532a" stroke-width="2.5" stroke-linejoin="round"/>
+<circle cx="122.9" cy="323.3125" r="5" fill="#b4532a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="251.6" cy="274.0" r="5" fill="#b4532a" stroke="#ffffff" stroke-width="2"/>
+<circle cx="779.075" cy="70.9375" r="5" fill="#b4532a" stroke="#ffffff" stroke-width="2"/>
+<polyline points="122.9,315.8125 251.6,314.6875 779.075,313.0" fill="none" stroke="#2f74b5" stroke-width="2.5" stroke-linejoin="round"/>
+<circle cx="122.9" cy="315.8125" r="5" fill="#2f74b5" stroke="#ffffff" stroke-width="2"/>
+<circle cx="251.6" cy="314.6875" r="5" fill="#2f74b5" stroke="#ffffff" stroke-width="2"/>
+<circle cx="779.075" cy="313.0" r="5" fill="#2f74b5" stroke="#ffffff" stroke-width="2"/>
+<text x="791.075" y="74.9375" font-size="13" fill="#1a1a1a" font-weight="600" text-anchor="start">143.5</text>
+<text x="791.075" y="331.0" font-size="13" fill="#1a1a1a" font-weight="600" text-anchor="start">14.4</text>
+<line x1="96" y1="48" x2="124" y2="48" stroke="#b4532a" stroke-width="2.5"/><text x="132" y="52" font-size="12.5" fill="#1a1a1a" font-weight="400" text-anchor="start">기존 구조였다면 (조회마다 공급사 호출, 계산값)</text>
+<line x1="96" y1="70" x2="124" y2="70" stroke="#2f74b5" stroke-width="2.5"/><text x="132" y="74" font-size="12.5" fill="#1a1a1a" font-weight="400" text-anchor="start">이 구조 (측정값)</text>
+</svg>
