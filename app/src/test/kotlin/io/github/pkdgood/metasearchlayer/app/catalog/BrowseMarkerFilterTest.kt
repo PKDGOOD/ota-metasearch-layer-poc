@@ -28,6 +28,12 @@ class BrowseMarkerFilterTest {
     }
 
     @Test
+    fun `지역 목록 요청에도 탐색 표시를 단다`() {
+        assertThat(markerSeen("/app", "/app/api/regions")).isEqualTo("regions")
+        assertThat(markerSeen("", "/api/regions")).isEqualTo("regions")
+    }
+
+    @Test
     fun `리스트가 아닌 요청에는 표시를 달지 않는다`() {
         assertThat(markerSeen("/app", "/app/actuator/health")).isNull()
     }
