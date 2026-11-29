@@ -13,6 +13,7 @@ import io.github.pkdgood.metasearchlayer.core.model.StayQuery
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
 import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Timer
+import java.time.Duration
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -31,6 +32,17 @@ class DefaultDetailService(
     private val props: DetailProperties,
     private val meters: MeterRegistry,
 ) : DetailService {
+    /**
+     * 응답 시간. `refetched`는 이 요청이 재조회를 하나라도 시작했는지다. 응답 공급사 목록이 아니라 대상 목록으로 정한다
+     * (저장값이 없는 공급사의 재조회가 실패해 응답에서 빠져도 재조회는 있었다). 버킷 경계는 08 문서 2.2.
+     */
+    private val detailTimers = listOf(true, false).associateWith { refetched ->
+        Timer.builder("metasearchlayer.detail")
+            .tag("refetched", refetched.toString())
+            .serviceLevelObjectives(Duration.ofMillis(FAST_BOUND_MS), Duration.ofMillis(props.waitCapMs + 100))
+            .register(meters)
+    }
+
     private val waitTimer = Timer.builder("metasearchlayer.detail.refetch.wait").publishPercentileHistogram().register(meters)
 
     override fun detail(propertyId: PropertyId, stay: StayQuery, clientId: String): DetailView {
@@ -47,7 +59,9 @@ class DefaultDetailService(
         meters.counter("metasearchlayer_detail_requests_total", "called", results.values.any { it.called }.toString()).increment()
         (property.suppliers - targets.toSet()).forEach { count(it, BudgetClass.DETAIL, RefetchOutcome.NOT_NEEDED) }
 
-        return build(property, if (targets.isEmpty()) stored else read(property, stay), results)
+        val view = build(property, if (targets.isEmpty()) stored else read(property, stay), results)
+        detailTimers.getValue(targets.isNotEmpty()).record(System.nanoTime() - received, TimeUnit.NANOSECONDS)
+        return view
     }
 
     override fun refreshAll(propertyId: PropertyId, stay: StayQuery): DetailView {
@@ -107,4 +121,8 @@ class DefaultDetailService(
             stored.values.sortedBy { it.supplierId.value }
                 .map { SupplierDetail(it, results[it.supplierId]?.outcome ?: RefetchOutcome.NOT_NEEDED) },
         )
+
+    private companion object {
+        const val FAST_BOUND_MS = 300L
+    }
 }

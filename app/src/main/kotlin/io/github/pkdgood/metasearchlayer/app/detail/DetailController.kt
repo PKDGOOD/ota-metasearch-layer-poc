@@ -4,8 +4,6 @@ import io.github.pkdgood.metasearchlayer.app.audit.RequestIdentity
 import io.github.pkdgood.metasearchlayer.core.model.Occupancy
 import io.github.pkdgood.metasearchlayer.core.model.PropertyId
 import io.github.pkdgood.metasearchlayer.core.model.StayQuery
-import io.micrometer.core.instrument.MeterRegistry
-import io.micrometer.core.instrument.Timer
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.ExceptionHandler
@@ -15,10 +13,8 @@ import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import java.time.Clock
-import java.time.Duration
 import java.time.LocalDate
 import java.time.format.DateTimeParseException
-import java.util.concurrent.TimeUnit
 
 /** `GET /api/properties/{propertyId}` (06 문서 4절) */
 @RestController
@@ -26,16 +22,7 @@ class DetailController(
     private val service: DetailService,
     private val auditor: DetailAuditor,
     private val clock: Clock,
-    props: DetailProperties,
-    meters: MeterRegistry,
 ) {
-    /** 버킷 경계는 08 문서 2.2: 0.3초와 (wait-cap-ms + 100) ÷ 1000초 */
-    private val timers = listOf(true, false).associateWith { refetched ->
-        Timer.builder("metasearchlayer.detail")
-            .tag("refetched", refetched.toString())
-            .serviceLevelObjectives(Duration.ofMillis(FAST_BOUND_MS), Duration.ofMillis(props.waitCapMs + 100))
-            .register(meters)
-    }
 
     @GetMapping("/api/properties/{propertyId}")
     fun detail(
@@ -49,7 +36,6 @@ class DetailController(
         @RequestHeader("X-Debug-Screen", required = false) screenId: String?,
         @RequestHeader("X-Debug-Listed", required = false) listed: String?,
     ): DetailResponse {
-        val started = System.nanoTime()
         val atMs = clock.millis()
         val stay = parseStay(checkin, nights, adults, children)
         val clientId = RequestIdentity.clientId(clientIdHeader)
@@ -57,8 +43,6 @@ class DetailController(
         val view = service.detail(PropertyId(propertyId), stay, clientId)
         val response = view.toResponse()
 
-        val refetched = view.suppliers.any { it.refetch != RefetchOutcome.NOT_NEEDED }
-        timers.getValue(refetched).record(System.nanoTime() - started, TimeUnit.NANOSECONDS)
         auditor.record(RequestIdentity.requestId(requestIdHeader), atMs, clientId, screenId, listed, stay.key, view)
         return response
     }
@@ -96,7 +80,6 @@ class DetailController(
 
     companion object {
         private const val MAX_CHECKIN_DAYS = 180L
-        private const val FAST_BOUND_MS = 300L
     }
 }
 

@@ -403,4 +403,32 @@ class DefaultDetailServiceTest {
         assertThat(count("S2", "NOT_NEEDED")).isEqualTo(1.0)
         assertThat(f.meters.get("metasearchlayer.detail.refetch.wait").timer().count()).isEqualTo(1)
     }
+
+    @Test
+    fun `관측의 확인 시각이 나노초를 가져도 밀리초로 담긴 저장값으로 반영을 확인해 곧바로 끝난다`() {
+        val f = RefetchFixture(waitCapMs = 2000)
+        f.seed(f.stored(s1, "A", 150_000, stale, version = 5))
+        f.gateway.respond = { sid, req, _ ->
+            GatewayResult.Ok(req.propertyIds.map { observed(sid, it, req, 150_000, 5, requestedAt = NOW.plusNanos(123_456)) })
+        }
+
+        val started = System.nanoTime()
+        val view = f.detail()
+        val elapsed = Duration.ofNanos(System.nanoTime() - started)
+
+        assertThat(f.refetchOf(view, s1)).isEqualTo(RefetchOutcome.REFRESHED)
+        assertThat(elapsed).isLessThan(Duration.ofMillis(500))
+    }
+
+    @Test
+    fun `저장값이 없는 공급사의 재조회가 실패해 응답에서 빠져도 응답 시간 지표는 refetched true다`() {
+        val f = RefetchFixture()
+        f.gateway.respond = { _, _, _ -> GatewayResult.Failed(FailureKind.CONNECT, "연결 실패") }
+
+        val view = f.detail()
+
+        assertThat(view.suppliers).isEmpty()
+        assertThat(f.meters.get("metasearchlayer.detail").tag("refetched", "true").timer().count()).isEqualTo(1)
+        assertThat(f.meters.find("metasearchlayer.detail").tag("refetched", "false").timer()?.count() ?: 0).isEqualTo(0)
+    }
 }

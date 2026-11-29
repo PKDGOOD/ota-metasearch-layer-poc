@@ -121,7 +121,7 @@ class DetailApiFixture(properties: List<PropertyInfo> = listOf(property(1, listO
     )
 
     val mvc: MockMvc = MockMvcBuilders
-        .standaloneSetup(DetailController(service, DetailAuditor(audit), clock, props, meters))
+        .standaloneSetup(DetailController(service, DetailAuditor(audit), clock))
         .addFilters<StandaloneMockMvcBuilder>(BrowseMarkerFilter())
         .build()
 
@@ -167,9 +167,11 @@ class MapPriceStore : PriceStore {
         val stays = data[o.propertyId].orEmpty()
         val current = stays[o.supplierId]?.byRateType.orEmpty()
         val old = current[o.rateType]
+        // 실제 저장소처럼 확인 시각을 밀리초로 담는다
+        val at = o.requestedAt.truncatedTo(java.time.temporal.ChronoUnit.MILLIS)
         val next = when {
-            old == null || o.version > old.version -> RateTypeStay(o.state, o.version, o.requestedAt, o.options)
-            o.version == old.version && o.requestedAt > old.requestedAt -> old.copy(requestedAt = o.requestedAt)
+            old == null || o.version > old.version -> RateTypeStay(o.state, o.version, at, o.options)
+            o.version == old.version && at > old.requestedAt -> old.copy(requestedAt = at)
             else -> return
         }
         data[o.propertyId] = stays + (o.supplierId to SupplierStay(o.supplierId, current + (o.rateType to next)))

@@ -105,8 +105,10 @@ class Refetcher(
             return false
         }
         val stored = bySupplier[observation.supplierId]?.byRateType?.get(observation.rateType) ?: return false
+        // 저장소는 확인 시각을 밀리초로 담으므로 같은 정밀도로 견준다
         return stored.version > observation.version ||
-            (stored.version == observation.version && stored.requestedAt >= observation.requestedAt)
+            (stored.version == observation.version &&
+                stored.requestedAt.toEpochMilli() >= observation.requestedAt.toEpochMilli())
     }
 
     /** 여러 이유가 겹치면 NO_BUDGET, THROTTLED, FAILED 순으로 앞선 것을 적는다. */

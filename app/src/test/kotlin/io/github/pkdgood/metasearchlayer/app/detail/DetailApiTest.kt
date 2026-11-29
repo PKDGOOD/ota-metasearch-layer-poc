@@ -212,6 +212,11 @@ class DetailApiTest {
 
     @Test
     fun `응답 시간 지표가 재조회 없음 라벨로 올라간다`() {
+        fixture.store.put(
+            p,
+            stay(SUPPLIER_S1, "A" to rate(opt(p, 1, 1, "A", 100_000))),
+            stay(SUPPLIER_S2, "A" to rate(opt(p, 1, 2, "A", 110_000))),
+        )
         fixture.detail().andExpect(status().isOk)
 
         assertThat(fixture.meters.find("metasearchlayer.detail").tag("refetched", "false").timer()!!.count()).isEqualTo(1)
