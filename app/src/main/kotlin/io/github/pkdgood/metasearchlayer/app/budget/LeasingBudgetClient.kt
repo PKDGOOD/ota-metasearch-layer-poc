@@ -6,6 +6,7 @@ import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.Tag
 import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.ceil
 import kotlin.math.max
@@ -28,7 +29,19 @@ class LeasingBudgetClient(
         var remaining = 0
         var receivedAtNanos = 0L
         var ttlNanos = 0L
+        var epoch = 0L
     }
+
+    /**
+     * 공급사별 보고 세대. report가 시작과 끝에 올리고 진행 수를 센다.
+     * 보고와 겹친 채우기나 보고 전에 받은 임대는 쓰지 않고 버린다(잠금을 Redis 호출 동안 잡지 않는다).
+     */
+    private class ReportGuard {
+        val epoch = AtomicLong()
+        val inFlight = AtomicInteger()
+    }
+
+    private val guards = ConcurrentHashMap<SupplierId, ReportGuard>()
 
     private val leases = ConcurrentHashMap<SupplierId, Lease>()
     private val effectivePermitsGauges = ConcurrentHashMap<SupplierId, AtomicLong>()
@@ -43,7 +56,18 @@ class LeasingBudgetClient(
 
     /** 04 문서 4절. 임대를 먼저 버리고(Redis가 실패해도 버린다), 예산에 기록한다. */
     override fun report(supplierId: SupplierId, signal: LimitSignal) {
-        leases[supplierId]?.let { lease -> synchronized(lease) { lease.remaining = 0 } }
+        val guard = guards.computeIfAbsent(supplierId) { ReportGuard() }
+        guard.inFlight.incrementAndGet()
+        guard.epoch.incrementAndGet()
+        try {
+            recordSignal(supplierId, signal)
+        } finally {
+            guard.epoch.incrementAndGet()
+            guard.inFlight.decrementAndGet()
+        }
+    }
+
+    private fun recordSignal(supplierId: SupplierId, signal: LimitSignal) {
         val signalName = if (signal is LimitSignal.Blocked) "blocked" else "throttled"
         meters.counter("metasearchlayer_budget_limit_signals_total", "sid", supplierId.value, "signal", signalName).increment()
         try {
@@ -84,9 +108,11 @@ class LeasingBudgetClient(
     private fun tryTakeFromLease(supplierId: SupplierId): Boolean {
         val params = paramsOf(supplierId)
         val lease = leases.computeIfAbsent(supplierId) { Lease() }
+        val guard = guards.computeIfAbsent(supplierId) { ReportGuard() }
         synchronized(lease) {
+            val startEpoch = guard.epoch.get()
             val expired = (nanoTime() - lease.receivedAtNanos) >= lease.ttlNanos
-            if (expired) lease.remaining = 0
+            if (expired || lease.epoch != startEpoch || guard.inFlight.get() > 0) lease.remaining = 0
             if (lease.remaining == 0) {
                 val want = max(1, ceil(params.ratePerSec()).toInt())
                 // 만료는 요청을 보내기 직전부터 잰다. 응답이 늦어도 Redis 시각 기준의 경계를 넘기지 않는다.
@@ -95,6 +121,8 @@ class LeasingBudgetClient(
                 lease.remaining = acquired.granted
                 lease.receivedAtNanos = requestedAtNanos
                 lease.ttlNanos = leaseTtlNanos(params, acquired.nowMs)
+                lease.epoch = startEpoch
+                if (guard.inFlight.get() > 0 || guard.epoch.get() != startEpoch) lease.remaining = 0
                 if (nanoTime() - requestedAtNanos >= lease.ttlNanos) lease.remaining = 0
             }
             if (lease.remaining == 0) return false

@@ -289,4 +289,51 @@ class LeasingBudgetClientTest {
         assertThat(meters.get("metasearchlayer_budget_effective_permits").tag("sid", "S1").gauge().value()).isEqualTo(300.0)
         assertThat(meters.get("metasearchlayer_budget_blocked_until_ms").tag("sid", "S1").gauge().value()).isEqualTo(5.0)
     }
+
+    @Test
+    fun `보고가 임대를 채우는 중에 끝나면 그 임대를 버리고 false이며 다음 호출이 Lua를 다시 실행한다`() {
+        val inAcquire = java.util.concurrent.CountDownLatch(1)
+        val proceed = java.util.concurrent.CountDownLatch(1)
+        val replies = ArrayDeque(listOf(3, 3))
+        val slow = BudgetAcquirer { _, budgetClass, want, _ ->
+            redisCalls.add(budgetClass to want)
+            inAcquire.countDown()
+            proceed.await()
+            Acquired(replies.removeFirst(), 0)
+        }
+        val client = client(acquirer = slow)
+        val result = java.util.concurrent.CompletableFuture.supplyAsync { client.tryAcquire(sid, BudgetClass.BACKGROUND) }
+        inAcquire.await()
+
+        client.report(sid, LimitSignal.Throttled)
+        proceed.countDown()
+
+        assertThat(result.get()).isFalse()
+        assertThat(client.tryAcquire(sid, BudgetClass.BACKGROUND)).isTrue()
+        assertThat(redisCalls).hasSize(2)
+    }
+
+    @Test
+    fun `보고가 Redis에 기록되는 동안 다른 스레드가 채운 임대는 쓰지 않는다`() {
+        val inReport = java.util.concurrent.CountDownLatch(1)
+        val finishReport = java.util.concurrent.CountDownLatch(1)
+        val slowReporter = BudgetReporter { _, _, _, _ ->
+            inReport.countDown()
+            finishReport.await()
+            ReportResult(1, 0, 0, false)
+        }
+        redisReplies.addAll(listOf(3, 3))
+        val client = LeasingBudgetClient(acquirer, slowReporter, { params }, 2000, meters) { nowNanos }
+        val reporting = java.util.concurrent.CompletableFuture.runAsync { client.report(sid, LimitSignal.Throttled) }
+        inReport.await()
+
+        val during = client.tryAcquire(sid, BudgetClass.BACKGROUND)
+        finishReport.countDown()
+        reporting.get()
+        val after = client.tryAcquire(sid, BudgetClass.BACKGROUND)
+
+        assertThat(during).isFalse()
+        assertThat(after).isTrue()
+        assertThat(redisCalls).hasSize(2)
+    }
 }
