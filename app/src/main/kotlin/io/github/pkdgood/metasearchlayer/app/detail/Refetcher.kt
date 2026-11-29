@@ -4,6 +4,7 @@ import io.github.pkdgood.metasearchlayer.app.gateway.GatewayResult
 import io.github.pkdgood.metasearchlayer.app.gateway.SupplierGateway
 import io.github.pkdgood.metasearchlayer.app.projector.ObservationPublisher
 import io.github.pkdgood.metasearchlayer.app.store.PriceStore
+import io.github.pkdgood.metasearchlayer.app.sync.PiggybackQueue
 import io.github.pkdgood.metasearchlayer.core.model.BudgetClass
 import io.github.pkdgood.metasearchlayer.core.model.Observation
 import io.github.pkdgood.metasearchlayer.core.model.ObservationSource
@@ -12,6 +13,7 @@ import io.github.pkdgood.metasearchlayer.core.model.RateType
 import io.github.pkdgood.metasearchlayer.core.model.StayQuery
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
 import io.github.pkdgood.metasearchlayer.core.supplier.RateRequest
+import io.micrometer.core.instrument.MeterRegistry
 import org.slf4j.LoggerFactory
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
@@ -26,7 +28,7 @@ data class RefetchResult(val outcome: RefetchOutcome, val called: Boolean)
  * 공급사 하나를 다시 묻는다(09 문서 3절). 요금 유형마다 호출을 실행기에 내고, 받은 관측을 발행하고,
  * 대상 숙소의 관측이 저장소에 반영될 때까지 확인한다. 요청 스레드는 게이트웨이를 부르지 않는다.
  *
- * 합치기와 끼워 싣기(09 문서 4, 6절)는 [start] 앞뒤에 붙인다. 요청 스레드가 기다리는 상한은 이 클래스가 모른다.
+ * 끼워 싣기(09 문서 6절)는 호출의 `propertyIds` 구성에 붙고, 합치기(4절)는 [RefetchFlights]가 [start] 앞에 붙인다. 요청 스레드가 기다리는 상한은 이 클래스가 모른다.
  */
 class Refetcher(
     private val gateway: SupplierGateway,
@@ -34,21 +36,88 @@ class Refetcher(
     private val store: PriceStore,
     private val props: DetailProperties,
     private val executor: Executor,
+    private val piggyback: PiggybackQueue,
+    private val meters: MeterRegistry,
 ) {
     private val log = LoggerFactory.getLogger(Refetcher::class.java)
 
-    /** 실행기가 가득 차면 그 호출은 곧바로 FAILED다. 상한에 닿아도 호출은 끝까지 간다. */
-    fun start(supplierId: SupplierId, propertyId: PropertyId, stay: StayQuery, budgetClass: BudgetClass): CompletableFuture<RefetchResult> {
+    /**
+     * 실행기가 가득 차면 그 호출은 곧바로 FAILED다. 상한에 닿아도 호출은 끝까지 간다.
+     * [guard]는 호출마다 게이트웨이를 부르기 직전에 실행기 스레드에서 불린다. false면 부르지 않고 FAILED다(임대를 잃은 재조회, 09 문서 4절).
+     */
+    fun start(
+        supplierId: SupplierId,
+        propertyId: PropertyId,
+        stay: StayQuery,
+        budgetClass: BudgetClass,
+        guard: () -> Boolean = { true },
+    ): CompletableFuture<RefetchResult> {
         // 받아들인 호출 중 하나라도 어댑터에 닿았는지. 거절로 곧바로 끝낼 때 called에 쓴다(그 시점까지 닿은 것만 센다)
         val reached = AtomicBoolean(false)
-        val calls = try {
-            gateway.capabilities(supplierId).rateTypes.map { submit(supplierId, propertyId, stay, it, budgetClass, reached) }
+        val extras = Extras { takeExtras(supplierId, propertyId, stay) }
+        val calls = mutableListOf<CompletableFuture<RefetchResult>>()
+        try {
+            gateway.capabilities(supplierId).rateTypes.forEach {
+                calls += submit(supplierId, propertyId, stay, it, budgetClass, reached, guard, extras)
+            }
         } catch (e: RejectedExecutionException) {
             // 제출 하나라도 거절되면 기다리지 않고 FAILED다. 이미 받은 호출은 끝까지 가서 관측을 발행한다.
             log.warn("[detail] 재조회 실행기가 가득 참: sid={} propertyId={}", supplierId.value, propertyId.value)
+            // 거절된 요금 유형은 수집되지 않았으므로 받아들인 호출이 성공해도 꺼낸 숙소를 모두 되돌린다
+            allOf(calls).thenAccept { giveBack(supplierId, stay, extras) }
             return CompletableFuture.completedFuture(RefetchResult(RefetchOutcome.FAILED, called = reached.get()))
         }
-        return CompletableFuture.allOf(*calls.toTypedArray()).thenApply { merge(calls.map { it.join() }) }
+        return allOf(calls).thenApply {
+            val results = calls.map { it.join() }
+            giveBackIfNotAllRefreshed(supplierId, stay, extras, results)
+            merge(results)
+        }
+    }
+
+    private fun allOf(calls: List<CompletableFuture<RefetchResult>>) = CompletableFuture.allOf(*calls.toTypedArray())
+
+    /**
+     * 같은 조합에서 마감이 가까운 숙소를 꺼낸다(09 문서 6절). 호출 하나에 한 번이고 요금 유형들이 나눠 쓴다.
+     * 묶음 크기가 1이면 대기열을 건드리지 않는다.
+     */
+    private fun takeExtras(supplierId: SupplierId, propertyId: PropertyId, stay: StayQuery): List<PropertyId> {
+        val count = minOf(gateway.capabilities(supplierId).batchSize - 1, props.piggybackMax)
+        if (count <= 0) return emptyList()
+        val taken = try {
+            piggyback.take(supplierId, stay, count, propertyId).filter { it != propertyId }.distinct().take(count)
+        } catch (e: RuntimeException) {
+            log.warn("[detail] 끼워 실을 숙소를 꺼내지 못함: sid={} error={}", supplierId.value, e.toString())
+            emptyList()
+        }
+        meters.summary("metasearchlayer_detail_piggyback_items", "sid", supplierId.value).record(taken.size.toDouble())
+        return taken
+    }
+
+    /** 요금 유형 중 하나라도 `Ok`로 끝나지 않았으면 꺼낸 숙소를 모두 되돌린다. 모두 `Ok`면 다음 일정 계산이 마감을 정한다. */
+    private fun giveBackIfNotAllRefreshed(supplierId: SupplierId, stay: StayQuery, extras: Extras, results: List<RefetchResult>) {
+        if (results.all { it.outcome == RefetchOutcome.REFRESHED }) return
+        giveBack(supplierId, stay, extras)
+    }
+
+    private fun giveBack(supplierId: SupplierId, stay: StayQuery, extras: Extras) {
+        val taken = extras.takenOrEmpty()
+        if (taken.isEmpty()) return
+        try {
+            piggyback.giveBack(supplierId, stay, taken)
+        } catch (e: RuntimeException) {
+            log.warn("[detail] 끼워 실은 숙소를 되돌리지 못함: sid={} count={} error={}", supplierId.value, taken.size, e.toString())
+        }
+    }
+
+    /** 첫 호출이 실행기에서 한 번 꺼내고 나머지 요금 유형이 같은 목록을 쓴다. */
+    private class Extras(private val loader: () -> List<PropertyId>) {
+        private var taken: List<PropertyId>? = null
+
+        @Synchronized
+        fun get(): List<PropertyId> = taken ?: loader().also { taken = it }
+
+        @Synchronized
+        fun takenOrEmpty(): List<PropertyId> = taken.orEmpty()
     }
 
     private fun submit(
@@ -58,8 +127,10 @@ class Refetcher(
         rateType: RateType,
         budgetClass: BudgetClass,
         reached: AtomicBoolean,
+        guard: () -> Boolean,
+        extras: Extras,
     ): CompletableFuture<RefetchResult> =
-        CompletableFuture.supplyAsync({ call(supplierId, propertyId, stay, rateType, budgetClass, reached) }, executor)
+        CompletableFuture.supplyAsync({ call(supplierId, propertyId, stay, rateType, budgetClass, reached, guard, extras) }, executor)
 
     private fun call(
         supplierId: SupplierId,
@@ -68,9 +139,12 @@ class Refetcher(
         rateType: RateType,
         budgetClass: BudgetClass,
         reached: AtomicBoolean,
+        guard: () -> Boolean,
+        extras: Extras,
     ): RefetchResult {
+        if (!guard()) return RefetchResult(RefetchOutcome.FAILED, called = false)
         val source = if (budgetClass == BudgetClass.CHECKOUT) ObservationSource.CHECKOUT else ObservationSource.DETAIL
-        val request = RateRequest(stay, listOf(propertyId), rateType, source, Duration.ofMillis(props.fetchTimeoutMs))
+        val request = RateRequest(stay, listOf(propertyId) + extras.get(), rateType, source, Duration.ofMillis(props.fetchTimeoutMs))
         return try {
             val result = gateway.fetchRates(supplierId, request, budgetClass)
             if (result != GatewayResult.NoBudget) reached.set(true)
