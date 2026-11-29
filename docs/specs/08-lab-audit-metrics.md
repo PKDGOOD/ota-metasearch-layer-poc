@@ -756,7 +756,7 @@ N1 (NFR-1, 설계 3.2). 항목은 넷이다:
   "measures": {
     "realtimeMatchRate": 0.0, "listInclusionRate": 0.0, "listInclusionTop80": 0.0,
     "emptyListWithBookable": 0, "selectionFailureRate": 0.0,
-    "quoteCounts": { "MATCH": 0, "CHANGED": 0, "SOLD_OUT": 0, "UNVERIFIED": { "NO_BUDGET": 0 } },
+    "quoteCounts": { "match": 0, "changed": 0, "soldOut": 0, "unverified": { "NO_BUDGET": 0 } },
     "supplierCallsPerSec": { "S1": 0.0 }, "pricesPerCall": 0.0,
     "supplierCallsPerSecBeforeBurst": 0.0, "supplierCallsPerSecDuringBurst": 0.0,
     "listP95Ms": 0, "quoteP95Ms": 0,
