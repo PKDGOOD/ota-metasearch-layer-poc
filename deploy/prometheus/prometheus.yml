@@ -4,8 +4,12 @@ global:
 scrape_configs:
   - job_name: app
     metrics_path: /actuator/prometheus
-    static_configs:
-      - targets: ["app:8080"]
+    # 레플리카마다 따로 긁는다(instance 라벨로 갈린다). nginx를 거치지 않는다(10 문서 3.2).
+    dns_sd_configs:
+      - names: [app]
+        type: A
+        port: 8080
+        refresh_interval: 5s
   - job_name: mock-supplier
     metrics_path: /actuator/prometheus
     static_configs:

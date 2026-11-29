@@ -80,8 +80,7 @@ services:
     build:
       context: ..
       dockerfile: deploy/app.Dockerfile
-    ports:
-      - "8080:8080"
+    # 호스트 포트를 열지 않는다. 레플리카(lab의 --scale app=N)가 여럿이라 app-lb가 8080을 연다(10 문서 3.1).
     depends_on:
       redis: { condition: service_healthy }
       kafka: { condition: service_healthy }
@@ -89,6 +88,9 @@ services:
     volumes:
       - ./suppliers:/etc/suppliers:ro
     environment:
+      # 앱이 여러 대일 때 lab이 -Xmx1g를 넘긴다(08 문서 5절). 비우면 app.Dockerfile의 기본값과 같은 값이다
+      # (빈 문자열을 그대로 넘기면 Dockerfile의 ENV JAVA_OPTS를 덮어써 힙 제한이 사라진다).
+      JAVA_OPTS: ${APP_JAVA_OPTS:--Xms256m -Xmx768m}
       SUPPLIERS: ${SUPPLIERS:-}
       SPRING_DATA_REDIS_HOST: redis
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:19092
@@ -114,6 +116,16 @@ services:
       timeout: 3s
       retries: 30
       start_period: 30s
+
+  # 앱 레플리카 앞의 부하 분산(10 문서 3.1). 기동할 때 Docker DNS가 돌려준 레플리카 주소 모두로 라운드 로빈한다.
+  app-lb:
+    image: nginx:1.30.8-alpine
+    ports:
+      - "8080:80"
+    depends_on:
+      app: { condition: service_healthy }
+    volumes:
+      - ./nginx/app-lb.conf:/etc/nginx/conf.d/default.conf:ro
 
   # 데모 화면(docs/demo-design.md 5절). 프로파일 demo를 켜야 뜬다. lab run은 프로파일 없이 띄우므로 실험에는 섞이지 않는다.
   demo:

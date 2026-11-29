@@ -1,5 +1,6 @@
 package io.github.pkdgood.metasearchlayer.lab.audit
 
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /** 판정에 필요한 설정. 실험 설정과 공급사 프로필에서 만든다. */
@@ -32,6 +33,10 @@ data class JudgeConfig(
     val minExperienceSamples: Int = 30,
     /** 2단계 이론 한계의 입력. null이면 1단계 방식의 `theoreticalFreshness`만 낸다 */
     val theory: TheorySource? = null,
+    /** 3단계. 설정의 앱 레플리카 수. I2의 근거를 확인하는 데 쓴다(08 문서 6.6) */
+    val replicas: Int = 1,
+    /** 3단계. `assert`에 I3이 있을 때의 장애 공급사와 구간 */
+    val i3: I3Plan? = null,
 )
 
 /** 이론 한계(08 문서 6.1)의 입력. 읽지 못했으면 [Unavailable]이고 값은 null, 이유는 `note`다. */
@@ -88,7 +93,16 @@ data class Measured(
     val theoreticalLimit: TheoreticalLimitSummary? = null,
     val i4: Map<String, I4Summary>? = null,
     val windows: WindowsSummary? = null,
+    // 3단계(08 문서 6.6, 7절). 값을 구할 수 없으면 null
+    val replicas: Int? = null,
+    val replicasObserved: Int? = null,
+    val budgetUtilization: Map<String, Double>? = null,
+    val grantedByInstance: Map<String, Map<String, Long>>? = null,
+    val scorerHolders: Map<String, ScorerHoldersSummary>? = null,
+    val i3: I3Summary? = null,
 )
+
+data class ScorerHoldersSummary(val max: Int, val atEnd: Int?)
 
 data class IdealSummary(val targets: Int, val failures: Int, val notSelectable: Int, val unmatched: Int)
 
@@ -201,11 +215,19 @@ object Judge {
             },
             i4 = direct.takeIf { it.isNotEmpty() }?.mapValues { (_, r) -> I4Summary(r.checked, r.violations, r.matchedAtWindowEnd, r.unverifiable) },
             windows = if (s2.baselineWindow != null && s2.holdWindow != null) WindowsSummary(s2.baselineWindow, s2.holdWindow) else null,
+            replicas = config.replicas,
+            replicasObserved = metrics.stage3.replicasObserved?.roundToInt(),
+            budgetUtilization = budgetUtilization(config, s2.budgetGranted),
+            grantedByInstance = metrics.stage3.grantedByInstance.takeIf { it.isNotEmpty() }
+                ?.mapValues { (_, byInstance) -> byInstance.mapValues { it.value.roundToLong() } },
+            scorerHolders = metrics.stage3.scorerHolders.takeIf { it.isNotEmpty() }
+                ?.mapValues { (_, h) -> ScorerHoldersSummary(h.max.roundToInt(), h.atEnd?.roundToInt()) },
+            i3 = config.i3?.let { plan -> metrics.stage3.i3?.let { I3.summary(plan, it) } },
         )
 
         val all = linkedMapOf<String, () -> Verdict>(
             "I1" to { i1(metrics, config.outages) },
-            "I2" to { i2(metrics, config.limits, config.limitDrops, config.blockingSuppliers) },
+            "I2" to { i2Instances(i2(metrics, config.limits, config.limitDrops, config.blockingSuppliers), config.replicas, measured, config.limits.keys) },
             "I4" to { i4(log.quotes, truth, config, direct) },
             "Q1" to { q1(measured, config.minCoverageSnapshots, log.listSamplesWithoutFirstPage) },
             "Q2" to { q2(counts) },
@@ -215,6 +237,7 @@ object Judge {
             "U2" to { u2(second) },
             "U4" to { u4(honesty, config.minExperienceSamples) },
             "N1" to { n1(s2, metrics.listRequests) },
+            "I3" to { I3.verdict(config.i3, metrics.stage3.i3) },
         )
         val verdicts = config.asserts.associateWith { gate(it, all.getValue(it)(), metrics.auditPublishFailed) }
         val pass = when {
@@ -312,6 +335,30 @@ object Judge {
             else -> Verdict(true, limits.keys.joinToString { sid -> "$sid 구간 최대 ${metrics.windowRequestsMax[sid]?.toLong()} <= ${limits.getValue(sid).permits}" })
         }
     }
+
+    /**
+     * I2의 근거(08 문서 6.6). 앱 대수를 재지 못했거나, 관측한 대수가 설정과 다르거나, 담당이 겹친 실행은 I2의 근거가 되지 못한다.
+     * 통과였다면 판정 불가로 바꾸고 이유를 적는다. 실패는 그대로 둔다. 한 대(`replicas` 1)에서는 값이 없는 것을 막지 않는다.
+     */
+    fun i2Instances(base: Verdict, replicas: Int, measured: Measured, sids: Collection<String>): Verdict {
+        if (base.pass != true) return base
+        val observed = measured.replicasObserved
+        val holders = measured.scorerHolders.orEmpty()
+        val problems = mutableListOf<String>()
+        if (observed != null && observed != replicas) problems += "replicasObserved $observed != replicas $replicas"
+        if (observed == null && replicas > 1) problems += "앱 대수를 재지 못함(replicas $replicas)"
+        holders.filterValues { it.max > 1 }.forEach { (sid, h) -> problems += "$sid 담당이 겹침(scorerHolders.max ${h.max})" }
+        if (replicas > 1) sids.filter { it !in holders }.forEach { sid -> problems += "$sid 담당 게이지를 읽지 못함" }
+        if (problems.isNotEmpty()) return Verdict(null, "판정 불가: ${problems.joinToString("; ")}. ${base.detail}")
+        if (observed == null && holders.isEmpty()) return base
+        return Verdict(true, "${base.detail}; 앱 ${observed ?: "?"}대(설정 $replicas), 담당 최대 ${holders.values.maxOfOrNull { it.max }}")
+    }
+
+    /** 공급사마다 받은 토큰 합(모든 등급) ÷ (초당 한도 × 부하 초). 보고만 한다. 받은 토큰 지표가 없으면 null */
+    private fun budgetUtilization(config: JudgeConfig, granted: Map<String, Map<String, Double>>): Map<String, Double>? =
+        config.limits.mapNotNull { (sid, limit) ->
+            granted[sid]?.let { byClass -> sid to byClass.values.sum() / (limit.perSecond * config.durationSec) }
+        }.toMap().takeIf { it.isNotEmpty() }
 
     fun q1(measured: Measured, minSnapshots: Int, listSamplesWithoutFirstPage: Int = 0): Verdict {
         val snapshots = measured.samples.getValue("coverageSnapshot")

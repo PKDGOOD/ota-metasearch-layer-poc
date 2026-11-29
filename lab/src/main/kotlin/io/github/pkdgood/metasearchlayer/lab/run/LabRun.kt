@@ -2,6 +2,7 @@ package io.github.pkdgood.metasearchlayer.lab.run
 
 import io.github.pkdgood.metasearchlayer.lab.audit.AuditLog
 import io.github.pkdgood.metasearchlayer.lab.audit.GroundTruth
+import io.github.pkdgood.metasearchlayer.lab.audit.I3Plan
 import io.github.pkdgood.metasearchlayer.lab.audit.Judge
 import io.github.pkdgood.metasearchlayer.lab.audit.JudgeConfig
 import io.github.pkdgood.metasearchlayer.lab.audit.PolicyLookup
@@ -64,6 +65,8 @@ class LabRun(
             val profiles = scenario.suppliers.associateWith {
                 SupplierProfile.load(repoRoot.resolve("deploy/suppliers"), it, scenario.supplierOverrides[it].orEmpty())
             }
+            // I3의 장애 공급사가 없는 설정은 compose를 띄우기 전에 거른다(종료 코드 2)
+            val i3Plan = scenario.i3Plan(profiles.mapValues { it.value.errorRate })
             val resultDir = resultsDir(scenario)
             Files.createDirectories(resultDir)
             dir = resultDir
@@ -73,7 +76,7 @@ class LabRun(
             stage = "2단계: Compose 기동"
             steps.startStack(scenario)
             stage = "3단계: 건강해질 때까지 대기"
-            steps.awaitHealthy()
+            steps.awaitHealthy(replicas = scenario.replicaCount)
             stage = "4단계: 초기화와 혼란 주입"
             steps.resetAndOverride(scenario)
             stage = "5단계: 예열"
@@ -82,10 +85,10 @@ class LabRun(
             stage = "6단계: 부하"
             val window = steps.runLoad(scenario, limits, resultDir, profiles.values.map { it.share })
             stage = "7단계: 수집"
-            val collected = steps.collect(scenario, window)
+            val collected = steps.collect(scenario, window, i3 = i3Plan)
             stage = "8단계: 사후 대조와 기록"
-            val summary = judge(scenario, profiles, window, collected, steps.parseAudit(collected.auditLines))
-            write(resultDir, yaml, summary, collected)
+            val summary = judge(scenario, profiles, window, collected, steps.parseAudit(collected.auditLines), i3Plan)
+            write(resultDir, scenario, yaml, summary, collected)
             code = summary.exitCode
         } catch (e: ScenarioException) {
             err("설정 오류: ${e.message}")
@@ -125,7 +128,7 @@ class LabRun(
     }
 
     /** 8단계의 판정 부분: 사후 대조와 판정으로 `summary`를 만든다. */
-    fun judge(s: Scenario, profiles: Map<String, SupplierProfile>, window: LoadWindow, collected: Collected, log: AuditLog): Summary {
+    fun judge(s: Scenario, profiles: Map<String, SupplierProfile>, window: LoadWindow, collected: Collected, log: AuditLog, i3: I3Plan? = null): Summary {
         val universe = StayUniverse.build(s.seed, s.traffic.stayUniverse, Instant.ofEpochMilli(window.startMs).atZone(ZoneOffset.UTC).toLocalDate())
         val config = JudgeConfig(
             name = s.name, seed = s.seed, startedAtMs = window.startMs,
@@ -142,6 +145,8 @@ class LabRun(
             limitDrops = limitDrops(s, profiles),
             blockingSuppliers = profiles.filterValues { it.blocks }.keys,
             theory = theory(s, profiles, window, collected),
+            replicas = s.replicaCount,
+            i3 = i3,
         )
         return Judge.judge(config, log, collected.metrics, truth)
     }
@@ -188,16 +193,16 @@ class LabRun(
     }
 
     /** 8단계의 기록 부분: 결과 디렉터리에 파일을 쓴다. `k6-summary.json`은 6단계가 이미 썼다. */
-    fun write(dir: Path, scenarioYaml: String, summary: Summary, collected: Collected) {
+    fun write(dir: Path, scenario: Scenario, scenarioYaml: String, summary: Summary, collected: Collected) {
         Files.writeString(dir.resolve("scenario.yaml"), scenarioYaml)
         Files.writeString(dir.resolve("summary.json"), mapper.writeValueAsString(summary))
         Files.write(dir.resolve("audit-events.jsonl"), collected.auditLines)
         Files.writeString(dir.resolve("metrics.json"), mapper.writeValueAsString(collected.metrics))
         collected.redisSnapshot?.let { Files.writeString(dir.resolve("redis-snapshot.json"), mapper.writeValueAsString(it)) }
-        Files.writeString(dir.resolve("environment.json"), mapper.writeValueAsString(environment()))
+        Files.writeString(dir.resolve("environment.json"), mapper.writeValueAsString(environment(scenario)))
     }
 
-    private fun environment(): Map<String, Any?> {
+    private fun environment(s: Scenario): Map<String, Any?> {
         val images = try {
             commands.run(listOf("docker", "compose", "-f", "deploy/compose.yaml", "config", "--images")).output.lines().filter { it.isNotBlank() }
         } catch (e: Exception) {
@@ -206,6 +211,8 @@ class LabRun(
         val rt = Runtime.getRuntime()
         return linkedMapOf(
             "images" to images,
+            "replicas" to s.replicaCount,
+            "APP_JAVA_OPTS" to LabSteps.appJavaOpts(s),
             "labJava" to System.getProperty("java.version"),
             "os" to "${System.getProperty("os.name")} ${System.getProperty("os.version")} ${System.getProperty("os.arch")}",
             "cpus" to rt.availableProcessors(),

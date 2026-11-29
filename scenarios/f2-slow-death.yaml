@@ -1,0 +1,32 @@
+# F2: 느린 죽음. S1의 지연 배수를 1분마다 2.5, 5, 7.5, 10으로 올린다(p99 7.5초 ~ 30초). I3은 F1과 같다 (10 문서 5.3).
+# 공통 바탕은 f1-largest-outage.yaml과 같은 값이다. 앱의 호출 시한이 5초라 배수가 커지면 S1 호출 대부분이 시한을 넘긴다.
+name: f2-slow-death
+seed: 20261129
+data: { properties: 5000, regions: 10, days: 180, losRuleRatio: 0.2 }
+suppliers: [S1, S2]
+traffic:
+  demandToBudget: 1
+  shape: constant
+  regionZipf: 1.0
+  comboZipf: 1.2
+  stayUniverse: 50
+  scrollMean: 3
+  checkoutRatio: 0.2
+  detailRatio: 0
+  partnerRatio: 0
+legacyModel: { callsPerListPage: 2, callsPerDetail: auto, callsPerPartnerRequest: 1, cacheHit: 0.7 }
+prices: { skew: 1.0 }
+sync: { policy: harmonic-optimal, packing: true }
+audit: { listSampleRate: 0.06, coverageSampleRate: 0.03 }
+replicas: 1
+warmStays: 20
+warmup: 1m
+duration: 11m
+faults:
+  - { at: 4m, supplier: S1, set: { latencyMultiplier: 2.5 } }
+  - { at: 5m, supplier: S1, set: { latencyMultiplier: 5 } }
+  - { at: 6m, supplier: S1, set: { latencyMultiplier: 7.5 } }
+  - { at: 7m, supplier: S1, set: { latencyMultiplier: 10 } }
+  - { at: 9m, supplier: S1, set: { latencyMultiplier: 1 } }
+storeMemoryCapMb: 512
+assert: [I1, I2, I3, I4]

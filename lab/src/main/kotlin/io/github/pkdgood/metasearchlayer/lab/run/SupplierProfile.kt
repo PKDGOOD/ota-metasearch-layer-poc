@@ -13,6 +13,7 @@ import java.nio.file.Path
  * @property priceCheckValidityMs 가격 확인 결과를 고정하는 공급사(방언 A)의 유효 시간. 없으면 null(방언 B)
  * @property blockForMs 한도를 넘으면 차단하는 공급사의 차단 시간. 없으면 null
  * @property changeRatePerHour 프로필의 단위당 기본 변경률. 없으면 null
+ * @property errorRate 프로필(과 `supplierOverrides`)의 503 비율. I3이 `errorRate` 장애를 가릴 때 쓴다
  * @property changeRateMultiplier 설정의 `supplierOverrides`가 거는 변경 빈도 배수(처음 값). 기본 1
  */
 data class SupplierProfile(
@@ -23,6 +24,7 @@ data class SupplierProfile(
     val blockForMs: Long? = null,
     val changeRatePerHour: Double? = null,
     val changeRateMultiplier: Double = 1.0,
+    val errorRate: Double = 0.0,
 ) {
     /** 가격 확인 결과를 고정하지 않으면 I4를 정답과 직접 비교한다(08 문서 6.4) */
     val pinsPriceCheck: Boolean get() = priceCheckValidityMs != null
@@ -38,6 +40,7 @@ data class SupplierProfile(
         private data class Raw(
             val id: String, val share: Double = 1.0, val limit: RawLimit,
             val priceCheckValidity: String? = null, val changeRatePerHour: Double? = null,
+            val errorRate: Double = 0.0,
         )
         private data class RawLimit(val permits: Int, val per: String, val blockFor: String? = null)
 
@@ -57,6 +60,7 @@ data class SupplierProfile(
                 blockForMs = raw.limit.blockFor?.let { Durations.parseMs(it) },
                 changeRatePerHour = raw.changeRatePerHour,
                 changeRateMultiplier = multiplier,
+                errorRate = (overrides["errorRate"] as? Number)?.toDouble() ?: raw.errorRate,
             )
         }
     }

@@ -1,0 +1,30 @@
+# F1: 가장 큰 공급사(S1) 중단. I3: S2의 수집과 결제 확인이 S1 장애 때문에 나빠지지 않는다 (10 문서 5.3).
+# 앞 30초와 장애 전환 30초는 구간에서 뺀다(08 문서 6.6). 결제 확인이 구간마다 30건에 못 미쳐 판정 불가가 나오면
+# checkoutRatio를 올리고 실행 기록에 적는다. 앱 한 대: 공급사 사이의 격리만 본다(대수는 L1이 따로 본다).
+name: f1-largest-outage
+seed: 20261129
+data: { properties: 5000, regions: 10, days: 180, losRuleRatio: 0.2 }
+suppliers: [S1, S2]
+traffic:
+  demandToBudget: 1
+  shape: constant
+  regionZipf: 1.0
+  comboZipf: 1.2
+  stayUniverse: 50
+  scrollMean: 3
+  checkoutRatio: 0.2
+  detailRatio: 0
+  partnerRatio: 0
+legacyModel: { callsPerListPage: 2, callsPerDetail: auto, callsPerPartnerRequest: 1, cacheHit: 0.7 }
+prices: { skew: 1.0 }
+sync: { policy: harmonic-optimal, packing: true }
+audit: { listSampleRate: 0.06, coverageSampleRate: 0.03 }
+replicas: 1
+warmStays: 20
+warmup: 1m
+duration: 10m
+faults:
+  - { at: 4m, supplier: S1, set: { outage: true } }
+  - { at: 8m, supplier: S1, set: { outage: false } }
+storeMemoryCapMb: 512
+assert: [I1, I2, I3, I4]

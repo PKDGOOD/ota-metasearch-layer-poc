@@ -4,6 +4,12 @@ import io.github.pkdgood.metasearchlayer.lab.audit.BucketCount
 import io.github.pkdgood.metasearchlayer.lab.audit.BurstCalls
 import io.github.pkdgood.metasearchlayer.lab.audit.CollectedMetrics
 import io.github.pkdgood.metasearchlayer.lab.audit.DetailRefetchCount
+import io.github.pkdgood.metasearchlayer.lab.audit.I3Metrics
+import io.github.pkdgood.metasearchlayer.lab.audit.I3Plan
+import io.github.pkdgood.metasearchlayer.lab.audit.I3Window
+import io.github.pkdgood.metasearchlayer.lab.audit.SecRange
+import io.github.pkdgood.metasearchlayer.lab.audit.ScorerHolders
+import io.github.pkdgood.metasearchlayer.lab.audit.Stage3Metrics
 import io.github.pkdgood.metasearchlayer.lab.audit.Stage2Metrics
 import io.github.pkdgood.metasearchlayer.lab.audit.WindowMetrics
 import tools.jackson.databind.json.JsonMapper
@@ -60,7 +66,7 @@ class MetricsCollector(private val api: PrometheusApi) {
      */
     fun collect(
         startMs: Long, endMs: Long, outages: List<LongRange>, evalAtMs: Long = endMs, burst: BurstWindows? = null,
-        bounds: BucketBounds = BucketBounds(),
+        bounds: BucketBounds = BucketBounds(), i3: I3Plan? = null,
     ): CollectedMetrics {
         val lag = lagSec(endMs, evalAtMs)
         fun scalar(promql: String) = api.query(promql, evalAtMs).firstOrNull()?.value?.takeUnless { it.isNaN() }
@@ -86,7 +92,9 @@ class MetricsCollector(private val api: PrometheusApi) {
             quoteRequests = scalar("sum(increase(metasearchlayer_quote_total$range))") ?: 0.0,
             listP95Ms = listP95,
             quoteP95Ms = p95("metasearchlayer_quote_seconds", startMs, endMs, evalAtMs),
-            storeMemoryMaxBytes = scalar("max_over_time(metasearchlayer_store_memory_bytes$range)"),
+            // 앱이 여러 대면 인스턴스마다 시리즈가 나온다. 같은 Redis를 읽으므로 가장 큰 값을 쓴다(10 문서 3.2).
+            storeMemoryMaxBytes = api.query("max(max_over_time(metasearchlayer_store_memory_bytes$range))", evalAtMs)
+                .map { it.value }.filter { !it.isNaN() }.maxOrNull(),
             // 발행 실패는 Kafka 콜백이 완료 시점에 세므로, 부하 시작부터 수집 시점까지로 읽는다(부하 구간이 끝난 뒤 확인된 실패 포함)
             auditPublishFailed = api.query(
                 "sum by (type) (increase(metasearchlayer_audit_publish_failed_total[${((evalAtMs - startMs) / 1000).coerceAtLeast(1)}s]))",
@@ -95,7 +103,49 @@ class MetricsCollector(private val api: PrometheusApi) {
             outageBaselineIncomplete = incomplete,
             burstCalls = burst?.let { burstCalls(it, evalAtMs) },
             stage2 = stage2(startMs, endMs, evalAtMs, burst, bounds),
+            stage3 = stage3(startMs, endMs, evalAtMs, i3),
         )
+    }
+
+    /** 앱 여러 대의 지표(08 문서 6.6). 시리즈가 없으면 비어 있거나 null이다. */
+    private fun stage3(startMs: Long, endMs: Long, evalAtMs: Long, i3: I3Plan?): Stage3Metrics {
+        val off = offset(lagSec(endMs, evalAtMs))
+        val runSec = ((endMs - startMs) / 1000).coerceAtLeast(1)
+        fun rows(promql: String) = api.query(promql, evalAtMs).filter { !it.value.isNaN() }
+        val heldMax = rows("max_over_time((sum by (sid) (metasearchlayer_sync_scorer_held))[${runSec}s:5s]$off)")
+        val heldEnd = rows("sum by (sid) (metasearchlayer_sync_scorer_held)").associate { (it.labels["sid"] ?: "") to it.value }
+        return Stage3Metrics(
+            replicasObserved = rows("count(up{job=\"app\"} == 1)").firstOrNull()?.value,
+            grantedByInstance = rows("sum by (sid, instance) (increase(metasearchlayer_budget_granted_total[${runSec}s]$off))")
+                .groupBy({ it.labels["sid"] ?: "" }, { (it.labels["instance"] ?: "") to it.value }).mapValues { it.value.toMap() },
+            scorerHolders = heldMax.associate { r ->
+                val sid = r.labels["sid"] ?: ""
+                sid to ScorerHolders(r.value, heldEnd[sid])
+            },
+            i3 = i3?.let { i3Metrics(it, startMs, evalAtMs) },
+        )
+    }
+
+    /** I3의 두 구간에서 공급사마다 잰 값(08 문서 6.6). 앱 지표는 모두 `sum`으로 집계한다. 못 구하면 null */
+    private fun i3Metrics(plan: I3Plan, startMs: Long, evalAtMs: Long): I3Metrics {
+        fun window(range: SecRange): Map<String, I3Window> {
+            val sec = range.lengthSec().coerceAtLeast(1)
+            val off = offset(lagSec(startMs + range.toSec * 1000, evalAtMs))
+            fun value(promql: String) = api.query(promql, evalAtMs).firstOrNull()?.value?.takeUnless { it.isNaN() }
+            fun quantileMs(q: String, metric: String, sid: String) =
+                value("histogram_quantile($q, sum by (le) (increase(${metric}_bucket{sid=\"$sid\"}[${sec}s]$off)))")?.let { it * 1000 }
+            fun okCalls(sid: String) = value("sum(increase(metasearchlayer_sync_calls_total{sid=\"$sid\",outcome=\"ok\"}[${sec}s]$off))")
+            return plan.others.associateWith { sid ->
+                I3Window(
+                    syncOkCalls = okCalls(sid),
+                    quoteP95Ms = quantileMs("0.95", "metasearchlayer_quote_seconds", sid),
+                    quotes = value("sum(increase(metasearchlayer_quote_seconds_count{sid=\"$sid\"}[${sec}s]$off))"),
+                )
+            } + plan.faulted.associateWith { sid ->
+                I3Window(syncOkCalls = okCalls(sid), mockP99Ms = quantileMs("0.99", "mocksupplier_response_seconds", sid))
+            }
+        }
+        return I3Metrics(window(plan.baseline), window(plan.fault))
     }
 
     /** 2단계 지표(08 문서 2.2, 6.4, 6.5). 모두 부하 구간의 증가량이고, 지표가 없으면 기본값이다. */
