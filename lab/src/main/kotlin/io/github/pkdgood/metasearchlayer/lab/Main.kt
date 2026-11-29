@@ -37,7 +37,9 @@ internal fun execute(args: List<String>): Int {
             Sweep(repoRoot, LabRunScenarioRunner(buildLabRun(repoRoot)), SystemPause)
                 .run(repoRoot.resolve(args[1]), args[3], args[5].split(','))
         args.firstOrNull() == "plot" && args.size == 2 -> try {
-            println("그렸다: ${SweepPlot.plot(repoRoot.resolve(args[1]))}")
+            val csv = repoRoot.resolve(args[1])
+            println("그렸다: ${SweepPlot.plot(csv)}")
+            SweepPlot.plotSelection(csv)?.let { println("그렸다: $it") }
             ExitCodes.PASS
         } catch (e: Exception) {
             System.err.println("그래프를 그리지 못함: $e")

@@ -78,4 +78,51 @@ class SweepPlotTest {
     fun `plot 명령은 없는 파일이면 2로 끝난다`() {
         assertThat(io.github.pkdgood.metasearchlayer.lab.execute(listOf("plot", tmp.resolve("none.csv").toString()))).isEqualTo(2)
     }
+
+    private val header2 = "$header,firstSelectionFailureRate,idealFailureRate,theoreticalLimit.binaryOptimal"
+
+    private fun csv2(first: String) = listOf(
+        header2,
+        "$first,results/a,true,0.95,0.99,0.9,40,50,0.5,0.6,12,40,100000000,0,100,0.04,0.03,0.92",
+        "b,results/b,true,0.7,0.9,0.8,95,200,2,0.4,12,45,100000000,0,100,0.1,0.06,0.85",
+    ).joinToString("\n", postfix = "\n")
+
+    @Test
+    fun `2단계 CSV는 선택 실패율과 이상선 그래프를 따로 그리고 기존 그래프에 이론 한계 선을 더한다`() {
+        val csv = csv2("a")
+
+        val main = SweepPlot.render(csv, "x")
+        val selection = SweepPlot.renderSelection(csv, "x")!!
+
+        assertThat(Regex("data-series=\"([A-Za-z.]+)\"").findAll(main).map { it.groupValues[1] }.toList())
+            .containsExactly("listInclusionRate", "realtimeMatchRate", "theoreticalLimit.binaryOptimal", "supplierCallsPerSec", "legacyCallsPerSec", "supplierLimitPerSec")
+        assertThat(Regex("data-series=\"([A-Za-z.]+)\"").findAll(selection).map { it.groupValues[1] }.toList())
+            .containsExactly("firstSelectionFailureRate", "idealFailureRate")
+        assertThat(selection).contains("이상선").doesNotContain("axis-right")
+        // 왼쪽 축은 데이터에 맞춘다: 최대 0.1
+        assertThat(selection.substringAfter("axis-left").substringBefore("</g>")).contains(">0.1<")
+    }
+
+    @Test
+    fun `가로축이 범주이면 선 없이 점만 찍는다`() {
+        val svg = SweepPlot.render(csv2("uniform"), "x")
+
+        assertThat(svg).contains("<circle").doesNotContain("<polyline")
+    }
+
+    @Test
+    fun `1단계 CSV는 선택 실패율 그래프를 만들지 않고 파일도 쓰지 않는다`() {
+        val file = tmp.resolve("sweep.csv").also { Files.writeString(it, csv) }
+
+        assertThat(SweepPlot.renderSelection(csv, "x")).isNull()
+        assertThat(SweepPlot.plotSelection(file)).isNull()
+        assertThat(Files.exists(tmp.resolve("sweep-selection.svg"))).isFalse()
+    }
+
+    @Test
+    fun `2단계 CSV의 선택 실패율 그래프는 같은 디렉터리에 selection svg로 쓴다`() {
+        val file = tmp.resolve("sweep.csv").also { Files.writeString(it, csv2("a")) }
+
+        assertThat(SweepPlot.plotSelection(file)).isEqualTo(tmp.resolve("sweep-selection.svg"))
+    }
 }
