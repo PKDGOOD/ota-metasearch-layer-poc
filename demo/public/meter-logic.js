@@ -1,7 +1,9 @@
 // 호출 계기판의 순수 로직(demo-design 4.4). 지표 이름과 라벨은 08 문서 2절의 것이다.
 
 export const QUERIES = {
-  byClass: 'sum(rate(metasearchlayer_gateway_calls_total[1m])) by (class)',
+  // no_budget은 게이트웨이가 어댑터를 부르지 않은 시도라 공급사 호출률에서 뺀다. 따로 보인다.
+  byClass: 'sum(rate(metasearchlayer_gateway_calls_total{outcome!="no_budget"}[1m])) by (class)',
+  noBudget: 'sum(rate(metasearchlayer_gateway_calls_total{outcome="no_budget"}[1m]))',
   onBrowse: 'sum(metasearchlayer_gateway_calls_on_browse_total)',
   listWait: 'sum(metasearchlayer_list_wait_total) by (outcome)',
 };

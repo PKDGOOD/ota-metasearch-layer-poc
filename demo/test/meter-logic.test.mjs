@@ -12,6 +12,11 @@ test('질의는 08 문서 2절의 지표 이름을 쓴다', () => {
   assert.ok(promUrl('a b').startsWith('prom/api/v1/query?query=a%20b'));
 });
 
+test('공급사 호출률은 no_budget을 빼고, 예산 거절은 따로 질의한다', () => {
+  assert.match(QUERIES.byClass, /outcome!="no_budget"/);
+  assert.match(QUERIES.noBudget, /outcome="no_budget"/);
+});
+
 test('벡터 응답을 라벨과 값으로 읽고, 형식이 다르면 던진다', () => {
   assert.deepEqual(parseVector(vec([[{ class: 'DETAIL' }, 1.5]]), 'class'), [{ label: 'DETAIL', value: 1.5 }]);
   assert.deepEqual(parseVector(vec([[{}, 0]]), null), [{ label: '', value: 0 }]);
