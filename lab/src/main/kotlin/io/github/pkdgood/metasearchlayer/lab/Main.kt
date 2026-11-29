@@ -1,6 +1,8 @@
 package io.github.pkdgood.metasearchlayer.lab
 
+import io.github.pkdgood.metasearchlayer.core.policy.SyncPolicies
 import io.github.pkdgood.metasearchlayer.lab.audit.HttpGroundTruth
+import io.github.pkdgood.metasearchlayer.lab.audit.PolicyLookup
 import io.github.pkdgood.metasearchlayer.lab.run.Endpoints
 import io.github.pkdgood.metasearchlayer.lab.run.ExitCodes
 import io.github.pkdgood.metasearchlayer.lab.run.HttpAdminApi
@@ -48,6 +50,9 @@ internal fun execute(args: List<String>): Int {
     }
 }
 
+/** 이론 한계(08 문서 6.1)가 쓰는 정책 구현. 앱이 쓰는 `core.policy`의 것을 이름으로 찾는다. */
+internal val corePolicies = PolicyLookup(SyncPolicies::byName)
+
 private fun buildLabRun(repoRoot: Path): LabRun {
     val endpoints = Endpoints()
     val commands = SystemCommandRunner(repoRoot)
@@ -68,5 +73,5 @@ private fun buildLabRun(repoRoot: Path): LabRun {
         ),
         endpoints = endpoints,
     )
-    return LabRun(repoRoot, steps, HttpGroundTruth(endpoints.mock), SystemPause, commands)
+    return LabRun(repoRoot, steps, HttpGroundTruth(endpoints.mock), SystemPause, commands, policies = corePolicies)
 }
