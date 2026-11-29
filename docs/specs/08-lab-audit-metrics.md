@@ -126,7 +126,7 @@ data class QuoteRecord(           // 1단계 필드는 그대로
 
 | 이름 | 종류 | 라벨 | 뜻 |
 | --- | --- | --- | --- |
-| `metasearchlayer_gateway_calls_total` | counter | `sid`, `op`(`rates`, `price_check`), `class`, `outcome`(`ok`, `no_budget`, `throttled`, `failed`) | 게이트웨이 호출 |
+| `metasearchlayer_gateway_calls_total` | counter | `sid`, `op`(`rates`, `price_check`), `class`, `outcome`(`ok`, `no_budget`, `throttled`, `failed`, 3단계에서 `rejected`) | 게이트웨이 호출. `rejected`는 공급사 격벽이 차서 거절한 것이고 돌려주는 결과는 `NoBudget`이다(04 문서 5.2절) |
 | `metasearchlayer_gateway_calls_on_browse_total` | counter | `endpoint` | 탐색 요청을 처리하는 스레드에서 일어난 게이트웨이 호출. 0이어야 한다 |
 | `metasearchlayer_budget_granted_total` | counter | `sid`, `class` | 받은 토큰 수 |
 | `metasearchlayer_sync_calls_total` | counter | `sid`, `outcome` | 수집 워커의 공급사 호출 |
@@ -195,6 +195,16 @@ data class QuoteRecord(           // 1단계 필드는 그대로
 | `metasearchlayer_partner_seconds` | `metasearchlayer.partner.deadline-ms ÷ 1000` | N1 |
 
 경계가 설정값에서 오는 것은 앱이 기동할 때 그 설정으로 계산해 둔다. 실험 설정이 `detail.waitCap`을 바꾸면(4절) 경계도 따라 바뀐다.
+
+### 2.2a 3단계에 더하는 지표
+
+| 이름 | 종류 | 라벨 | 뜻 | 정한 곳 |
+| --- | --- | --- | --- | --- |
+| `metasearchlayer_gateway_call_seconds` | histogram(percentile histogram) | `sid`, `op`, `class` | 부른 스레드에서 잰 게이트웨이 호출 시간(격벽에 넣는 때부터 결과를 받을 때까지). `NoBudget`(거절 포함)은 넣지 않는다 | 04 문서 5.2절, 10 문서 3.5절 |
+| `metasearchlayer_gateway_bulkhead_active` | gauge | `sid` | 그 공급사 실행기에서 일하는 스레드 수 | 04 문서 5.2절, 10 문서 3.5절 |
+| `metasearchlayer_sync_scorer_held` | gauge | `sid` | 이 인스턴스가 그 공급사의 `scorer`를 지금 잡고 있으면 1, 아니면 0. `app.sync`가 올린다 | 07 문서 3절, 10 문서 3.3절 |
+
+`metasearchlayer_sync_targets`, `metasearchlayer_sync_observation_rate`는 담당인 인스턴스에만 시리즈가 있다. 담당을 놓치면 그 인스턴스는 두 시리즈를 레지스트리에서 지운다(07 문서 3절).
 
 ### 2.3 mock 공급사의 지표 (03 문서 7절)
 
