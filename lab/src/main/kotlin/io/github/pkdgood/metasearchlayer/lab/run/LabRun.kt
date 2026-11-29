@@ -73,7 +73,7 @@ class LabRun(
             stage = "2단계: Compose 기동"
             steps.startStack(scenario)
             stage = "3단계: 건강해질 때까지 대기"
-            steps.awaitHealthy()
+            steps.awaitHealthy(replicas = scenario.replicaCount)
             stage = "4단계: 초기화와 혼란 주입"
             steps.resetAndOverride(scenario)
             stage = "5단계: 예열"
@@ -85,7 +85,7 @@ class LabRun(
             val collected = steps.collect(scenario, window)
             stage = "8단계: 사후 대조와 기록"
             val summary = judge(scenario, profiles, window, collected, steps.parseAudit(collected.auditLines))
-            write(resultDir, yaml, summary, collected)
+            write(resultDir, scenario, yaml, summary, collected)
             code = summary.exitCode
         } catch (e: ScenarioException) {
             err("설정 오류: ${e.message}")
@@ -142,6 +142,7 @@ class LabRun(
             limitDrops = limitDrops(s, profiles),
             blockingSuppliers = profiles.filterValues { it.blocks }.keys,
             theory = theory(s, profiles, window, collected),
+            replicas = s.replicaCount,
         )
         return Judge.judge(config, log, collected.metrics, truth)
     }
@@ -188,16 +189,16 @@ class LabRun(
     }
 
     /** 8단계의 기록 부분: 결과 디렉터리에 파일을 쓴다. `k6-summary.json`은 6단계가 이미 썼다. */
-    fun write(dir: Path, scenarioYaml: String, summary: Summary, collected: Collected) {
+    fun write(dir: Path, scenario: Scenario, scenarioYaml: String, summary: Summary, collected: Collected) {
         Files.writeString(dir.resolve("scenario.yaml"), scenarioYaml)
         Files.writeString(dir.resolve("summary.json"), mapper.writeValueAsString(summary))
         Files.write(dir.resolve("audit-events.jsonl"), collected.auditLines)
         Files.writeString(dir.resolve("metrics.json"), mapper.writeValueAsString(collected.metrics))
         collected.redisSnapshot?.let { Files.writeString(dir.resolve("redis-snapshot.json"), mapper.writeValueAsString(it)) }
-        Files.writeString(dir.resolve("environment.json"), mapper.writeValueAsString(environment()))
+        Files.writeString(dir.resolve("environment.json"), mapper.writeValueAsString(environment(scenario)))
     }
 
-    private fun environment(): Map<String, Any?> {
+    private fun environment(s: Scenario): Map<String, Any?> {
         val images = try {
             commands.run(listOf("docker", "compose", "-f", "deploy/compose.yaml", "config", "--images")).output.lines().filter { it.isNotBlank() }
         } catch (e: Exception) {
@@ -206,6 +207,8 @@ class LabRun(
         val rt = Runtime.getRuntime()
         return linkedMapOf(
             "images" to images,
+            "replicas" to s.replicaCount,
+            "APP_JAVA_OPTS" to LabSteps.appJavaOpts(s),
             "labJava" to System.getProperty("java.version"),
             "os" to "${System.getProperty("os.name")} ${System.getProperty("os.version")} ${System.getProperty("os.arch")}",
             "cpus" to rt.availableProcessors(),

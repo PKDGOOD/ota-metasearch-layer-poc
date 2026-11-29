@@ -26,6 +26,20 @@ data class CollectedMetrics(
     val burstCalls: BurstCalls? = null,
     /** 2단계 지표(08 문서 2.2, 6.4, 6.5). 값이 없으면 기본값이다. */
     val stage2: Stage2Metrics = Stage2Metrics(),
+    /** 3단계 지표(08 문서 6.6). 값이 없으면 기본값이다. */
+    val stage3: Stage3Metrics = Stage3Metrics(),
+)
+
+/** 공급사 하나의 `scorer` 담당 수. `max`는 부하 구간 중 가장 컸던 값, `atEnd`는 수집 시점의 값(08 문서 6.6) */
+data class ScorerHolders(val max: Double, val atEnd: Double?)
+
+/** 3단계에서 더하는 지표 원본. 앱 지표는 인스턴스별로 긁히므로 모두 집계해서 읽는다. */
+data class Stage3Metrics(
+    /** 수집 시점의 `count(up{job="app"} == 1)`. 읽지 못했으면 null */
+    val replicasObserved: Double? = null,
+    /** 공급사 -> 인스턴스 -> 받은 토큰 수(실행 구간의 증가량) */
+    val grantedByInstance: Map<String, Map<String, Double>> = emptyMap(),
+    val scorerHolders: Map<String, ScorerHolders> = emptyMap(),
 )
 
 /** `le` 버킷의 수와 전체 수. 판정은 분위수를 보간하지 않고 이 수로 한다(08 문서 2.2). */

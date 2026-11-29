@@ -101,7 +101,11 @@ data class Scenario(
     val detail: DetailSpec? = null,
     val budget: BudgetSpec? = null,
     val audit: AuditSpec? = null,
+    /** 앱 레플리카 수(08 문서 4.4). 정수가 아닌 값(1.5)을 잡으려고 수로 받아 검증한다 */
+    val replicas: Number = 1,
 ) {
+    val replicaCount: Int get() = replicas.toInt()
+
     /** 계산선의 호출 모델. `callsPerDetail: auto`는 공급사 `share`의 합(숙소 하나를 파는 공급사 수의 평균)이다. */
     fun legacy(shares: Collection<Double>): LegacyModel = LegacyModel(
         legacyModel.callsPerListPage, legacyModel.cacheHit,
@@ -152,6 +156,7 @@ data class Scenario(
         if (legacyModel.cacheHit !in 0.0..1.0 || legacyModel.callsPerListPage < 0) fail("legacyModel이 범위를 벗어남")
         if (sync.policy !in policies) fail("sync.policy는 $policies 중 하나: ${sync.policy}")
         validateStage2(::fail)
+        if (replicas.toDouble() % 1.0 != 0.0 || replicas.toDouble() < 1) fail("replicas는 1 이상의 정수: $replicas")
         if (warmStays < 0) fail("warmStays는 0 이상")
         if (storeMemoryCapMb <= 0) fail("storeMemoryCapMb는 0보다 커야 한다")
         if (assert.isEmpty()) fail("assert가 비었다")

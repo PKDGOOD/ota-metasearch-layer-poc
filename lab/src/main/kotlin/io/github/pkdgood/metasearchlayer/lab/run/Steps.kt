@@ -50,7 +50,10 @@ class LabSteps(
 ) {
     private fun compose(vararg args: String) = listOf("docker", "compose", "-f", composeFile) + args
 
-    /** 2단계: Redis, Kafka, Prometheus, mock-supplier, app을 띄운다. 시드와 규모는 환경 변수로 넘긴다. */
+    /**
+     * 2단계: Redis, Kafka, Prometheus, mock-supplier, app(`replicas`대), app-lb를 띄운다. 시드와 규모는 환경 변수로 넘긴다.
+     * 레플리카가 2 이상이면 `APP_JAVA_OPTS`로 앱 힙을 줄인다(08 문서 5절).
+     */
     fun startStack(s: Scenario) {
         val env = mapOf(
             "SEED" to s.seed.toString(),
@@ -63,6 +66,7 @@ class LabSteps(
             "SYNC_PACKING" to s.sync.packing.toString(),
             "PRICES_SKEW" to s.prices.skew.toString(),
         ) + listOfNotNull(
+            appJavaOpts(s)?.let { "APP_JAVA_OPTS" to it },
             s.detail?.recheckThreshold?.let { "DETAIL_RECHECK_THRESHOLD" to it.toString() },
             s.detail?.waitCapMs?.let { "DETAIL_WAIT_CAP_MS" to it.toString() },
             s.budget?.detailShare?.let { "BUDGET_SHARE_DETAIL" to it.toString() },
@@ -71,19 +75,30 @@ class LabSteps(
             s.audit?.coverageSampleRate?.let { "AUDIT_COVERAGE_SAMPLE_RATE" to it.toString() },
         )
         // 이미지를 늘 지금 코드로 다시 빌드한다. 빌드하지 않으면 예전 이미지로 실험이 돈다(docs/results/stage-1-runlog.md 실행 3).
-        val r = commands.run(compose("up", "-d", "--build", "redis", "kafka", "prometheus", "mock-supplier", "app"), env)
+        val up = compose("up", "-d", "--build", "--scale", "app=${s.replicaCount}", "redis", "kafka", "prometheus", "mock-supplier", "app", "app-lb")
+        val r = commands.run(up, env)
         if (r.exitCode != 0) throw LabRunException("compose up 실패(${r.exitCode}): ${r.output.takeLast(2000)}")
     }
 
-    /** 3단계: 모두 건강해질 때까지 기다린다(최대 2분). */
-    fun awaitHealthy(timeoutMs: Long = 120_000, pollMs: Long = 2_000) {
+    /**
+     * 3단계: 모두 건강해질 때까지 기다린다(최대 2분). `replicas`가 2 이상이면 Prometheus가 앱 레플리카를 모두
+     * 건강하게 보는지(`count(up{job="app"} == 1)`)도 본다. 1이면 앱 주소가 건강한 것으로 충분하다(2단계와 같다).
+     */
+    fun awaitHealthy(timeoutMs: Long = 120_000, pollMs: Long = 2_000, replicas: Int = 1) {
         val deadline = pause.nowMs() + timeoutMs
+        val checks = if (replicas < 2) healthChecks else healthChecks + ("app-replicas($replicas)" to { appReplicasUp() == replicas })
         while (true) {
-            val down = healthChecks.filterValues { !it() }.keys
+            val down = checks.filterValues { !it() }.keys
             if (down.isEmpty()) return
             if (pause.nowMs() >= deadline) throw LabRunException("건강해지지 않음: $down")
             pause.sleep(pollMs)
         }
+    }
+
+    private fun appReplicasUp(): Int? = try {
+        prometheus.query("count(up{job=\"app\"} == 1)", pause.nowMs()).firstOrNull()?.value?.takeUnless { it.isNaN() }?.toInt()
+    } catch (e: Exception) {
+        null
     }
 
     /** 4단계: mock을 초기 상태로 되돌리고 `supplierOverrides`를 건다. */
@@ -223,4 +238,11 @@ class LabSteps(
     }
 
     fun parseAudit(lines: List<String>): AuditLog = AuditLog.parse(lines.asSequence())
+
+    companion object {
+        /** 앱이 여러 대일 때의 힙(08 문서 5절). 한 대면 넘기지 않아 `app.Dockerfile`의 기본값이 쓰인다. */
+        const val REPLICAS_APP_JAVA_OPTS = "-Xmx1g"
+
+        fun appJavaOpts(s: Scenario): String? = if (s.replicaCount >= 2) REPLICAS_APP_JAVA_OPTS else null
+    }
 }
