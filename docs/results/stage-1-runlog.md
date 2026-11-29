@@ -100,7 +100,7 @@
 
 ## 1-43 B1 수요 대 예산 스윕
 
-- 실행: `lab sweep scenarios/b1-sweep.yaml --param traffic.demandToBudget --values 0.5,1,2,5,10` (`b7bd0f9`, `SYNC_WORKERS=16`, 2026-11-29 10:54 ~ 12:01 KST)
+- 실행: `lab sweep scenarios/b1-sweep.yaml --param traffic.demandToBudget --values 0.5,1,2,5,10` (코드 `b7bd0f9`, 시나리오 파일은 아직 커밋 전이던 `scenarios/b1-sweep.yaml`. 같은 내용이 `626ec00`(부모 `b7bd0f9`, 이 파일 하나만 더함, #38)으로 들어갔다. 재현은 `626ec00`에서. `SYNC_WORKERS=16`, 2026-11-29 10:54 ~ 12:01 KST)
 - 결과 디렉터리: `results/b1-sweep-sweep-20261129-105423/`(`sweep.csv`, `sweep.svg`), 지점마다 `results/b1-sweep-2026112*/`
 - 규모: 숙소 5천, 지역 10, 조합 후보 50, 부하 10분. 1-42 실행 4의 메모리(Redis 485MB, mock 3.26GiB)로 보아 1-42 규모로는 높은 비율이 8GB에 들어가지 않아 줄였다.
 - 결과: 다섯 지점 모두 **판정 실패**(종료 코드 1). 실패한 판정은 모두 Q1 하나이고 원인은 `emptyListWithBookable`(3, 10, 15, 13, 26)이다. I1, I2, I4, Q2, Q3은 모든 지점에서 통과했다. `listInclusionTop80`은 모든 지점에서 0.958 이상이다.
@@ -151,7 +151,7 @@
 | --- | --- | --- |
 | I1 | 통과 | 탐색 스레드의 게이트웨이 호출 0건 |
 | I2 | 통과 | S1 1분 구간 최대 588 ≤ 600 |
-| I4 | 통과 | 결제 확인 375건 중 공급사 기록이 없는 것 0건 |
+| I4 | 통과 | `MATCH`·`CHANGED` 375건 중 공급사 기록이 없는 것 0건 |
 | **G1** | **통과** | 공급사 호출 평상시 9.92/s, 버스트 유지 중 9.43/s (변화 4.9%, 5% 이내) |
 
 | 측정값 | 값 |
@@ -165,6 +165,7 @@
 | `listP95Ms` | 426 |
 | `quoteP95Ms` | 1,746 |
 | `selectionFailureRate` | 0.008 |
+| 결제 확인 | 379건: `MATCH` 374, `CHANGED` 1, `SOLD_OUT` 2, `UNVERIFIED` 2(`SUPPLIER_FAILED` 1, `TIMEOUT` 1). `NO_BUDGET` 0 |
 | 저장소 메모리 최댓값 | 267MB |
 
 - 버스트 중 호출이 조금 줄었고(늘지 않음), 리스트 p95가 첫 실행(워커 4개, 9.9ms)보다 크게 올랐다. 로컬 한 대에서 워커 16개의 수집과 버스트 리스트가 CPU를 나눠 쓴 결과로 본다. 해석은 결과 문서에 있다.
