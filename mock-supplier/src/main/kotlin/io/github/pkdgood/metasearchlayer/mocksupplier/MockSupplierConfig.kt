@@ -7,6 +7,7 @@ import io.github.pkdgood.metasearchlayer.core.seed.SeedPricing
 import io.github.pkdgood.metasearchlayer.core.seed.SupplierSeed
 import io.github.pkdgood.metasearchlayer.mocksupplier.engine.ChangingUnitValues
 import io.github.pkdgood.metasearchlayer.mocksupplier.engine.PriceEngine
+import io.github.pkdgood.metasearchlayer.mocksupplier.engine.SalesWindow
 import io.github.pkdgood.metasearchlayer.mocksupplier.profile.ProfileLoader
 import io.github.pkdgood.metasearchlayer.mocksupplier.profile.SupplierProfile
 import org.springframework.boot.context.properties.ConfigurationProperties
@@ -67,6 +68,9 @@ class MockSupplierConfig {
         profiles: List<SupplierProfile>,
         clock: Clock,
     ) = ChangingUnitValues(catalog, pricing, profiles.associate { SupplierId(it.id) to it.changeRatePerHour }, props.changeSkew, clock.millis())
+
+    @Bean
+    fun salesWindow(props: MockSupplierProperties) = SalesWindow(props.days)
 
     @Bean
     fun priceEngine(catalog: SeedCatalog, pricing: SeedPricing, units: ChangingUnitValues) = PriceEngine(catalog, pricing, units)

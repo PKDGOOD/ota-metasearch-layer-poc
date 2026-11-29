@@ -12,6 +12,7 @@ import io.github.pkdgood.metasearchlayer.core.supplier.SupplierOptionRef
 import io.github.pkdgood.metasearchlayer.mocksupplier.SupplierRuntimes
 import io.github.pkdgood.metasearchlayer.mocksupplier.engine.ChangingUnitValues
 import io.github.pkdgood.metasearchlayer.mocksupplier.engine.PriceEngine
+import io.github.pkdgood.metasearchlayer.mocksupplier.engine.SalesWindow
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
@@ -30,13 +31,14 @@ data class TruthChanges(val units: Int, val changes: Int)
 
 /**
  * 정답 조회. 방언과 무관하고 인증이 없다. 정답은 엔진의 이력이며 가격 확인의 고정은 반영되지 않는다.
- * `at`은 과거 시각만 받는다. 지금보다 뒤이면 400.
+ * `at`은 과거 시각만 받는다. 지금보다 뒤이면 400. 판매 기간 밖의 숙박(03 문서 9절)은 판매 불가로 답하고 엔진을 건드리지 않는다.
  */
 @RestController
 class TruthController(
     private val runtimes: SupplierRuntimes,
     private val catalog: SeedCatalog,
     private val engine: PriceEngine,
+    private val window: SalesWindow,
     private val units: ChangingUnitValues,
     private val clock: Clock,
 ) {
@@ -71,6 +73,7 @@ class TruthController(
         if (propertyId != null && !serviceOption.value.startsWith("$propertyId-")) return bad()
         if (roomTypeId != null && !serviceOption.value.startsWith("$roomTypeId-")) return bad()
 
+        if (window.position(stay.checkin, atMs) != SalesWindow.Position.OPEN) return ok(TruthOption(available = false, version = 0))
         val quote = engine.optionQuote(supplierId, catalog.option(serviceOption)!!, RateType(rateType), stay, atMs)
         return ok(TruthOption(quote.available, quote.total, quote.version))
     }
@@ -88,6 +91,7 @@ class TruthController(
         if (atMs > clock.millis()) return bad()
         val stay = stayOf(checkIn, nights, adults, children) ?: return bad()
         val properties = catalog.propertiesInRegion(RegionId(region)).ifEmpty { return bad() }
+        if (window.position(stay.checkin, atMs) != SalesWindow.Position.OPEN) return ok(TruthBookable(emptyList()))
 
         val ids = properties.filter { property ->
             property.suppliers.any { supplierId ->
