@@ -40,7 +40,8 @@ class ListWaitTest(
             mapOf(S1 to caps()),
         props: ListWaitProperties = ListWaitProperties(reflectPollMs = 10),
         queueCapacity: Int = RedisListWait.QUEUE_CAPACITY,
-    ) = ListWaitHarness(redis, properties, capabilities, props, queueCapacity).also { harnesses += it }
+        publishTimeoutMs: Long = RedisListWait.DEFAULT_PUBLISH_TIMEOUT_MS,
+    ) = ListWaitHarness(redis, properties, capabilities, props, queueCapacity, publishTimeoutMs).also { harnesses += it }
 
     private fun ListWaitHarness.get(region: RegionId = this@ListWaitTest.region, extra: String = ""): Pair<List<String>, Long> {
         val started = System.nanoTime()
@@ -319,6 +320,23 @@ class ListWaitTest(
         val outcome = h.impl.await(region, ListWaitHarness.STAY, ListFilter.NONE, java.time.Duration.ofSeconds(5))
 
         assertThat(outcome).isEqualTo(ListWaitOutcome.FILLED)
+    }
+
+    @Test
+    fun `호출 셋이 모두 멈춰도 작업자는 한 번의 허용 시간 안에 끝나고 FAILED다`() {
+        val h = harness(
+            capabilities = mapOf(S1 to caps(250, "A", "B", "C")),
+            props = ListWaitProperties(waitCapMs = 100, fetchTimeoutMs = 200, reflectPollMs = 10),
+            publishTimeoutMs = 100,
+        )
+        h.gateway.reply = { _, _ -> Reply(delayMs = 5000) }
+        val started = System.nanoTime()
+
+        val outcome = h.impl.await(region, ListWaitHarness.STAY, ListFilter.NONE, java.time.Duration.ofSeconds(5))
+
+        // 허용 시간은 200 + 100 + 100 = 400ms. 호출마다 새 시한을 잡으면 1200ms가 걸린다.
+        assertThat(outcome).isEqualTo(ListWaitOutcome.FAILED)
+        assertThat((System.nanoTime() - started) / 1_000_000).isLessThan(800)
     }
 
     private fun observationOf(h: ListWaitHarness, id: io.github.pkdgood.metasearchlayer.core.model.PropertyId) =

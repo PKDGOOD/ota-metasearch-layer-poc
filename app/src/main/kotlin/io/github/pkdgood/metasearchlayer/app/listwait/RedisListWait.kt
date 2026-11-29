@@ -200,9 +200,11 @@ class RedisListWait(
         if (calls.isEmpty()) return ListWaitOutcome.FILLED
 
         val futures = calls.map { call -> CompletableFuture.supplyAsync({ fetch(stay, call) }, callExecutor) }
+        // 호출들은 하나의 마감을 나눠 쓴다. 마감이 지나면 남은 호출은 기다리지 않는다(이미 시작한 호출은 끝까지 간다).
+        val deadline = System.nanoTime() + Duration.ofMillis(props.fetchTimeoutMs + publishTimeoutMs + props.waitCapMs).toNanos()
         val results = futures.map { f ->
             try {
-                f.get(props.fetchTimeoutMs + publishTimeoutMs + props.waitCapMs, TimeUnit.MILLISECONDS)
+                f.get(maxOf(deadline - System.nanoTime(), 0L), TimeUnit.NANOSECONDS)
             } catch (e: Exception) {
                 CallResult.Failed
             }

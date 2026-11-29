@@ -25,6 +25,7 @@ class ListWaitHarness(
     capabilities: Map<SupplierId, Capabilities>,
     val props: ListWaitProperties = ListWaitProperties(reflectPollMs = 10),
     queueCapacity: Int = RedisListWait.QUEUE_CAPACITY,
+    private val publishTimeoutMs: Long = RedisListWait.DEFAULT_PUBLISH_TIMEOUT_MS,
 ) : AutoCloseable {
     private val opened = mutableListOf<RedisListWait>()
     val store = ProjectingStore()
@@ -35,7 +36,7 @@ class ListWaitHarness(
     val fixture = ListFixture(properties, priceStore = store, listWait = listWait, waitCapMs = props.waitCapMs)
     /** 같은 Redis를 쓰는 다른 인스턴스. 인스턴스 ID가 다르다. */
     fun newInstance(queueCapacity: Int = RedisListWait.QUEUE_CAPACITY): RedisListWait =
-        RedisListWait(props, redis, FakeCatalog(properties), gateway, store, store, Clock.systemUTC(), meters, queueCapacity)
+        RedisListWait(props, redis, FakeCatalog(properties), gateway, store, store, Clock.systemUTC(), meters, queueCapacity, publishTimeoutMs)
             .also { opened += it }
 
     fun query(region: RegionId, extra: String = "") = "region=${region.value}&checkin=$CHECKIN&nights=2&adults=2$extra"
