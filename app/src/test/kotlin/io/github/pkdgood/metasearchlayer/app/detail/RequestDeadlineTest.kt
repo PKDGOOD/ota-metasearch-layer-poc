@@ -203,6 +203,38 @@ class RequestDeadlineTest {
     }
 
     @Test
+    fun `실행기가 가득 차 재조회가 곧바로 끝나도 느린 finish가 start의 반환을 막지 않는다`() {
+        val real = MemoryFlightStore()
+        val slowFinish = object : FlightStore by real {
+            override fun finish(key: String, token: String, record: FlightRecord, ttlMs: Long): Boolean {
+                Thread.sleep(1500)
+                return real.finish(key, token, record, ttlMs)
+            }
+        }
+        val executor = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, ArrayBlockingQueue(1))
+        val block = java.util.concurrent.CountDownLatch(1)
+        repeat(2) { executor.execute { block.await() } }
+        val base = MapPriceStore()
+        val props = DetailProperties(waitCapMs = 200, reflectPollMs = 10)
+        val gateway = FakeDetailGateway()
+        val flights = RefetchFlights(
+            slowFinish,
+            Refetcher(gateway, ApplyingPublisher(base), base, props, executor, EmptyPiggybackQueue, SimpleMeterRegistry()),
+            props, fixedClock(),
+        )
+
+        val begin = System.nanoTime()
+        val flight = flights.start(s1, p, query, io.github.pkdgood.metasearchlayer.core.model.BudgetClass.DETAIL)
+        val startMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - begin)
+        block.countDown()
+        executor.shutdown()
+        flights.close()
+
+        assertThat(startMs).isLessThan(300)
+        assertThat(flight.joined).isFalse()
+    }
+
+    @Test
     fun `두 번째 읽기가 늦으면 첫 읽기 값으로 응답한다`() {
         val rig = Rig(slowSecondReadMs = 2000)
 

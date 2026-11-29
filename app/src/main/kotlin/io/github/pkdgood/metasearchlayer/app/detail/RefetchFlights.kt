@@ -10,6 +10,7 @@ import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
@@ -41,6 +42,8 @@ class RefetchFlights(
         Thread(r, "detail-flight-renew").apply { isDaemon = true }
     }
 
+    private val closer: ExecutorService = Executors.newThreadPerTaskExecutor(Thread.ofVirtual().name("detail-flight-finish-", 0).factory())
+
     /**
      * 이 인스턴스의 진행 중 재조회. [done]은 호출과 발행이 모두 끝난 결과이고, [early]는 요금 유형 하나가 `NoBudget`을 받았을 때
      * 기다리는 요청에 곧바로 돌려줄 "이른 결과"다(09 문서 4절). 둘 중 먼저 끝난 것이 기다리는 쪽의 결과다.
@@ -61,7 +64,13 @@ class RefetchFlights(
         }
         return when (record?.state) {
             null -> null
-            FlightState.RUNNING -> remoteJoin(key)
+            FlightState.RUNNING ->
+                // 이른 결과(NO_BUDGET)가 이미 적혀 있으면 다시 읽지 않고 읽은 결과로 돌아온다
+                if (record.reason == RefetchOutcome.NO_BUDGET) {
+                    Flight(joined = true) { RefetchResult(RefetchOutcome.NO_BUDGET, called = false) }
+                } else {
+                    remoteJoin(key)
+                }
             // 이미 읽은 결과를 들고 간다. 다시 읽다가 TTL이 지나면 본 결과가 FAILED로 바뀐다.
             else -> Flight(joined = true) { resultOf(record) }
         }
@@ -114,7 +123,8 @@ class RefetchFlights(
                 renew(key, token, RefetchOutcome.NO_BUDGET)
             }
         }
-        refetcher.start(supplierId, propertyId, stay, budgetClass, guard, onNoBudget).whenComplete { result, error ->
+        // 정리(키 갱신)는 별도 실행기에서 한다. 이미 끝난 future여도 느린 Redis가 요청의 시작 단계 반환을 막지 않게 한다.
+        refetcher.start(supplierId, propertyId, stay, budgetClass, guard, onNoBudget).whenCompleteAsync({ result, error ->
             val outcome = result ?: RefetchResult(RefetchOutcome.FAILED, called = true)
             try {
                 ended.set(true)
@@ -125,7 +135,7 @@ class RefetchFlights(
                 running.done.complete(outcome)
             }
             if (error != null) log.warn("[detail] 재조회 비정상 종료: key={} error={}", key, error.toString())
-        }
+        }, closer)
         return Flight(joined = false) { deadline -> wait(running, deadline, called = true) }
     }
 
@@ -219,5 +229,6 @@ class RefetchFlights(
 
     override fun close() {
         renewer.shutdownNow()
+        closer.shutdown()
     }
 }
