@@ -398,17 +398,6 @@ demandToBudget = listRps × 한 사용자의 계산선 호출 ÷ Σ 공급사의
 
 **규모.** 로컬 Docker 메모리는 8GB다. 1단계에서 숙소 2만(지역 40, 조합 후보 200)으로 수요 대 예산 비율 0.31일 때 Redis 485MB, mock 3.26GiB였고(`docs/results/stage-1-runlog.md` 1-42 실행 4), 숙소 5천(지역 10, 조합 후보 50)으로 비율 13.4일 때 Redis 279MB였다(1-45). 저장소 크기는 수집 대상인 (지역, 조합) 수 × 지역의 숙소 수에 비례하고, 비율이 높을수록 조회되는 조합이 늘어난다. 그래서 2단계 실험은 1-45의 규모를 기본으로 한다: 숙소 5천, 지역 10(지역당 500. S1의 묶음 250으로 나누어떨어진다, 07 문서 13절), 조합 후보 50, `storeMemoryCapMb` 512. 2-25의 스윕은 비율 10(X3의 최소선)까지만 돈다. 설계 B1의 "0.5 ~ 100"은 로컬에서 재지 않고, 결과 문서에 적는다. 규모를 줄인 결과는 추세만 유효하다(AS-15).
 
-### 4.4 3단계에서 더하는 필드 (작업 3-1, 3-11)
-
-| 필드 | 기본 | 넘기는 곳 | 검증 (어기면 종료 코드 2) |
-| --- | --- | --- | --- |
-| `replicas` | 1 | `docker compose up --scale app=<값>` (5절) | 1 이상의 정수. 0, 음수, 소수(1.5)는 오류 |
-| `assert`의 `I3` | - | - | `faults`에 장애 공급사가 없거나(6.6) 다른 공급사가 하나도 없으면 오류 |
-
-- `replicas`가 없으면 1이라 1단계와 2단계의 설정 파일은 그대로 읽힌다. 레플리카가 1이어도 부하는 `app-lb`를 거친다(1대와 3대의 경로를 같게).
-- `lab sweep … --param replicas --values 1,3`이 돈다(8절은 최상위 키도 바꾼다).
-- 실험 설정은 `scenarios/l1-replicas.yaml`(L1), `scenarios/f1-largest-outage.yaml`, `scenarios/f2-slow-death.yaml`(F1, F2)다. 값은 10 문서 5절의 표와 같다.
-
 ### 4.2 2단계 실험의 설정 예
 
 공통 바탕(`scenarios/stage2-base.yaml`). 아래 실험은 이 파일에서 바뀌는 것만 적는다.
@@ -472,6 +461,17 @@ assert: [I1, I2, I4, Q1, Q2, Q3, U1, U2, U4]
 - L5에서 S2의 `limitPermits`를 5로 낮추면, 앱은 실효 한도 10의 `ratePerSec` 7(04 문서 1절)로 보내므로 mock이 차단한다. 차단을 받은 앱이 실효 한도를 반으로 낮추고 회복하는 동안 다시 차단되지 않는지가 NFR-4의 "하락 1회당 최대 1회"다.
 - D3의 1,000명은 각자 `X-Client-Id`가 달라 클라이언트별 재조회 상한(09 문서 5절)에 걸리지 않는다. 재조회를 1회로 묶는 것은 합치기(09 문서 4절)와 재조회 기준(바뀌었을 확률)이다.
 
+### 4.4 3단계에서 더하는 필드 (작업 3-1, 3-11)
+
+| 필드 | 기본 | 넘기는 곳 | 검증 (어기면 종료 코드 2) |
+| --- | --- | --- | --- |
+| `replicas` | 1 | `docker compose up --scale app=<값>` (5절) | 1 이상의 정수. 0, 음수, 소수(1.5)는 오류 |
+| `assert`의 `I3` | - | - | `faults`에 장애 공급사가 없거나(6.6) 다른 공급사가 하나도 없으면 오류 |
+
+- `replicas`가 없으면 1이라 1단계와 2단계의 설정 파일은 그대로 읽힌다. 레플리카가 1이어도 부하는 `app-lb`를 거친다(1대와 3대의 경로를 같게).
+- `lab sweep … --param replicas --values 1,3`이 돈다(8절은 최상위 키도 바꾼다).
+- 실험 설정은 `scenarios/l1-replicas.yaml`(L1), `scenarios/f1-largest-outage.yaml`, `scenarios/f2-slow-death.yaml`(F1, F2)다. 값은 10 문서 5절의 표와 같다.
+
 ## 5. `lab run <설정 파일>`
 
 1. 설정을 읽고 검증한다.
@@ -513,7 +513,7 @@ results/<name>-<yyyyMMdd-HHmmss>/
 
 | 단계 | 바뀌는 것 |
 | --- | --- |
-| 2 | `docker compose up -d --build --scale app=<replicas> redis kafka prometheus mock-supplier app app-lb`. `replicas`가 2 이상이면 환경 변수 `APP_JAVA_OPTS=-Xmx1g`를 넘긴다(앱 셋, mock 3GB, Kafka, Redis가 로컬 Docker 8GB에 들어가야 한다). 1이면 넘기지 않아 2단계와 같다 |
+| 2 | `docker compose up -d --build --scale app=<replicas> redis kafka prometheus mock-supplier app app-lb`. `replicas`가 2 이상이면 환경 변수 `APP_JAVA_OPTS=-Xmx1g`를 넘긴다(앱 셋, mock 3GB, Kafka, Redis가 로컬 Docker 8GB에 들어가야 한다). 1이면 넘기지 않아 2단계와 같다(비면 compose가 `app.Dockerfile`의 기본값 `-Xms256m -Xmx768m`을 쓴다) |
 | 3 | `replicas`가 2 이상이면 건강 확인에 하나를 더한다: Prometheus의 `count(up{job="app"} == 1)`이 `replicas`와 같다. 최대 2분은 그대로. 1이면 앱 주소가 건강한 것으로 충분하다(2단계와 같다) |
 | 7 | 지표에 6.6의 값을 더한다(`replicasObserved`, `grantedByInstance`, `scorerHolders`, I3의 구간 값) |
 | 8 | 6.6의 판정과 `summary.json`의 새 값(7절) |
