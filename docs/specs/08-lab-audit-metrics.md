@@ -139,7 +139,7 @@ data class QuoteRecord(           // 1단계 필드는 그대로
 | `metasearchlayer_list_scanned` | histogram | - | 리스트 요청 하나가 살펴본 숙소 수 |
 | `metasearchlayer_quote_total` | counter | `sid`, `result`, `reason` | 결제 확인 |
 | `metasearchlayer_quote_seconds` | histogram | `sid` | 결제 확인 응답 시간 |
-| `metasearchlayer_store_memory_bytes` | gauge | - | Redis `used_memory`. 10초마다 읽는다 |
+| `metasearchlayer_store_memory_bytes` | gauge | - | Redis `used_memory`. `metasearchlayer.store.memory-poll-interval-ms`(기본 10000)마다 읽는다 |
 | `metasearchlayer_adapter_unmapped_total` | counter | `sid` | 서비스 쪽 ID로 바꾸지 못해 버린 항목 |
 | `metasearchlayer_audit_publish_failed_total` | counter | `type` | 대조용 기록 발행 실패 |
 
@@ -247,6 +247,7 @@ k6의 요약은 `--summary-export`로 파일에 남긴다.
 | `SCROLL_DIST` | `geometric`(1단계) \| `fixed`(모든 사용자가 `SCROLL_MEAN` 페이지) | `geometric` |
 | `DETAIL_ONLY_RPS`, `DETAIL_ONLY_USERS` | 리스트 없이 상세만 여는 흐름의 초당 도착 수, 또는 동시 사용자 수. 둘 중 하나만 | 0 |
 | `DETAIL_ONLY_SHAPE` | 그 흐름의 도착 모양. `SHAPE`와 같은 형식. `DETAIL_ONLY_RPS`일 때만 | `constant` |
+| `SUB_REGION_MAX` | 필터의 `subRegion`을 `<지역>-s01` ~ `<지역>-s<SUB_REGION_MAX>`에서 고른다. 스크립트는 지역별 하위 지역 수를 모르므로, 모든 지역에 있는 `s01`만 쓰는 1이 기본이다. 없는 하위 지역을 보내면 400이다(06 문서 1.1) | 1 |
 | `DETAIL_ONLY_TARGET` | `spread`(숙소와 조합을 편중에 따라) \| `hot`(숙소 `p000000`과 조합 후보의 첫째 하나) | `spread` |
 
 **k6 시나리오 셋.**
@@ -262,7 +263,7 @@ k6의 요약은 `--summary-export`로 파일에 남긴다.
 **`browse` 사용자 한 명의 흐름 (2단계).** 1단계의 1, 2, 4는 그대로이고 아래가 더해진다.
 
 1. 지역과 조합을 고른다(1단계).
-2. 리스트를 넘긴다(1단계). 페이지 수는 `SCROLL_DIST`대로 뽑는다. 둘째 페이지부터 넘어가기 전마다 `FILTER_CHANGE_RATIO`의 확률로 필터를 새로 뽑고 커서를 버려 첫 페이지부터 다시 부른다. 필터는 `stars`(1 ~ 5 중 하나 이상을 고른 부분집합)와 `minReview`(3.0, 3.5, 4.0, 4.5 중 하나) 중 하나 또는 둘이다. 다시 부른 첫 페이지도 뽑은 페이지 수에 든다. `subRegion`은 쓰지 않는다(11절). 받은 항목마다 받은 때(k6 시계)를 같이 적어 둔다.
+2. 리스트를 넘긴다(1단계). 페이지 수는 `SCROLL_DIST`대로 뽑는다. 둘째 페이지부터 넘어가기 전마다 `FILTER_CHANGE_RATIO`의 확률로 필터를 새로 뽑고 커서를 버려 첫 페이지부터 다시 부른다. 필터는 `stars`(1 ~ 5 중 하나 이상을 고른 부분집합)와 `minReview`(3.0, 3.5, 4.0, 4.5 중 하나), `subRegion`(`SUB_REGION_MAX` 안에서 하나) 중 비지 않은 부분집합을 고르게 뽑는다. 다시 부른 첫 페이지도 뽑은 페이지 수에 든다. 받은 항목마다 받은 때(k6 시계)를 같이 적어 둔다.
 3. `DETAIL_RATIO`가 0이면 1단계의 결제 확인 흐름(3)을 그대로 한다. 끝.
 4. `DETAIL_RATIO`의 확률로 본 항목 중 하나를 고르게 골라 1 ~ 5초 쉰 뒤 상세를 부른다. 화면 ID(16자 무작위)를 새로 만들어 `X-Debug-Screen`에, 그 항목의 `price`와 경과 밀리초를 `X-Debug-Listed`에 붙인다(1.1).
 5. 머무는 시간 `D`를 뽑는다. `REPOLL`마다(남은 시간이 그보다 짧으면 남은 시간만큼 쉬고 끝) 같은 화면 ID로 상세를 다시 부른다. `X-Debug-Listed`는 붙이지 않는다. 마지막 응답을 화면 값으로 둔다.
@@ -860,7 +861,7 @@ N1 (NFR-1, 설계 3.2). 항목은 넷이다:
 | K3 | 상세 응답에서 객실 고르기 | 팔 수 있는 옵션 중 가장 싼 것. 같으면 `supplierId`, `optionId` 순. 옵션이 없으면 null |
 | K4 | `refreshed`에서 다시 고르기 | 같은 `roomTypeId`가 있으면 그 객실의 가장 싼 옵션, 없으면 전체에서 가장 싼 옵션 |
 | K5 | 서버 간 조회의 숙소 뽑기 | 20개, 중복 없음, 모두 `[0, PROPERTIES)`의 `p` + 6자리 |
-| K6 | 필터 뽑기 1만 번 | `stars`는 1 ~ 5의 비지 않은 부분집합, `minReview`는 네 값 중 하나. 06 문서 1.1의 범위 안 |
+| K6 | 필터 뽑기 1만 번 | 항목 셋(`stars`, `minReview`, `subRegion`) 중 비지 않은 부분집합. `stars`는 1 ~ 5의 비지 않은 부분집합, `minReview`는 네 값 중 하나, `subRegion`은 `<지역>-s01` ~ `-s<SUB_REGION_MAX>`. 06 문서 1.1의 범위 안 |
 | K7 | `PARTNER_RATIO` 0.8, `LIST_RPS` 2, `SCROLL_MEAN` 3 | `partner` 시나리오의 도착 수 24 |
 | K8 | 스텁 서버(`load/stub-server.mjs`에 상세, 서버 간 조회, `refreshed`를 더함)로 1분 실행 | 세 시나리오가 모두 돌고 오류 0 (작업 2-23의 "로컬 1분 실행") |
 
@@ -898,4 +899,4 @@ N1 (NFR-1, 설계 3.2). 항목은 넷이다:
 
 | 항목 | 왜 | 권하는 것 |
 | --- | --- | --- |
-| 부하 스크립트의 `subRegion` 필터 | 01 문서의 `subRegionId`가 정해지지 않아 스크립트가 하위 지역 ID를 만들 수 없다(06 문서 1.1) | 01이 정해지면 3.1의 필터 뽑기에 더함 |
+| (없음) | 부하 스크립트의 `subRegion` 필터는 01 문서의 `subRegionId`가 정해져 3.1에 더했다(`SUB_REGION_MAX`) | - |
