@@ -11,8 +11,10 @@ export const CARD_METRICS = [
   ['quoteP95Ms', '결제 확인 p95(ms)', 'ms'],
 ];
 
-export function isSweepDir(name) {
-  return /-sweep-/.test(name);
+// index.json의 files[dir]에 적힌 파일로 결과 종류를 정한다. 디렉터리 이름은 보지 않는다.
+export function runKinds(files, name) {
+  const has = (files && files[name]) || [];
+  return { summary: has.includes('summary.json'), sweep: has.includes('sweep.csv') };
 }
 
 // 값이 null이거나 없으면 "-".
@@ -75,7 +77,7 @@ export async function chooseSource(fetchJson) {
   for (const [base, isSample] of [['results', false], ['sample-results', true]]) {
     try {
       const index = await fetchJson(`${base}/index.json`);
-      if (index && Array.isArray(index.runs) && index.runs.length > 0) return { base, isSample, runs: index.runs };
+      if (index && Array.isArray(index.runs) && index.runs.length > 0) return { base, isSample, runs: index.runs, files: index.files || {} };
     } catch { /* 다음 후보 */ }
   }
   return null;

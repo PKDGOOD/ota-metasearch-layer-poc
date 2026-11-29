@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { summaryCard, formatValue, passLabel, parseCsv, formatCell, chooseSource, isSweepDir } from '../public/results-logic.js';
+import { summaryCard, formatValue, passLabel, parseCsv, formatCell, chooseSource, runKinds } from '../public/results-logic.js';
 
 const sample = (p) => readFileSync(new URL(`../sample-results/${p}`, import.meta.url), 'utf8');
 
@@ -53,23 +53,26 @@ test('빈 CSV는 빈 표', () => {
   assert.deepEqual(parseCsv(''), { header: [], rows: [] });
 });
 
-test('스윕 디렉터리는 이름으로 가린다', () => {
-  assert.equal(isSweepDir('b1-sweep-sweep-2026'), true);
-  assert.equal(isSweepDir('relaxed-2026'), false);
+test('결과 종류는 디렉터리 이름이 아니라 들어 있는 파일로 정한다', () => {
+  const files = { 'b1-sweep-20260101': ['summary.json'], 'plain-1': ['sweep.csv'], both: ['summary.json', 'sweep.csv'] };
+  assert.deepEqual(runKinds(files, 'b1-sweep-20260101'), { summary: true, sweep: false });
+  assert.deepEqual(runKinds(files, 'plain-1'), { summary: false, sweep: true });
+  assert.deepEqual(runKinds(files, 'both'), { summary: true, sweep: true });
+  assert.deepEqual(runKinds(undefined, 'x'), { summary: false, sweep: false });
 });
 
 test('results가 비면 sample-results를 쓰고 둘 다 없으면 null', async () => {
   const fake = (table) => async (url) => { if (!(url in table)) throw new Error('404'); return table[url]; };
-  assert.deepEqual(await chooseSource(fake({ 'results/index.json': { runs: ['a'] } })), { base: 'results', isSample: false, runs: ['a'] });
+  assert.deepEqual(await chooseSource(fake({ 'results/index.json': { runs: ['a'] } })), { base: 'results', isSample: false, runs: ['a'], files: {} });
   assert.deepEqual(
     await chooseSource(fake({ 'results/index.json': { runs: [] }, 'sample-results/index.json': { runs: ['s'] } })),
-    { base: 'sample-results', isSample: true, runs: ['s'] },
+    { base: 'sample-results', isSample: true, runs: ['s'], files: {} },
   );
   assert.equal(await chooseSource(fake({})), null);
 });
 
 test('예시 결과의 index.json이 실제 디렉터리를 가리킨다', () => {
-  const { runs } = JSON.parse(sample('index.json'));
+  const { runs, files } = JSON.parse(sample('index.json'));
   assert.equal(runs.length, 3);
-  for (const r of runs) assert.ok(sample(isSweepDir(r) ? `${r}/sweep.csv` : `${r}/summary.json`).length > 0);
+  for (const r of runs) for (const f of files[r]) assert.ok(sample(`${r}/${f}`).length > 0);
 });

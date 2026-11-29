@@ -1,5 +1,5 @@
 // 실험 결과 화면(demo-design 3절). results/index.json의 실행 목록을 읽어 카드, 표, 그래프로 보인다.
-import { isSweepDir, summaryCard, parseCsv, formatCell, chooseSource } from './results-logic.js';
+import { runKinds, summaryCard, parseCsv, formatCell, chooseSource } from './results-logic.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -30,13 +30,16 @@ function sweepHtml(base, dirName, csvText) {
     <div class="scroll"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div></section>`;
 }
 
-async function loadRun(base, name) {
-  if (isSweepDir(name)) {
+async function loadRun(base, name, files) {
+  const kinds = runKinds(files, name);
+  let out = '';
+  if (kinds.summary) out += cardHtml(summaryCard(name, await fetchJson(`${base}/${name}/summary.json`)));
+  if (kinds.sweep) {
     const res = await fetch(`${base}/${name}/sweep.csv`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return sweepHtml(base, name, await res.text());
+    out += sweepHtml(base, name, await res.text());
   }
-  return cardHtml(summaryCard(name, await fetchJson(`${base}/${name}/summary.json`)));
+  return out;
 }
 
 export function renderResults(root) {
@@ -50,7 +53,7 @@ export function renderResults(root) {
       return;
     }
     const note = source.isSample ? '<p class="hint">저장소에 담긴 예시 결과(1단계)입니다. <code>results/</code>가 비어 있을 때 보입니다.</p>' : '';
-    const parts = await Promise.all(source.runs.map((n) => loadRun(source.base, n).catch(() => `<p class="error">${esc(n)}을 읽지 못했습니다.</p>`)));
+    const parts = await Promise.all(source.runs.map((n) => loadRun(source.base, n, source.files).catch(() => `<p class="error">${esc(n)}을 읽지 못했습니다.</p>`)));
     if (closed) return;
     root.innerHTML = `<h2>실험 결과</h2>${note}${parts.join('')}`;
   })();
