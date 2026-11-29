@@ -42,7 +42,12 @@ class PiggybackTest {
         rateTypes: List<String> = listOf("A"),
         batchSize: Int = 250,
         piggybackMax: Int = 49,
-    ) = RefetchFixture(rateTypes = rateTypes, batchSize = batchSize, piggybackMax = piggybackMax, piggyback = queue).also { f ->
+        executor: java.util.concurrent.Executor = java.util.concurrent.ThreadPoolExecutor(
+            8, 8, 0, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.ArrayBlockingQueue(64),
+        ),
+    ) = RefetchFixture(
+        rateTypes = rateTypes, batchSize = batchSize, piggybackMax = piggybackMax, piggyback = queue, executor = executor,
+    ).also { f ->
         f.seed(*rateTypes.map { f.stored(s1, it, 150_000, stale) }.toTypedArray())
     }
 
@@ -168,5 +173,22 @@ class PiggybackTest {
 
         assertThat(f.gateway.calls.single().request.propertyIds).containsExactly(f.p)
         assertThat(f.refetchOf(view, s1)).isEqualTo(RefetchOutcome.REFRESHED)
+    }
+
+    @Test
+    fun `요금 유형 B의 제출이 거절되면 A가 Ok여도 꺼낸 숙소를 모두 되돌린다`() {
+        val executor = java.util.concurrent.ThreadPoolExecutor(1, 1, 0, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.ArrayBlockingQueue(1))
+        val block = java.util.concurrent.CountDownLatch(1)
+        executor.execute { block.await() }
+        val queue = FakePiggybackQueue(others.take(10))
+        val f = fixture(queue, rateTypes = listOf("A", "B"), executor = executor)
+
+        val view = f.detail()
+        block.countDown()
+
+        assertThat(f.refetchOf(view, s1)).isEqualTo(RefetchOutcome.FAILED)
+        assertThat(eventually { queue.givenBack.size == 1 && queue.givenBack[0].size == 10 }).isTrue()
+        assertThat(f.gateway.calls.map { it.request.rateType.value }).containsExactly("A")
+        executor.shutdown()
     }
 }

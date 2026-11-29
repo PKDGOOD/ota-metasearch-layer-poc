@@ -63,7 +63,8 @@ class Refetcher(
         } catch (e: RejectedExecutionException) {
             // 제출 하나라도 거절되면 기다리지 않고 FAILED다. 이미 받은 호출은 끝까지 가서 관측을 발행한다.
             log.warn("[detail] 재조회 실행기가 가득 참: sid={} propertyId={}", supplierId.value, propertyId.value)
-            allOf(calls).thenAccept { giveBackIfNotAllRefreshed(supplierId, stay, extras, calls.map { it.join() }) }
+            // 거절된 요금 유형은 수집되지 않았으므로 받아들인 호출이 성공해도 꺼낸 숙소를 모두 되돌린다
+            allOf(calls).thenAccept { giveBack(supplierId, stay, extras) }
             return CompletableFuture.completedFuture(RefetchResult(RefetchOutcome.FAILED, called = reached.get()))
         }
         return allOf(calls).thenApply {
@@ -94,8 +95,13 @@ class Refetcher(
 
     /** 요금 유형 중 하나라도 `Ok`로 끝나지 않았으면 꺼낸 숙소를 모두 되돌린다. 모두 `Ok`면 다음 일정 계산이 마감을 정한다. */
     private fun giveBackIfNotAllRefreshed(supplierId: SupplierId, stay: StayQuery, extras: Extras, results: List<RefetchResult>) {
+        if (results.all { it.outcome == RefetchOutcome.REFRESHED }) return
+        giveBack(supplierId, stay, extras)
+    }
+
+    private fun giveBack(supplierId: SupplierId, stay: StayQuery, extras: Extras) {
         val taken = extras.takenOrEmpty()
-        if (taken.isEmpty() || results.all { it.outcome == RefetchOutcome.REFRESHED }) return
+        if (taken.isEmpty()) return
         try {
             piggyback.giveBack(supplierId, stay, taken)
         } catch (e: RuntimeException) {
