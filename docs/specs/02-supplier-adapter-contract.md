@@ -106,7 +106,7 @@ enum class FailureKind { TIMEOUT, CONNECT, SERVER_ERROR, MALFORMED, AUTH, OTHER 
 **2단계: `Blocked.until`을 채우는 방법.** 위 순서로 정한다.
 
 1. 공급사가 응답에 풀리는 시각이나 남은 시간을 알려 주면 그 값.
-2. 알려 주지 않지만 방언 문서에 차단 시간이 정해져 있으면 `요청을 보내기 직전의 시각 + 그 시간`. 방언 B가 여기에 해당한다(03 문서 8절). 차단 중에 받은 응답이면 실제보다 늦게 잡히지만, 늦게 잡는 쪽은 한도를 넘지 않는다.
+2. 알려 주지 않지만 방언 문서에 차단 시간이 정해져 있으면 `응답을 받은 시각 + 그 시간`. 방언 B가 여기에 해당한다(03 문서 8절). 공급사는 요청을 처리하는 때에 차단을 시작하고, 그 시각은 요청을 보낸 시각보다 늦고 응답을 받은 시각보다 이르다. 요청을 보낸 시각으로 계산하면 공급사의 차단이 끝나기 전에 예산이 풀려 다시 차단되고 차단 시간을 한 번 더 잃는다. 그래서 늦게 잡는 쪽인 응답을 받은 시각을 쓴다. 차단 중에 받은 응답이면 실제보다 더 늦게 잡히지만, 늦게 잡는 쪽은 한도를 넘지 않는다. 응답 시각은 관측의 `requestedAt`(A8)과 다른 값이다.
 3. 둘 다 없으면 null. 예산이 기본 차단 시간을 쓴다(04 문서 3.3절).
 
 ## 어댑터가 지켜야 할 것
@@ -236,7 +236,7 @@ C2에서 방언이 어느 쪽인지는 상속하는 쪽이 `soldOutIsExplicit`�
 | BB1 | 요청이 보내는 것 | `GET /b/{sid}/availability`, 쿼리 `hotel`, `arrival`, `departure = arrival + nights`, `adults`, `children`, 헤더 `X-Api-Key` |
 | BB2 | `amount "167273.00"`, `tax "16727.00"` | `totalMinor = 184000` |
 | BB3 | `amount "100.50"`(최소 단위로 떨어지지 않음), `currency "USD"` | 각각 `Failed(MALFORMED)` |
-| BB4 | `RATE_LIMIT_EXCEEDED` | `Blocked(until = 요청 직전 시각 + blockFor)`. 고정 시계로 확인 |
+| BB4 | `RATE_LIMIT_EXCEEDED` | `Blocked(until = 응답을 받은 시각 + blockFor)`. 고정 시계를 요청과 응답 사이에 앞으로 돌려, `until`이 요청 직전 시각 + `blockFor`가 아니라 응답 시각 + `blockFor`임을 확인 |
 | BB5 | `INVALID_PARAMETER`, 모르는 `code`, `status` 없음 | `Failed(OTHER)`, `Failed(MALFORMED)`, `Failed(MALFORMED)` |
 | BB6 | 가격 확인에서 숙소가 응답에 없음(`"hotels": []`) | `Ok`, `SOLD_OUT`, `validUntil` null |
 | BB7 | 가격 확인 한 번 | 스텁이 받은 요청이 한 번 (A11) |
