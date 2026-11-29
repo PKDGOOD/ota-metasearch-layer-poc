@@ -138,6 +138,7 @@ services:
       prometheus: { condition: service_started }
     volumes:
       - ../demo/public:/usr/share/nginx/html:ro
-      - ../results:/usr/share/nginx/html/results:ro
-      - ../demo/sample-results:/usr/share/nginx/html/sample-results:ro
+      # 웹 루트(읽기 전용)의 안쪽에 또 붙이면 컨테이너가 뜨지 않는다. 밖에 붙이고 nginx가 경로로 잇는다.
+      - ../results:/usr/share/nginx/results:ro
+      - ../demo/sample-results:/usr/share/nginx/sample-results:ro
       - ./demo/nginx.conf:/etc/nginx/conf.d/default.conf:ro

@@ -2,7 +2,7 @@
 # up.sh, measure.sh, down.sh 공통. source해서 쓴다. 설계: docs/deploy-design.md 13절.
 set -euo pipefail
 
-PROJECT_TAG=ota-metasearch-poc
+PROJECT_TAG=metasearch-layer
 DRY_RUN=${DRY_RUN:-0}
 REGION=${AWS_REGION:-${AWS_DEFAULT_REGION:-}}
 if [ -z "$REGION" ] && [ "$DRY_RUN" = 1 ]; then REGION=dry-run-region; fi
