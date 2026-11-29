@@ -1,4 +1,5 @@
 import { buildQuery } from './api.js';
+import { fakeName, fakeProperty, photoUri } from './fake-logic.js';
 import { ageText, formatPrice } from './list-logic.js';
 import { createChangeTracker, createPoller, flattenOptions, listedDiff, optionKey, refetchBadge, secondsUntil, selectionParams } from './detail-logic.js';
 
@@ -41,9 +42,16 @@ export function renderDetail(root, { api, propertyId, params }) {
 
   root.innerHTML = `
     <p><a href="javascript:history.back()">&larr; 뒤로</a></p>
-    <div class="detail-head"><h2 id="title">${esc(propertyId)}</h2><span class="status" id="meta"></span></div>
-    <p class="status" id="note"></p>
-    <div id="suppliers"><p class="hint">불러오는 중</p></div>`;
+    <div class="detail">
+      <div class="detail-photo"><img alt="" src="${photoUri(propertyId)}"></div>
+      <div class="detail-side">
+        <p class="chips"><span class="chip">${esc(fakeProperty(propertyId).type)}</span></p>
+        <div class="detail-head"><h2 id="title">${esc(fakeName(propertyId))} <small>${esc(propertyId)}</small></h2></div>
+        <p class="status" id="meta"></p>
+        <p class="status" id="note"></p>
+        <div id="suppliers"><p class="hint">불러오는 중</p></div>
+      </div>
+    </div>`;
   const $ = (id) => root.querySelector(id);
 
   function renderMeta() {
@@ -69,7 +77,7 @@ export function renderDetail(root, { api, propertyId, params }) {
       elapsedMs = res.elapsedMs;
       detail = res.data;
       const { changed, traces } = tracker.update(detail);
-      $('#title').innerHTML = `${esc(detail.name)} <small>★${esc(detail.starRating)} · ${esc(detail.reviewScore)}</small>`;
+      $('#title').innerHTML = `${esc(fakeName(propertyId))} <small>${esc(propertyId)}</small><span class="chips"><span class="chip">★${esc(detail.starRating)}</span><span class="chip">평점 ${esc(detail.reviewScore)}</span></span>`;
       $('#suppliers').innerHTML = suppliersHtml(detail, { changed, traces });
     } catch (e) {
       if (closed) return;
@@ -84,7 +92,7 @@ export function renderDetail(root, { api, propertyId, params }) {
     const key = e.target.dataset && e.target.dataset.select;
     if (!key || !detail) return;
     const option = flattenOptions(detail).find((o) => o.key === key);
-    if (option) location.hash = `#/checkout?${buildQuery(selectionParams(stay, option, detail.name))}`;
+    if (option) location.hash = `#/checkout?${buildQuery(selectionParams(stay, option, fakeName(propertyId)))}`;
   });
 
   const poller = createPoller({ fetchOnce, onSchedule: (at) => { nextAt = at; if (!closed) renderMeta(); } });

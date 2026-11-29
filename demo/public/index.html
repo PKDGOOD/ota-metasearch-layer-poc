@@ -7,9 +7,17 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header><a href="#/">metasearch-layer 데모</a> <a class="nav" href="#/results">실험 결과</a></header>
+  <header class="top">
+    <div class="top-row">
+      <a class="wordmark" href="#/">METASEARCH<br>LAYER DEMO</a>
+      <nav class="menu"><a href="#/">숙소</a><a href="#/results">실험 결과</a></nav>
+      <span class="top-note">실험용 가상 데이터</span>
+    </div>
+    <a class="searchbar" href="#/"><b>어디로 떠나시나요?</b><span>지역 · 체크인 · 박수 · 인원</span><i>검색</i></a>
+  </header>
   <main id="view"></main>
   <footer id="meter" hidden></footer>
+  <footer class="notice">모든 숙소, 지역, 가격, 사진은 실험용 가상 데이터입니다.</footer>
   <script type="module" src="app.js"></script>
 </body>
 </html>

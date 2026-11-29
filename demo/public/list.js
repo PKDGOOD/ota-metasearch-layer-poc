@@ -1,5 +1,6 @@
 import { buildQuery } from './api.js';
 import { STAY_KEYS } from './search.js';
+import { fakeName, fakeProperty, fakeRegionName, fakeSubRegionName, photoUri } from './fake-logic.js';
 import { createListLoader, filterParams, ageText, formatPrice, firstPageNote, EMPTY_NOTICE } from './list-logic.js';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -16,10 +17,12 @@ export function renderList(root, { api, params }) {
   const detailQuery = buildQuery({ checkin: stay.checkin, nights: stay.nights, adults: stay.adults, children: stay.children });
 
   root.innerHTML = `
-    <p><a href="#/">&larr; 검색</a> <strong>${esc(stay.region || '')}</strong> ${esc(stay.checkin || '')} · ${esc(stay.nights || '')}박 · 성인 ${esc(stay.adults || '')} · 어린이 ${esc(stay.children || 0)}</p>
+    <div class="list-head"><a href="#/">&larr; 검색</a>
+      <h2>${esc(fakeRegionName(stay.region || ''))} <small>${esc(stay.region || '')}</small></h2>
+      <p class="hint">${esc(stay.checkin || '')} · ${esc(stay.nights || '')}박 · 성인 ${esc(stay.adults || '')} · 어린이 ${esc(stay.children || 0)}</p></div>
     <div class="filters" id="filters"></div>
     <p class="status" id="status"></p>
-    <div id="cards"></div>
+    <div id="cards" class="grid"></div>
     <div id="sentinel"></div>`;
   const $ = (id) => root.querySelector(id);
   const cardsEl = $('#cards');
@@ -34,10 +37,14 @@ export function renderList(root, { api, params }) {
 
   function cardHtml(item) {
     const p = item.price;
-    return `<a class="card" href="#/property/${encodeURIComponent(item.propertyId)}?${detailQuery}&listed=${encodeURIComponent(`${p.supplierId}:${p.totalMinor}`)}">
-      <div><div>${esc(item.name)}</div><div class="meta">★${esc(item.starRating)} · ${esc(item.reviewScore)}</div></div>
-      <div class="price"><div>${esc(p.supplierId)} ${formatPrice(p.totalMinor, p.currency)}</div>
-        <div class="confirmed" data-confirmed="${Number(p.confirmedAtMs)}">확인 ${ageText(Date.now(), Number(p.confirmedAtMs))}</div></div>
+    const fake = fakeProperty(item.propertyId);
+    return `<a class="card pcard" href="#/property/${encodeURIComponent(item.propertyId)}?${detailQuery}&listed=${encodeURIComponent(`${p.supplierId}:${p.totalMinor}`)}">
+      <span class="ph"><img alt="" src="${photoUri(item.propertyId)}"><i class="heart" aria-hidden="true">&#9825;</i></span>
+      <span class="chips"><span class="chip">${esc(fake.type)}</span><span class="chip">★${esc(item.starRating)}</span><span class="chip">평점 ${esc(item.reviewScore)}</span></span>
+      <span class="pname">${esc(fakeName(item.propertyId))}</span>
+      <span class="psub">${esc(fakeRegionName(stay.region || ''))} <small>${esc(item.propertyId)}</small></span>
+      <span class="price"><b class="pprice">${formatPrice(p.totalMinor, p.currency)}</b> <small>${esc(p.supplierId)} · ${esc(stay.nights || '')}박</small></span>
+      <span class="confirmed" data-confirmed="${Number(p.confirmedAtMs)}">확인 ${ageText(Date.now(), Number(p.confirmedAtMs))}</span>
     </a>`;
   }
 
@@ -69,7 +76,7 @@ export function renderList(root, { api, params }) {
     $('#filters').innerHTML = `
       <fieldset>성급 ${[1, 2, 3, 4, 5].map((s) => `<label><input type="checkbox" name="stars" value="${s}"${filters.stars.includes(s) ? ' checked' : ''}>${s}</label>`).join('')}</fieldset>
       <fieldset><label>평점 <select name="minReview">${MIN_REVIEWS.map((v) => `<option value="${v}"${String(filters.minReview ?? '') === v ? ' selected' : ''}>${v ? `${v}+` : '전체'}</option>`).join('')}</select></label></fieldset>
-      <fieldset>하위 지역 ${subRegions.map((s) => `<label><input type="checkbox" name="subRegion" value="${esc(s)}"${filters.subRegion.includes(s) ? ' checked' : ''}>${esc(s.split('-').pop())}</label>`).join('') || '<span class="hint">없음</span>'}</fieldset>`;
+      <fieldset>하위 지역 ${subRegions.map((s) => `<label><input type="checkbox" name="subRegion" value="${esc(s)}"${filters.subRegion.includes(s) ? ' checked' : ''}>${esc(fakeSubRegionName(s))} <small>${esc(s.split('-').pop())}</small></label>`).join('') || '<span class="hint">없음</span>'}</fieldset>`;
   }
 
   // 필터를 바꾸면 커서 없이 처음부터 다시 부른다. 주소는 새로고침해도 같은 필터가 되도록 갱신하되 화면을 다시 그리지 않는다.
