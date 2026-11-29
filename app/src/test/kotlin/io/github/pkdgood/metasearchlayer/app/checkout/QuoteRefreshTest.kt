@@ -19,7 +19,6 @@ import io.github.pkdgood.metasearchlayer.core.model.StayQuery
 import io.github.pkdgood.metasearchlayer.core.supplier.FailureKind
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
@@ -151,7 +150,6 @@ class QuoteRefreshTest {
         assertThat(audit.quotes).hasSize(1)
     }
 
-    @Disabled("재조회 합치기(09 문서 4절, 작업 2-16)는 WP DETAIL2의 일이다. DETAIL2가 머지되면 켠다")
     @Test
     fun `Q13 같은 대상에 CHANGED가 나오는 동시 요청 100개의 재조회 게이트웨이 호출은 공급사와 요금 유형당 1회다`() {
         val f = RefetchFixture(suppliers = listOf(SUPPLIER_S1, SUPPLIER_S2), rateTypes = listOf("A", "B"), waitCapMs = 2000,
