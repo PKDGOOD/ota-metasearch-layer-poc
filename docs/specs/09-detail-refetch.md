@@ -109,7 +109,7 @@ interface ChangeRates {
 ```
 flight:{<pid>}:<sid>:<stayKey>     string  "<state>|<token>|<startedAtMs>|<endedAtMs>|<reason>"
                                            state = RUNNING | DONE | FAILED
-                                           reason = NO_BUDGET | THROTTLED | FAILED (FAILED일 때만. 아니면 "-")
+                                           reason = NO_BUDGET | THROTTLED | FAILED (FAILED일 때, 또는 RUNNING의 이른 결과(아래). 아니면 "-")
                                            endedAtMs = RUNNING이면 "-"
 ```
 
@@ -136,6 +136,7 @@ detail_flight_renew.lua
   KEYS[1] = flight:{<pid>}:<sid>:<stayKey>
   ARGV[1] = token
   ARGV[2] = leaseMs
+  ARGV[3] = earlyReason   "-" | "NO_BUDGET". RUNNING인 채로 reason 필드만 바꾼다(아래 "이른 결과")
   반환: 1(연장함) | 0(키가 없거나 token이 다름)
 
 detail_flight_finish.lua
@@ -153,7 +154,10 @@ detail_flight_finish.lua
 3. 못 잡으면 다른 인스턴스(또는 끝난 지 얼마 안 된 재조회)의 것이다. 새로 부르지 않고 `reflect-poll-ms`마다 키를 읽는다.
    - 키가 `DONE`이면 `REFRESHED`로 끝낸다.
    - 키가 `FAILED`면 키의 `reason`(`NO_BUDGET`, `THROTTLED`, `FAILED`)으로 끝낸다. 키가 사라졌으면 `FAILED`.
+   - 키가 `RUNNING`이고 `reason`이 `NO_BUDGET`이면 `NO_BUDGET`으로 끝낸다(이른 결과).
    - 상한에 닿으면 `TIMED_OUT`.
+
+   **이른 결과.** 3절 규칙대로 요금 유형 하나가 `NoBudget`이면 기다리는 요청에는 곧바로 `NO_BUDGET`을 돌려주지만, 나간 다른 호출이 끝날 때까지 실행은 끝나지 않는다. 소유자는 그때 `detail_flight_renew.lua`를 `earlyReason = NO_BUDGET`으로 불러 키를 `RUNNING`으로 둔 채 `reason`만 바꾸고, 임대는 호출과 발행이 끝날 때까지 계속 늘린다. 끝나면 1항대로 `FAILED|...|NO_BUDGET`으로 바꾼다. 이 인스턴스의 진행 중 표는 완료와 따로 "이른 결과"를 알리는 `CompletableFuture`를 두어 합류한 요청이 곧바로 돌아오게 한다. 다른 인스턴스는 위 3항대로 키의 `reason`을 보고 돌아온다. 그 사이 새로 온 요청도 키가 `RUNNING`이므로 새 호출을 내지 않는다.
 
    완료를 저장값의 변화로 알아보지 않는다. 반영 확인에는 발행한 관측의 버전과 `requestedAt`이 필요한데 그것을 아는 것은 소유자뿐이고, 합류한 쪽은 소유자가 키에 쓴 결과를 따른다.
 

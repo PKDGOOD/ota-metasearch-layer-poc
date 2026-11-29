@@ -173,6 +173,7 @@ ARGV[8]  = listWaitShare       실수
 ARGV[9]  = minRatio            실효 한도의 바닥 비율 (3.3절)
 ARGV[10] = recoverStepRatio    회복 한 번에 올리는 비율 (3.3절)
 ARGV[11] = recoverIntervalMs   회복 간격 (3.3절)
+ARGV[12] = rateTypes           그 공급사의 요금 유형 수 T (능력 선언의 rateTypes 크기, 1 이상). 1절의 capD, capL 최소 크기
 
 반환: { granted(정수), nowMs, effectivePermits, blockedUntilMs }
 ```
