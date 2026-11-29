@@ -1,0 +1,59 @@
+{
+  "durationSec" : 612.261,
+  "exitCode" : 0,
+  "measures" : {
+    "demandToBudgetActual" : 15.390037908669674,
+    "emptyListWithBookable" : 37,
+    "legacyCallsPerSec" : 153.90037908669674,
+    "listInclusionRate" : 0.8919075055134889,
+    "listInclusionTop80" : 0.924283106180457,
+    "listP95Ms" : 425.75517466564213,
+    "pricesPerCall" : 81.60416230383731,
+    "quoteCounts" : {
+      "changed" : 1,
+      "match" : 374,
+      "soldOut" : 2,
+      "unverified" : {
+        "SUPPLIER_FAILED" : 1,
+        "TIMEOUT" : 1
+      }
+    },
+    "quoteP95Ms" : 1745.9563826298247,
+    "realtimeMatchRate" : 0.996471233399299,
+    "samples" : {
+      "listSample" : 2140,
+      "coverageSnapshot" : 823,
+      "quote" : 379
+    },
+    "selectionFailureRate" : 0.007957559681697613,
+    "storeMemoryMaxBytes" : 2.67079448E8,
+    "supplierCallsPerSec" : {
+      "S1" : 8.320676091983808
+    },
+    "supplierCallsPerSecBeforeBurst" : 9.919999999999998,
+    "supplierCallsPerSecDuringBurst" : 9.433062060175455,
+    "theoreticalFreshness" : 0.9997563835346703
+  },
+  "name" : "t1-burst",
+  "pass" : true,
+  "seed" : 20261129,
+  "startedAtMs" : 1795921582286,
+  "verdicts" : {
+    "I1" : {
+      "detail" : "탐색 스레드의 게이트웨이 호출 0건",
+      "pass" : true
+    },
+    "I2" : {
+      "detail" : "S1 구간 최대 588 <= 600",
+      "pass" : true
+    },
+    "I4" : {
+      "detail" : "확인한 결제 375건 중 공급사 기록이 없는 것 0건",
+      "pass" : true
+    },
+    "G1" : {
+      "detail" : "공급사 호출률 평상시 9.919999999999998/s, 유지 9.433062060175455/s(변화 5% 이내여야 함)",
+      "pass" : true
+    }
+  }
+}

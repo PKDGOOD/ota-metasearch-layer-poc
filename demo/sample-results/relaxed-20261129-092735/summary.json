@@ -1,0 +1,62 @@
+{
+  "durationSec" : 604.521,
+  "exitCode" : 1,
+  "measures" : {
+    "demandToBudgetActual" : 0.3055973241624361,
+    "emptyListWithBookable" : 17,
+    "legacyCallsPerSec" : 3.0559732416243612,
+    "listInclusionRate" : 0.8700837803237778,
+    "listInclusionTop80" : 1.0,
+    "listP95Ms" : 65.55028374173072,
+    "pricesPerCall" : 182.0147126991449,
+    "quoteCounts" : {
+      "changed" : 0,
+      "match" : 10,
+      "soldOut" : 0,
+      "unverified" : { }
+    },
+    "quoteP95Ms" : 943.99801775,
+    "realtimeMatchRate" : 0.996875,
+    "samples" : {
+      "listSample" : 65,
+      "coverageSnapshot" : 30,
+      "quote" : 10
+    },
+    "selectionFailureRate" : 0.0,
+    "storeMemoryMaxBytes" : 4.84761904E8,
+    "supplierCallsPerSec" : {
+      "S1" : 6.700951864689499
+    },
+    "theoreticalFreshness" : 0.9999867293195516
+  },
+  "name" : "relaxed",
+  "pass" : false,
+  "seed" : 20261129,
+  "startedAtMs" : 1795912253366,
+  "verdicts" : {
+    "I1" : {
+      "detail" : "탐색 스레드의 게이트웨이 호출 0건",
+      "pass" : true
+    },
+    "I2" : {
+      "detail" : "S1 구간 최대 437 <= 600",
+      "pass" : true
+    },
+    "I4" : {
+      "detail" : "확인한 결제 10건 중 공급사 기록이 없는 것 0건",
+      "pass" : true
+    },
+    "Q1" : {
+      "detail" : "listInclusionTop80=1.0(0.95 이상), emptyListWithBookable=17(0)",
+      "pass" : false
+    },
+    "Q2" : {
+      "detail" : "NO_BUDGET으로 확인하지 못한 결제 0건",
+      "pass" : true
+    },
+    "Q3" : {
+      "detail" : "저장소 메모리 최댓값 484761904B, 상한 536870912B",
+      "pass" : true
+    }
+  }
+}

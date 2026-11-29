@@ -18,3 +18,16 @@ button { cursor: pointer; }
 .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid #999; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: -2px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 #sentinel { height: 1px; }
+.run { background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 12px; margin-bottom: 12px; }
+.run h3 { margin: 0 0 8px; font-size: 16px; }
+.run h3 small { color: #666; font-weight: 400; font-size: 12px; }
+.badge { float: right; font-size: 13px; padding: 2px 8px; border: 1px solid #999; border-radius: 10px; }
+.metrics { list-style: none; padding: 0; margin: 0 0 8px; display: flex; flex-wrap: wrap; gap: 8px; }
+.metrics li { background: #f3f5f7; border-radius: 4px; padding: 6px 10px; font-size: 13px; }
+.metrics li span { display: block; color: #666; font-size: 12px; }
+.run table { border-collapse: collapse; font-size: 13px; width: 100%; }
+.run th, .run td { border-bottom: 1px solid #eee; padding: 4px 8px; text-align: left; font-variant-numeric: tabular-nums; }
+.v-ok { color: #1b7f3b; } .v-ng { color: #b00020; } .v-na { color: #8a6d00; }
+.scroll { overflow-x: auto; }
+.plot { max-width: 100%; margin-bottom: 8px; }
+header a.nav { margin-left: 16px; font-weight: 400; font-size: 14px; }

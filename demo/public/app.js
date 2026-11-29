@@ -2,6 +2,7 @@ import { createApi, loadClientId } from './api.js';
 import { startRouter } from './router.js';
 import { renderHome } from './home.js';
 import { renderList } from './list.js';
+import { renderResults } from './results.js';
 
 // 저장소 접근 자체가 던질 수 있으므로 loadClientId 안에서 잡도록 접근을 함수로 감싼다.
 const lazyStorage = {
@@ -20,7 +21,7 @@ startRouter({
   list: (route) => renderList(view, { api, params: route.params }),
   property: placeholder('상세'),
   checkout: placeholder('결제 진입'),
-  results: placeholder('실험 결과'),
+  results: () => renderResults(view),
 }, {
   notFound: () => { view.innerHTML = '<p class="error">없는 주소입니다. <a href="#/">홈으로</a></p>'; },
 });

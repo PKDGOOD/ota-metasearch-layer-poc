@@ -124,4 +124,5 @@ services:
     volumes:
       - ../demo/public:/usr/share/nginx/html:ro
       - ../results:/usr/share/nginx/html/results:ro
+      - ../demo/sample-results:/usr/share/nginx/html/sample-results:ro
       - ./demo/nginx.conf:/etc/nginx/conf.d/default.conf:ro
