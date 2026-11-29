@@ -180,14 +180,47 @@ class RedisPriceStoreTest(
         assertThat(store.get(PropertyId("none-${UUID.randomUUID()}"), stay, listOf(s1))).isEmpty()
     }
 
+    private fun ttlOf(stay: StayQuery = this.stay) = redis.getExpire("obs:{${pid.value}}:S1:${stay.key}")
+
     @Test
-    fun `TTL은 체크아웃 다음 날 0시까지다`() {
+    fun `S7 체크인이 가까우면 TTL은 체크인 다음 날 0시까지다`() {
         writer.put(obs(1))
 
-        val ttl = redis.getExpire("obs:{${pid.value}}:S1:${stay.key}")
+        // 체크인 2027-01-10, 만료 2027-01-11 00:00Z - 2027-01-05 12:00Z = 5.5일
+        assertThat(ttlOf()).isBetween(475_195L, 475_200L)
+    }
 
-        // 체크아웃 2027-01-12, 만료 2027-01-13 00:00Z - 2027-01-05 12:00Z = 7.5일
-        assertThat(ttl).isBetween(647_995L, 648_000L)
+    @Test
+    fun `S8 체크인이 멀면 TTL은 미사용 7일이다`() {
+        val far = StayQuery(LocalDate.parse("2027-03-01"), 2, Occupancy(2, 0))
+
+        writer.put(obs(1).copy(stay = far))
+
+        assertThat(ttlOf(far)).isBetween(604_795L, 604_800L)
+    }
+
+    @Test
+    fun `S9 쓴 뒤 다시 쓰지 않으면 idle TTL 이하이고 더 높은 버전으로 다시 쓰면 idle TTL로 늘어난다`() {
+        val short = RedisPriceStoreWriter(redis, Clock.fixed(now, ZoneOffset.UTC), StoreProperties(idleTtlMs = 60_000))
+        short.put(obs(1))
+        assertThat(ttlOf()).isBetween(1L, 60L)
+
+        redis.expire("obs:{${pid.value}}:S1:${stay.key}", java.time.Duration.ofSeconds(10))
+        short.put(obs(2))
+
+        assertThat(ttlOf()).isBetween(55L, 60L)
+    }
+
+    @Test
+    fun `S10 더 낮은 버전을 써서 건너뛰면 TTL이 늘어나지 않는다`() {
+        val short = RedisPriceStoreWriter(redis, Clock.fixed(now, ZoneOffset.UTC), StoreProperties(idleTtlMs = 60_000))
+        short.put(obs(5))
+        redis.expire("obs:{${pid.value}}:S1:${stay.key}", java.time.Duration.ofSeconds(10))
+
+        val applied = short.put(obs(4))
+
+        assertThat(applied).isFalse()
+        assertThat(ttlOf()).isBetween(1L, 10L)
     }
 
     @Test
