@@ -36,7 +36,7 @@ find_instances() {
 # ssm_run <인스턴스> <스크립트> <가짜 stdout> [제한 초]: 스크립트를 SSM으로 돌리고 stdout을 출력한다.
 ssm_run() {
   local id=$1 script=$2 fake=$3 limit=${4:-900} b64 params cid st waited=0
-  b64=$(printf '%s' "$script" | base64 | tr -d '\n')
+  b64=$(printf 'set -euo pipefail\n%s' "$script" | base64 | tr -d '\n')
   params=$(printf '{"commands":["echo %s | base64 -d | bash"],"executionTimeout":["%s"]}' "$b64" "$limit")
   cid=$(aws_ cmd-0000 ssm send-command --instance-ids "$id" --document-name AWS-RunShellScript \
     --parameters "$params" --query Command.CommandId --output text)

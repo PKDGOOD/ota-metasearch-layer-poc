@@ -33,27 +33,41 @@ gateway_calls_rate|sum by (sid,class,outcome)(rate(metasearchlayer_gateway_calls
 sync_calls_rate|sum by (sid,outcome)(rate(metasearchlayer_sync_calls_total[__W__]))
 mock_requests_rate|sum by (sid,endpoint,outcome)(rate(mocksupplier_requests_total[__W__]))'
 
-query_prometheus() { # <단계 이름> <창 초>
-  local script out name json
-  script=$(printf '%s\n%s\n%s\n' \
-    'while IFS="|" read -r name q; do' \
-    "  printf '%s\\t' \"\$name\"; curl -fsS --data-urlencode \"query=\${q//__W__/$2s}\" http://localhost:9090/api/v1/query | tr -d '\\n'; echo" \
-    "done <<'Q'")
-  script+=$'\n'"$QUERIES"$'\nQ'
-  out=$(ssm_run "$APP_ID" "$script" "$(printf 'list\t{"status":"success","data":{"result":[]}}')" 120)
-  while IFS=$'\t' read -r name json; do
-    if [ -n "$name" ]; then printf '%s\n' "$json" > "$OUT/$1-$name.json"; fi
-  done <<<"$out"
+# SSM은 stdout을 앞 24,000자만 돌려준다. 잘렸거나 JSON이 아니면 실패로 끝낸다.
+check_json() { # <파일>
+  [ "$(wc -c < "$1")" -lt 23000 ] || die "SSM 출력이 24,000자 한도에 가까워 잘렸을 수 있음: $1"
+  python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$1" || die "JSON이 아님(잘렸을 수 있음): $1"
+}
+
+query_prometheus() { # <단계 이름> <창 초>. 질의마다 따로 받는다.
+  local name q
+  while IFS='|' read -r name q; do
+    ssm_run "$APP_ID" "curl -fsS --data-urlencode 'query=${q//__W__/$2s}' http://localhost:9090/api/v1/query" \
+      '{"status":"success","data":{"result":[]}}' 120 > "$OUT/$1-$name.json"
+    check_json "$OUT/$1-$name.json"
+    grep -q '"status":"success"' "$OUT/$1-$name.json" || die "Prometheus 질의 실패: $1-$name"
+  done <<<"$QUERIES"
 }
 
 run_phase() { # <단계 이름> <SHAPE> <DURATION>
-  local start end k6env
+  local start end k6env script
   k6env="-e BASE_URL=http://$APP_IP:8080 -e SEED=20261129 -e PROPERTIES=5000 -e LIST_RPS=$LIST_RPS -e SHAPE=$2 -e DURATION=$3"
   k6env+=" -e DETAIL_RATIO=0.3 -e PARTNER_RATIO=0.1 -e DWELL_MEAN=30s"
+  # 이전 요약을 지우고 시작하므로 이번에 새로 쓴 요약이 없으면 test -s에서 실패한다. 임계값 실패(종료 코드)는 .tail에 남는다.
+  script=$(cat <<EOF
+cd /opt/app
+rm -f /tmp/k6-$1.json
+rc=0
+k6 run --quiet --summary-export /tmp/k6-$1.json $k6env load/browse.js >/tmp/k6-$1.log 2>&1 || rc=\$?
+{ tail -c 3000 /tmp/k6-$1.log; echo "k6 exit=\$rc"; } > /tmp/k6-$1.tail
+test -s /tmp/k6-$1.json
+python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1])), separators=(",",":")))' /tmp/k6-$1.json
+EOF
+)
   log "단계 $1 시작: SHAPE=$2 DURATION=$3"
   start=$(date +%s)
-  ssm_run "$LOAD_ID" "cd /opt/app && k6 run --quiet --summary-export /tmp/k6-$1.json $k6env load/browse.js >/tmp/k6-$1.log 2>&1; tail -c 3000 /tmp/k6-$1.log > /tmp/k6-$1.tail; cat /tmp/k6-$1.json" \
-    '{}' 2400 > "$OUT/k6-$1.json"
+  ssm_run "$LOAD_ID" "$script" '{}' 2400 > "$OUT/k6-$1.json"
+  check_json "$OUT/k6-$1.json"
   ssm_run "$LOAD_ID" "cat /tmp/k6-$1.tail" "" 60 > "$OUT/k6-$1.log"
   nap 10   # 마지막 수집(5초 간격)을 기다린다
   end=$(date +%s)

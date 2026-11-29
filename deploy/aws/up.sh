@@ -88,9 +88,15 @@ wait_ready() { # <인스턴스>: SSM 연결과 user-data 완료를 기다린다(
   die "user-data가 40분 안에 끝나지 않음: $1"
 }
 
-VPC=$(aws_ vpc-fake ec2 describe-vpcs --filters Name=isDefault,Values=true --query 'Vpcs[0].VpcId' --output text)
-SUBNET=${SUBNET_ID:-$(aws_ subnet-fake ec2 describe-subnets --filters "Name=vpc-id,Values=$VPC" Name=default-for-az,Values=true \
-  --query 'Subnets[0].SubnetId' --output text)}
+if [ -n "${SUBNET_ID:-}" ]; then
+  # 보안 그룹은 서브넷이 속한 VPC에 만든다
+  SUBNET=$SUBNET_ID
+  VPC=$(aws_ vpc-fake ec2 describe-subnets --subnet-ids "$SUBNET" --query 'Subnets[0].VpcId' --output text)
+else
+  VPC=$(aws_ vpc-fake ec2 describe-vpcs --filters Name=isDefault,Values=true --query 'Vpcs[0].VpcId' --output text)
+  SUBNET=$(aws_ subnet-fake ec2 describe-subnets --filters "Name=vpc-id,Values=$VPC" Name=default-for-az,Values=true \
+    --query 'Subnets[0].SubnetId' --output text)
+fi
 [ "$VPC" != None ] && [ "$SUBNET" != None ] || die "기본 VPC나 서브넷이 없습니다. SUBNET_ID를 주세요"
 AMI=$(aws_ ami-fake ssm get-parameter --name /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id \
   --query Parameter.Value --output text)
