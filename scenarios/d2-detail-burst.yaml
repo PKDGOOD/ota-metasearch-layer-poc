@@ -1,0 +1,26 @@
+# 2-32 D2: 상세 조회 100배 버스트(리스트와 함께 상세만 따로 도착).
+name: d2-detail-burst
+seed: 20261129
+data: { properties: 5000, regions: 10, days: 180, losRuleRatio: 0.2 }
+suppliers: [S1, S2]
+traffic:
+  demandToBudget: 1
+  shape: constant
+  regionZipf: 1.0
+  comboZipf: 1.2
+  stayUniverse: 50
+  scrollMean: 3
+  checkoutRatio: 0.01
+  detailRatio: 0.1
+  dwellMean: 2m
+  repoll: 30s
+  partnerRatio: 0.1
+  detailOnly: { rps: 1, shape: "burst:100:10:300", target: spread }
+legacyModel: { callsPerListPage: 2, callsPerDetail: auto, callsPerPartnerRequest: 1, cacheHit: 0.7 }
+prices: { skew: 1.0 }
+sync: { policy: harmonic-optimal, packing: true }
+warmStays: 20
+warmup: 2m
+duration: 10m
+storeMemoryCapMb: 512
+assert: [I1, I2, I4, Q2]

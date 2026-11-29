@@ -122,7 +122,9 @@ class Stage2ScenarioTest {
     @Test
     fun `M37 1단계 설정 파일은 모두 읽히고 k6로 넘기는 1단계 변수는 예전 식과 같다`() {
         val limits = listOf(SupplierLimit(600, 60.0))
+        // 2단계 실험 설정(공급사 둘, 상세와 서버 간 조회가 있는 것)은 1단계 식과 다르므로 Stage2ScenarioFilesTest가 따로 본다
         val files = Files.list(Path.of("../scenarios")).use { s -> s.filter { it.toString().endsWith(".yaml") }.toList() }
+            .filter { Scenario.parse(Files.readString(it)).let { s -> s.suppliers == listOf("S1") && s.traffic.detailOnly == null && s.traffic.detailRatio == 0.0 } }
         assertThat(files).isNotEmpty()
 
         files.forEach { file ->
@@ -166,6 +168,23 @@ class Stage2ScenarioTest {
         assertThat(env).doesNotContainKey("DETAIL_ONLY_USERS")
         assertThat(s.legacy(listOf(1.0, 0.35)).callsPerDetail).isEqualTo(2.0)
         assertThat(Scenario.parse(base).legacy(listOf(1.0, 0.35)).callsPerDetail).isEqualTo(1.35, Offset.offset(1e-9))
+    }
+
+    @Test
+    fun `traffic subRegionMax가 있으면 SUB_REGION_MAX로 넘기고 없으면 넘기지 않는다`() {
+        val limits = listOf(SupplierLimit(600, 60.0))
+
+        val withMax = steps().loadEnv(Scenario.parse(base.replace("  partnerRatio: 0.1", "  partnerRatio: 0.1\n  subRegionMax: 3")), limits, listOf(1.0))
+        val without = steps().loadEnv(Scenario.parse(base), limits, listOf(1.0))
+
+        assertThat(withMax).containsEntry("SUB_REGION_MAX", "3")
+        assertThat(without).doesNotContainKey("SUB_REGION_MAX")
+    }
+
+    @Test
+    fun `traffic subRegionMax가 1보다 작으면 설정 오류다`() {
+        assertThatThrownBy { Scenario.parse(base.replace("  partnerRatio: 0.1", "  partnerRatio: 0.1\n  subRegionMax: 0")) }
+            .isInstanceOf(ScenarioException::class.java).hasMessageContaining("subRegionMax")
     }
 
     @Test

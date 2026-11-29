@@ -134,12 +134,30 @@ class Sweep(
             supplierCalls?.let { fmt(it) }.orEmpty(), num("legacyCallsPerSec"), num("demandToBudgetActual"),
             num("theoreticalFreshness"), num("pricesPerCall"), num("listP95Ms"), num("storeMemoryMaxBytes"),
             num("emptyListWithBookable"), limitSum?.let { fmt(it) }.orEmpty(),
-        )
+        ) + STAGE2_MEASURES.map { num(it) } +
+            listOf("binaryOptimal", "running").map { limit(m, it) } +
+            VERDICTS.map { verdict(summary, it) }
     }
+
+    /** `measures.theoreticalLimit.<key>`. 없거나 null이면 빈칸 */
+    private fun limit(m: JsonNode?, key: String): String =
+        m?.get("theoreticalLimit")?.get(key)?.takeIf { it.isNumber }?.asDouble()?.let { fmt(it) }.orEmpty()
+
+    /** 판정 하나의 통과 여부: `true`, `false`, 판정하지 않았거나 판정 불가면 빈칸 */
+    private fun verdict(summary: JsonNode, id: String): String =
+        summary.get("verdicts")?.get(id)?.get("pass")?.takeIf { it.isBoolean }?.asBoolean()?.toString().orEmpty()
 
     private fun fmt(d: Double): String = if (d == Math.rint(d) && Math.abs(d) < 1e15) d.toLong().toString() else d.toString()
 
     companion object {
+        /** 2단계에서 더한 `measures`의 숫자 열(08 문서 8절). 1단계 `summary.json`에는 없어서 빈칸이 된다 */
+        private val STAGE2_MEASURES = listOf(
+            "firstSelectionFailureRate", "idealFailureRate", "priceMatchRate", "unbookableInDetailRate",
+            "soldOutMeanwhileRate", "detailRefetchRate", "partnerPricedRate",
+        )
+
+        private val VERDICTS = listOf("I1", "I2", "I4", "Q1", "Q2", "Q3", "G1", "U1", "U2", "U4", "N1")
+
         /** 첫 열(스윕한 값)의 머리글은 `--param`의 키로 바꿔 쓴다. */
         val COLUMNS = listOf(
             "value", "resultDir", "pass",
@@ -147,6 +165,6 @@ class Sweep(
             "supplierCallsPerSec", "legacyCallsPerSec", "demandToBudgetActual",
             "theoreticalFreshness", "pricesPerCall", "listP95Ms", "storeMemoryMaxBytes",
             "emptyListWithBookable", "supplierLimitPerSec",
-        )
+        ) + STAGE2_MEASURES + listOf("theoreticalLimit.binaryOptimal", "theoreticalLimit.running") + VERDICTS
     }
 }

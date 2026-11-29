@@ -1,0 +1,26 @@
+# 2-28 T3의 견줄 실행(바탕): listRps를 고정하고 partnerRatio 0.1.
+# listRps 9.5는 08 문서 4.2의 어림이다. B1의 비율 1 실행에서 구한 값으로 바꾸고 t3-partner.yaml과 같게 둔다.
+name: t3-partner-base
+seed: 20261129
+data: { properties: 5000, regions: 10, days: 180, losRuleRatio: 0.2 }
+suppliers: [S1, S2]
+traffic:
+  shape: constant
+  regionZipf: 1.0
+  comboZipf: 1.2
+  stayUniverse: 50
+  scrollMean: 3
+  checkoutRatio: 0.01
+  detailRatio: 0.1
+  dwellMean: 2m
+  repoll: 30s
+  partnerRatio: 0.1
+  listRps: 9.5
+legacyModel: { callsPerListPage: 2, callsPerDetail: auto, callsPerPartnerRequest: 1, cacheHit: 0.7 }
+prices: { skew: 1.0 }
+sync: { policy: harmonic-optimal, packing: true }
+warmStays: 20
+warmup: 2m
+duration: 15m
+storeMemoryCapMb: 512
+assert: [I1, I2, I4, Q1, Q2, Q3, U1, U2, U4]

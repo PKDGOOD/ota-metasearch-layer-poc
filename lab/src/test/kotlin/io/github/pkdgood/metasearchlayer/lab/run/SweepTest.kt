@@ -56,13 +56,44 @@ class SweepTest {
             "traffic.demandToBudget", "resultDir", "pass", "listInclusionRate", "listInclusionTop80", "realtimeMatchRate",
             "supplierCallsPerSec", "legacyCallsPerSec", "demandToBudgetActual", "theoreticalFreshness", "pricesPerCall",
             "listP95Ms", "storeMemoryMaxBytes", "emptyListWithBookable", "supplierLimitPerSec",
+            // 2단계 열(08 문서 8절)은 뒤에 붙는다
+            "firstSelectionFailureRate", "idealFailureRate", "priceMatchRate", "unbookableInDetailRate", "soldOutMeanwhileRate",
+            "detailRefetchRate", "partnerPricedRate", "theoreticalLimit.binaryOptimal", "theoreticalLimit.running",
+            "I1", "I2", "I4", "Q1", "Q2", "Q3", "G1", "U1", "U2", "U4", "N1",
         )
         assertThat(csv).hasSize(4)
         // 공급사 합 50, 한도 합 = legacy 50 ÷ ratio 0.5 = 100
-        assertThat(csv[1]).containsExactly("0.5", "results/run-0", "true", "0.8", "0.97", "0.9", "50", "50", "0.5", "0.6", "12.5", "40", "100000000", "0", "100")
+        assertThat(csv[1].take(15)).containsExactly("0.5", "results/run-0", "true", "0.8", "0.97", "0.9", "50", "50", "0.5", "0.6", "12.5", "40", "100000000", "0", "100")
+        // 1단계 summary에는 2단계 값이 없으므로 새 열은 빈칸이다
+        assertThat(csv[1].drop(15)).hasSize(20).allMatch { it.isEmpty() }
         assertThat(csv.drop(1).map { it[0] }).containsExactly("0.5", "1", "2")
         assertThat(Files.list(tmp.resolve("results")).use { s -> s.map { it.fileName.toString() }.toList() })
             .anyMatch { it.matches(Regex("relaxed-sweep-\\d{8}-\\d{6}")) }
+    }
+
+    @Test
+    fun `2단계 summary의 새 측정값과 이론 한계와 판정별 통과 여부를 CSV에 쌓는다`() {
+        val stage2 = """
+            {"name":"x","measures":{"realtimeMatchRate":0.9,"listInclusionRate":0.8,"legacyCallsPerSec":10.0,"demandToBudgetActual":1.0,
+            "firstSelectionFailureRate":0.04,"idealFailureRate":0.03,"priceMatchRate":0.99,"unbookableInDetailRate":0.01,
+            "soldOutMeanwhileRate":0.02,"detailRefetchRate":0.3,"partnerPricedRate":0.95,
+            "theoreticalLimit":{"binaryOptimal":0.7,"harmonicOptimal":0.69,"running":0.6,"note":null}},
+            "verdicts":{"I1":{"pass":true,"detail":""},"I2":{"pass":false,"detail":""},"U1":{"pass":null,"detail":"표본 부족"},"U2":{"pass":true,"detail":""}},
+            "pass":false}
+        """.trimIndent()
+        val runner = FakeRunner(tmp) { _, _ -> 1 to stage2 }
+
+        sweep(runner).run(scenarioFile, "traffic.demandToBudget", listOf("1"))
+
+        val csv = csvOf()
+        val row = csv[0].zip(csv[1]).toMap()
+        assertThat(row).containsEntry("firstSelectionFailureRate", "0.04").containsEntry("idealFailureRate", "0.03")
+            .containsEntry("priceMatchRate", "0.99").containsEntry("unbookableInDetailRate", "0.01").containsEntry("soldOutMeanwhileRate", "0.02")
+            .containsEntry("detailRefetchRate", "0.3").containsEntry("partnerPricedRate", "0.95")
+            .containsEntry("theoreticalLimit.binaryOptimal", "0.7").containsEntry("theoreticalLimit.running", "0.6")
+            .containsEntry("I1", "true").containsEntry("I2", "false").containsEntry("U2", "true")
+            // 판정 불가(null)와 판정하지 않은 항목은 빈칸
+            .containsEntry("U1", "").containsEntry("U4", "").containsEntry("Q1", "")
     }
 
     @Test
