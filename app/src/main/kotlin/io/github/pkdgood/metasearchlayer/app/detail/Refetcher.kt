@@ -38,7 +38,13 @@ class Refetcher(
 
     /** 실행기가 가득 차면 그 호출은 곧바로 FAILED다. 상한에 닿아도 호출은 끝까지 간다. */
     fun start(supplierId: SupplierId, propertyId: PropertyId, stay: StayQuery, budgetClass: BudgetClass): CompletableFuture<RefetchResult> {
-        val calls = gateway.capabilities(supplierId).rateTypes.map { submit(supplierId, propertyId, stay, it, budgetClass) }
+        val calls = try {
+            gateway.capabilities(supplierId).rateTypes.map { submit(supplierId, propertyId, stay, it, budgetClass) }
+        } catch (e: RejectedExecutionException) {
+            // 제출 하나라도 거절되면 기다리지 않고 FAILED다. 이미 받은 호출은 끝까지 가서 관측을 발행한다.
+            log.warn("[detail] 재조회 실행기가 가득 참: sid={} propertyId={}", supplierId.value, propertyId.value)
+            return CompletableFuture.completedFuture(RefetchResult(RefetchOutcome.FAILED, called = false))
+        }
         return CompletableFuture.allOf(*calls.toTypedArray()).thenApply { merge(calls.map { it.join() }) }
     }
 
@@ -49,12 +55,7 @@ class Refetcher(
         rateType: RateType,
         budgetClass: BudgetClass,
     ): CompletableFuture<RefetchResult> =
-        try {
-            CompletableFuture.supplyAsync({ call(supplierId, propertyId, stay, rateType, budgetClass) }, executor)
-        } catch (e: RejectedExecutionException) {
-            log.warn("[detail] 재조회 실행기가 가득 참: sid={} propertyId={}", supplierId.value, propertyId.value)
-            CompletableFuture.completedFuture(RefetchResult(RefetchOutcome.FAILED, called = false))
-        }
+        CompletableFuture.supplyAsync({ call(supplierId, propertyId, stay, rateType, budgetClass) }, executor)
 
     private fun call(
         supplierId: SupplierId,

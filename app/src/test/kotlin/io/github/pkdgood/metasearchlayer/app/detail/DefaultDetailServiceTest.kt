@@ -431,4 +431,25 @@ class DefaultDetailServiceTest {
         assertThat(f.meters.get("metasearchlayer.detail").tag("refetched", "true").timer().count()).isEqualTo(1)
         assertThat(f.meters.find("metasearchlayer.detail").tag("refetched", "false").timer()?.count() ?: 0).isEqualTo(0)
     }
+
+    @Test
+    fun `요금 유형이 여럿일 때 제출 하나가 거절되면 곧바로 FAILED이고 받은 호출은 끝까지 가서 발행한다`() {
+        val executor = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, ArrayBlockingQueue(1))
+        val block = CountDownLatch(1)
+        executor.execute { block.await() }
+        val f = RefetchFixture(rateTypes = listOf("A", "B"), waitCapMs = 1000, executor = executor)
+        f.seed(f.stored(s1, "A", 150_000, stale), f.stored(s1, "B", 150_000, stale))
+
+        val started = System.nanoTime()
+        val view = f.detail()
+        val elapsed = Duration.ofNanos(System.nanoTime() - started)
+
+        assertThat(elapsed).isLessThan(Duration.ofMillis(300))
+        assertThat(f.refetchOf(view, s1)).isEqualTo(RefetchOutcome.FAILED)
+
+        block.countDown()
+
+        assertThat(eventually { f.publisher.published.size == 1 }).isTrue()
+        executor.shutdown()
+    }
 }
