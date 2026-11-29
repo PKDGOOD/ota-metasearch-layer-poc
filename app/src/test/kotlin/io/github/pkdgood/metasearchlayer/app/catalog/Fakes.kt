@@ -5,7 +5,12 @@ import io.github.pkdgood.metasearchlayer.app.gateway.BrowseMarker
 import io.github.pkdgood.metasearchlayer.app.store.PriceStore
 import io.github.pkdgood.metasearchlayer.app.store.RateTypeStay
 import io.github.pkdgood.metasearchlayer.app.store.SupplierStay
-import io.github.pkdgood.metasearchlayer.app.sync.SeenStays
+import io.github.pkdgood.metasearchlayer.app.listwait.ListFilter
+import io.github.pkdgood.metasearchlayer.app.listwait.ListWait
+import io.github.pkdgood.metasearchlayer.app.listwait.ListWaitOutcome
+import io.github.pkdgood.metasearchlayer.app.sync.DemandChannel
+import io.github.pkdgood.metasearchlayer.app.sync.DemandSignals
+import io.github.pkdgood.metasearchlayer.app.sync.StayDemand
 import io.github.pkdgood.metasearchlayer.core.event.CoverageSnapshot
 import io.github.pkdgood.metasearchlayer.core.event.ListSample
 import io.github.pkdgood.metasearchlayer.core.event.QuoteRecord
@@ -21,6 +26,7 @@ import io.github.pkdgood.metasearchlayer.core.model.StayQuery
 import io.github.pkdgood.metasearchlayer.core.model.StockState
 import io.github.pkdgood.metasearchlayer.core.model.SubRegionId
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -94,18 +100,29 @@ class FakePriceStore(
     }
 }
 
-class RecordingSeenStays : SeenStays {
-    val touched = CopyOnWriteArrayList<Pair<RegionId, StayQuery>>()
+/** 요청 하나가 DemandSignals.record를 어떻게 불렀는지 남긴다. 부른 시점의 탐색 표시도 함께. */
+class RecordingDemandSignals : DemandSignals {
+    data class Record(
+        val clientId: String,
+        val channel: DemandChannel,
+        val stay: StayQuery,
+        val regionId: RegionId?,
+        val propertyIds: List<PropertyId>,
+        val marker: String?,
+    )
 
-    /** touch가 불린 시점에 탐색 표시가 달려 있었는지 */
-    val markerAtTouch = CopyOnWriteArrayList<String?>()
+    val records = CopyOnWriteArrayList<Record>()
 
-    override fun touch(regionId: RegionId, stay: StayQuery) {
-        touched += regionId to stay
-        markerAtTouch += BrowseMarker.current()
+    override fun record(clientId: String, channel: DemandChannel, stay: StayQuery, regionId: RegionId?, propertyIds: List<PropertyId>) {
+        records += Record(clientId, channel, stay, regionId, propertyIds, BrowseMarker.current())
     }
 
-    override fun all() = touched.toList()
+    override fun read(stay: StayQuery) = StayDemand(emptyMap(), emptyMap())
+}
+
+/** 아무것도 채우지 않는 리스트 대기. 1단계의 A6, A7 조건. */
+object NoopListWait : ListWait {
+    override fun await(regionId: RegionId, stay: StayQuery, filter: ListFilter, maxWait: Duration) = ListWaitOutcome.DISABLED
 }
 
 class RecordingAuditRecorder : AuditRecorder {

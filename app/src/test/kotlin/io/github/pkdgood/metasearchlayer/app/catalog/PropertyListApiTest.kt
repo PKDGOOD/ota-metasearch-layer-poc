@@ -1,6 +1,7 @@
 package io.github.pkdgood.metasearchlayer.app.catalog
 
 import io.github.pkdgood.metasearchlayer.app.gateway.BrowseMarker
+import io.github.pkdgood.metasearchlayer.app.sync.DemandChannel
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Test
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
@@ -8,7 +9,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
 class PropertyListApiTest {
     private val fixture = ListFixture(listOf(property(0)))
-    private val seenStays = fixture.seenStays
+    private val demandSignals = fixture.demandSignals
     private val meters = fixture.meters
 
     private fun list(query: String) = fixture.list(query)
@@ -58,19 +59,30 @@ class PropertyListApiTest {
     }
 
     @Test
-    fun `조회마다 지역과 조합을 SeenStays에 기록한다`() {
+    fun `조회마다 지역과 조합을 DemandSignals에 채널 LIST로 기록한다`() {
         list("$valid&children=1").andExpect(status().isOk)
 
-        assertThat(seenStays.touched).hasSize(1)
-        assertThat(seenStays.touched[0].first).isEqualTo(REGION)
-        assertThat(seenStays.touched[0].second.key).isEqualTo("2026-12-10:2:2-1")
+        val record = demandSignals.records.single()
+        assertThat(record.channel).isEqualTo(DemandChannel.LIST)
+        assertThat(record.regionId).isEqualTo(REGION)
+        assertThat(record.stay.key).isEqualTo("2026-12-10:2:2-1")
+    }
+
+    @Test
+    fun `응답에 실은 숙소만 수요 신호의 숙소로 기록한다`() {
+        fixture.store.put(pid(0), available(S1, option(pid(0), 100_000)))
+        fixture.list(valid, "X-Client-Id" to "u7").andExpect(status().isOk)
+
+        val record = demandSignals.records.single()
+        assertThat(record.clientId).isEqualTo("u7")
+        assertThat(record.propertyIds).containsExactly(pid(0))
     }
 
     @Test
     fun `요청을 처리하는 동안 탐색 표시가 달리고 끝나면 떨어진다`() {
         list(valid).andExpect(status().isOk)
 
-        assertThat(seenStays.markerAtTouch).containsExactly("list")
+        assertThat(demandSignals.records.map { it.marker }).containsExactly("list")
         assertThat(BrowseMarker.current()).isNull()
     }
 
@@ -79,5 +91,15 @@ class PropertyListApiTest {
         list(valid).andExpect(status().isOk)
 
         assertThat(meters.find("metasearchlayer.list").timer()!!.count()).isEqualTo(1)
+    }
+
+    @Test
+    fun `list_seconds와 list_nowait_seconds는 0_3초 버킷 경계를 둔다`() {
+        list(valid).andExpect(status().isOk)
+
+        for (name in listOf("metasearchlayer.list", "metasearchlayer.list.nowait")) {
+            val bounds = meters.get(name).timer().takeSnapshot().histogramCounts().map { it.bucket(java.util.concurrent.TimeUnit.SECONDS) }
+            assertThat(bounds).describedAs(name).contains(0.3)
+        }
     }
 }
