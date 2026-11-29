@@ -1,11 +1,12 @@
-# 2-27 A4: 변경 빈도 편중 스윕. sync.policy uniform.
+# 2-27 A4: 변경 빈도 편중 스윕. A1처럼 비율 2, 변경률 5배(기본값에서는 정책 차이가 드러나지 않을 수 있다, 08 문서 6.1). sync.policy uniform.
 #   lab sweep scenarios/a4-skew-uniform.yaml --param prices.skew --values 0,0.5,1,1.5,2
 name: a4-skew-uniform
 seed: 20261129
 data: { properties: 5000, regions: 10, days: 180, losRuleRatio: 0.2 }
 suppliers: [S1, S2]
+supplierOverrides: { S1: { changeRateMultiplier: 5 }, S2: { changeRateMultiplier: 5 } }
 traffic:
-  demandToBudget: 1
+  demandToBudget: 2
   shape: constant
   regionZipf: 1.0
   comboZipf: 1.2

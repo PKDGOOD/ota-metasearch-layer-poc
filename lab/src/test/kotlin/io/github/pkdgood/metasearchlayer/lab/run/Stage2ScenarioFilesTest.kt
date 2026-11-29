@@ -56,9 +56,10 @@ class Stage2ScenarioFilesTest {
         val a1 = load("a1-policies")
         assertThat(a1.supplierOverrides.mapValues { it.value["changeRateMultiplier"] }).isEqualTo(mapOf("S1" to 5, "S2" to 5))
         assertThat(a1.copy(supplierOverrides = emptyMap())).isEqualTo(base.copy(name = "a1-policies", traffic = base.traffic.copy(demandToBudget = 2.0)))
-        assertThat(load("a3-combo-zipf-uniform")).isEqualTo(base.copy(name = "a3-combo-zipf-uniform", sync = SyncSpec("uniform", true)))
-        assertThat(load("a4-skew-harmonic")).isEqualTo(base.copy(name = "a4-skew-harmonic"))
-        assertThat(load("a4-skew-uniform")).isEqualTo(base.copy(name = "a4-skew-uniform", sync = SyncSpec("uniform", true)))
+        // A3, A4는 A1과 같은 비율 2, 변경률 5배에서 정책과 스윕 대상만 다르다
+        listOf("a3-combo-zipf-uniform" to "uniform", "a3-combo-zipf-harmonic" to "harmonic-optimal", "a4-skew-uniform" to "uniform", "a4-skew-harmonic" to "harmonic-optimal").forEach { (f, pol) ->
+            assertThat(load(f)).describedAs(f).isEqualTo(a1.copy(name = f, sync = SyncSpec(pol, true)))
+        }
         assertThat(load("t4-cold-peak")).isEqualTo(base.copy(name = "t4-cold-peak", traffic = base.traffic.copy(demandToBudget = 3.0), warmStays = 0, warmup = "0s"))
         assertThat(load("b1-full")).isEqualTo(base.copy(name = "b1-full"))
     }
