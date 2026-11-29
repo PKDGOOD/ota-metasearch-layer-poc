@@ -110,10 +110,13 @@ class MetricsCollector(private val api: PrometheusApi) {
             val total = scalar("sum(increase(${metric}_count{${filter.removePrefix(",")}}$range))") ?: return null
             return BucketCount(within, total)
         }
-        fun merge(a: BucketCount?, b: BucketCount?) = if (a == null || b == null) null else BucketCount(a.within + b.within, a.total + b.total)
+        // 라벨 값 하나의 시리즈가 없는 것(예: 재조회가 한 번도 없어 refetched="true"가 없음)은 측정된 0이다.
+        // 전체 지표에 값이 있을 때만 그렇게 보고, 전체가 없으면 측정 없음(null)이다.
+        fun labeled(metric: String, le: Double, filter: String): BucketCount? =
+            bucket(metric, le, filter) ?: if (bucket(metric, le) != null) BucketCount(0.0, 0.0) else null
         val cap = bounds.detailCapSec
-        val refetched = bucket("metasearchlayer_detail_seconds", cap, ",refetched=\"true\"")
-        val notRefetched = bucket("metasearchlayer_detail_seconds", cap, ",refetched=\"false\"")
+        val refetched = labeled("metasearchlayer_detail_seconds", cap, ",refetched=\"true\"")
+        val notRefetched = labeled("metasearchlayer_detail_seconds", cap, ",refetched=\"false\"")
         return Stage2Metrics(
             blocked = rows("sum by (sid) (increase(mocksupplier_requests_total{outcome=\"blocked\"}$range))").associate { (it.labels["sid"] ?: "") to it.value },
             detailRequests = scalar("sum(increase(metasearchlayer_detail_requests_total$range))") ?: 0.0,
@@ -134,9 +137,9 @@ class MetricsCollector(private val api: PrometheusApi) {
             partnerP95Ms = p95("metasearchlayer_partner_seconds", startMs, endMs, evalAtMs),
             list300ms = bucket("metasearchlayer_list_seconds", 0.3),
             listNowait300ms = bucket("metasearchlayer_list_nowait_seconds", 0.3),
-            detailNotRefetched300ms = bucket("metasearchlayer_detail_seconds", 0.3, ",refetched=\"false\""),
+            detailNotRefetched300ms = labeled("metasearchlayer_detail_seconds", 0.3, ",refetched=\"false\""),
             detailRefetchedWithinCap = refetched,
-            detailAllWithinCap = merge(refetched, notRefetched),
+            detailAllWithinCap = bucket("metasearchlayer_detail_seconds", cap),
             partnerWithinDeadline = bucket("metasearchlayer_partner_seconds", bounds.partnerDeadlineSec),
             syncObservationRate = rows("avg by (sid) (avg_over_time(metasearchlayer_sync_observation_rate$range))").associate { (it.labels["sid"] ?: "") to it.value },
             syncTargets = rows("max by (sid) (metasearchlayer_sync_targets)").associate { (it.labels["sid"] ?: "") to it.value },

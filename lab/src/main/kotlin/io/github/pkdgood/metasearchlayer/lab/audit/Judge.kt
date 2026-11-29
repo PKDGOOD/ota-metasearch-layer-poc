@@ -214,7 +214,7 @@ object Judge {
             "U1" to { u1(ideal, config.minExperienceSamples) },
             "U2" to { u2(second) },
             "U4" to { u4(honesty, config.minExperienceSamples) },
-            "N1" to { n1(s2) },
+            "N1" to { n1(s2, metrics.listRequests) },
         )
         val verdicts = config.asserts.associateWith { gate(it, all.getValue(it)(), metrics.auditPublishFailed) }
         val pass = when {
@@ -294,8 +294,11 @@ object Judge {
         limits.forEach { (sid, limit) ->
             val k = drops[sid] ?: 0
             val limited = metrics.rateLimited[sid] ?: 0.0
-            val allowed = if (k > 0 && sid in blocking) k else 0
-            if (limited > allowed) problems += "$sid rate_limited ${limited.toLong()}건(허용 $allowed)"
+            // 한도를 낮췄는데 차단하지 않는 공급사는 429 수의 상한을 3단계(NFR-3)에서 정하므로 이 비교를 건너뛴다
+            if (k == 0 || sid in blocking) {
+                val allowed = if (k > 0) k else 0
+                if (limited > allowed) problems += "$sid rate_limited ${limited.toLong()}건(허용 $allowed)"
+            }
             val blocked = metrics.stage2.blocked[sid] ?: 0.0
             if (blocked > 0) problems += "$sid 차단 중 호출(blocked) ${blocked.toLong()}건"
             if (k > 0 && sid !in blocking) unknown += "$sid(한도 하락 ${k}회, 차단하지 않는 공급사의 상한은 3단계에서 정함)"
@@ -377,12 +380,23 @@ object Judge {
     }
 
     /** N1(NFR-1): 리스트, 상세(다시 묻지 않음), 상세(다시 물음), 서버 간 조회 중 그 실행에 요청이 있는 것을 모두 만족. 보간 없이 버킷 수로 센다. */
-    fun n1(s2: Stage2Metrics): Verdict {
+    fun n1(s2: Stage2Metrics, listRequests: Double = 0.0): Verdict {
         val parts = mutableListOf<String>()
         var failed = false
         var checked = 0
-        fun item(name: String, bucket: BucketCount?, ok: (BucketCount) -> Boolean, rule: String) {
-            if (bucket == null || bucket.total <= 0) {
+        var unknown = false
+        // 버킷이 null이면 측정 없음이다. 그 범주에 요청이 있었는데 평가하지 못하면 판정 불가이고, 요청이 없었으면 건너뛴다.
+        fun item(name: String, bucket: BucketCount?, requested: Boolean, ok: (BucketCount) -> Boolean, rule: String) {
+            if (bucket == null) {
+                if (requested) {
+                    unknown = true
+                    parts += "$name: 요청이 있으나 지표를 읽지 못해 판정 불가"
+                } else {
+                    parts += "$name: 요청이 없어 건너뜀"
+                }
+                return
+            }
+            if (bucket.total <= 0) {
                 parts += "$name: 요청이 없어 건너뜀"
                 return
             }
@@ -391,12 +405,12 @@ object Judge {
             if (!pass) failed = true
             parts += "$name: ${bucket.within.toLong()}/${bucket.total.toLong()} ($rule) ${if (pass) "통과" else "실패"}"
         }
-        item("리스트", s2.list300ms, { 20 * it.within >= 19 * it.total }, "300ms 안 0.95 이상")
-        item("상세(다시 묻지 않음)", s2.detailNotRefetched300ms, { 20 * it.within >= 19 * it.total }, "300ms 안 0.95 이상")
-        item("상세(다시 물음)", s2.detailRefetchedWithinCap, { it.within >= it.total }, "wait-cap-ms + 100ms 안 모두")
-        item("서버 간 조회", s2.partnerWithinDeadline, { 100 * it.within >= 99 * it.total }, "deadline-ms 안 0.99 이상")
+        item("리스트", s2.list300ms, listRequests > 0, { 20 * it.within >= 19 * it.total }, "300ms 안 0.95 이상")
+        item("상세(다시 묻지 않음)", s2.detailNotRefetched300ms, s2.detailRequests > 0, { 20 * it.within >= 19 * it.total }, "300ms 안 0.95 이상")
+        item("상세(다시 물음)", s2.detailRefetchedWithinCap, s2.detailRequests > 0, { it.within >= it.total }, "wait-cap-ms + 100ms 안 모두")
+        item("서버 간 조회", s2.partnerWithinDeadline, s2.partnerRequests > 0, { 100 * it.within >= 99 * it.total }, "deadline-ms 안 0.99 이상")
         val listNowait = s2.listNowait300ms?.takeIf { it.total > 0 }?.let { " 참고: 기다리지 않은 리스트 ${it.within.toLong()}/${it.total.toLong()}" }.orEmpty()
-        val pass = if (failed) false else if (checked == 0) null else true
+        val pass = if (failed) false else if (unknown || checked == 0) null else true
         return Verdict(pass, parts.joinToString("; ") + listNowait)
     }
 

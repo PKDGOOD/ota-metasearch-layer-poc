@@ -24,6 +24,8 @@ class Stage2PrometheusTest {
                 "metasearchlayer_detail_seconds_count{refetched=\"true\"}" to listOf(s(10.0)),
                 "metasearchlayer_detail_seconds_bucket{le=\"1.6\",refetched=\"false\"}" to listOf(s(90.0)),
                 "metasearchlayer_detail_seconds_count{refetched=\"false\"}" to listOf(s(90.0)),
+                "metasearchlayer_detail_seconds_bucket{le=\"1.6\"}" to listOf(s(99.0)),
+                "metasearchlayer_detail_seconds_count{}" to listOf(s(100.0)),
                 "metasearchlayer_partner_seconds_bucket{le=\"0.5\"}" to listOf(s(99.0)),
                 "metasearchlayer_partner_seconds_count{}" to listOf(s(100.0)),
             ),
@@ -36,6 +38,24 @@ class Stage2PrometheusTest {
         assertThat(m.detailAllWithinCap?.within).isEqualTo(99.0)
         assertThat(m.detailAllWithinCap?.total).isEqualTo(100.0)
         assertThat(m.partnerWithinDeadline?.total).isEqualTo(100.0)
+    }
+
+    @Test
+    fun `refetched 라벨 값 하나만 있어도 전체 상세 버킷은 라벨 없이 읽고 없는 라벨은 측정된 0이다`() {
+        val api = Fake(
+            listOf(
+                "metasearchlayer_detail_seconds_bucket{le=\"1.1\",refetched=\"false\"}" to listOf(s(50.0)),
+                "metasearchlayer_detail_seconds_count{refetched=\"false\"}" to listOf(s(50.0)),
+                "metasearchlayer_detail_seconds_bucket{le=\"1.1\"}" to listOf(s(50.0)),
+                "metasearchlayer_detail_seconds_count{}" to listOf(s(50.0)),
+            ),
+        )
+
+        val m = MetricsCollector(api).collect(0, 600_000, emptyList()).stage2
+
+        assertThat(m.detailAllWithinCap).isEqualTo(io.github.pkdgood.metasearchlayer.lab.audit.BucketCount(50.0, 50.0))
+        assertThat(m.detailRefetchedWithinCap).isEqualTo(io.github.pkdgood.metasearchlayer.lab.audit.BucketCount(0.0, 0.0))
+        assertThat(m.detailNotRefetched300ms).isNull()
     }
 
     @Test

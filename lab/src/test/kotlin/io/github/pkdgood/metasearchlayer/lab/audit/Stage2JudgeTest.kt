@@ -169,7 +169,33 @@ class Stage2JudgeTest {
         assertThat(v.detail).contains("S1")
     }
 
+    @Test
+    fun `한도를 낮췄는데 차단하지 않는 공급사의 429는 수를 비교하지 않지만 차단 호출과 permits 초과는 그대로 실패다`() {
+        val limits = mapOf("S1" to s1, "S2" to s2)
+        val drops = mapOf("S1" to 1)
+
+        val limited = Judge.i2(metrics(rateLimited = mapOf("S1" to 5.0)), limits, drops, setOf("S2"))
+        val blocked = Judge.i2(metrics(Stage2Metrics(blocked = mapOf("S1" to 1.0))), limits, drops, setOf("S2"))
+        val over = Judge.i2(metrics().copy(windowRequestsMax = mapOf("S1" to 601.0, "S2" to 9.0)), limits, drops, setOf("S2"))
+
+        assertThat(limited.pass).isNull()
+        assertThat(blocked.pass).isFalse()
+        assertThat(over.pass).isFalse()
+    }
+
     // ---- N1 ----
+
+    @Test
+    fun `N1은 버킷을 읽지 못했는데 요청이 있으면 판정 불가이고 요청이 없으면 건너뛴다`() {
+        val ok = BucketCount(10.0, 10.0)
+
+        assertThat(Judge.n1(Stage2Metrics(detailRequests = 5.0, detailRefetchedWithinCap = ok), listRequests = 100.0).pass).isNull()
+        assertThat(Judge.n1(Stage2Metrics(detailRequests = 5.0, detailRefetchedWithinCap = ok, detailNotRefetched300ms = ok), listRequests = 100.0).pass).isNull()
+        assertThat(Judge.n1(Stage2Metrics(partnerRequests = 3.0, list300ms = ok), listRequests = 1.0).pass).isNull()
+        assertThat(Judge.n1(Stage2Metrics(list300ms = ok), listRequests = 1.0).pass).isTrue()
+        assertThat(Judge.n1(Stage2Metrics(list300ms = BucketCount(1.0, 10.0), partnerRequests = 3.0), listRequests = 10.0).pass).isFalse()
+    }
+
 
     @Test
     fun `M28 리스트가 300ms 안에 0점95면 통과하고 0점94면 실패하며 요청이 없는 서버 간 조회는 건너뛴다고 적는다`() {
