@@ -1,6 +1,4 @@
-# ota-metasearch-layer-poc
-
-**숙박 가격 조회 계층 PoC: 공급사 호출 한도 안에서 실시간에 가깝게 보여 주기**
+# 숙박 가격 조회 계층 PoC: 공급사 호출 한도 안에서 실시간에 가깝게 보여 주기
 
 <p>
 <a href="https://github.com/PKDGOOD/ota-metasearch-layer-poc/actions/workflows/ci.yml"><img src="https://github.com/PKDGOOD/ota-metasearch-layer-poc/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
