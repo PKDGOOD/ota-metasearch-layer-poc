@@ -1,4 +1,4 @@
-"""README 그림(구조 대비, 구조, 핵심 결과, 정책 비교)을 같은 스타일의 SVG로 만든다.
+"""README 그림(기존 구조, 구조, 핵심 결과, 정책 비교)을 같은 스타일의 SVG로 만든다.
 
 사용: python3 docs/readme/make_figures.py
 값은 docs/results/stage-2-runlog.md의 B1, A1 결과와 docs/report.md의 수치를 그대로 쓴다.
@@ -39,35 +39,46 @@ def arrow(d, kind, dashed=False):
     return f'<path d="{d}" fill="none" stroke="{color}" stroke-width="2"{dash} marker-end="url(#a-{kind})"/>\n'
 
 
-def before_after():
+def legacy():
+    """기존 구조의 데이터 흐름. 사용자 조회가 캐시 미스면 그 자리에서 공급사를 호출한다."""
     b = ""
-    # 기존 구조: Redis(짧은 TTL)와 DB(체크인까지 보관)를 두되, 조회 경로에 공급사 API가 실시간으로 꽂혀 있음
-    b += f'<rect x="16" y="16" width="452" height="268" rx="8" fill="{SOFT}"/>\n'
-    b += text(40, 52, "기존 구조", 18, INK, 700) + text(40, 76, "조회 경로에 공급사 API가 실시간으로 연결", 13, MUTED)
-    b += box(40, 100, 96, 46, "손님 조회") + box(166, 100, 110, 46, "서비스") + box(316, 100, 128, 46, "공급사 API", "실시간")
-    b += arrow("M136,123 H162", "call") + arrow("M276,123 H312", "call")
-    b += box(100, 172, 132, 50, "Redis", "짧은 TTL · 응답 속도") + box(252, 172, 160, 50, "DB", "체크인 전까지 보관 · 참고")
-    b += arrow("M206,146 V168", "muted", True) + arrow("M246,146 L290,168", "muted", True)
-    b += text(40, 252, "캐시가 비면 공급사를 실시간으로 불러,", 14, CALL, 600)
-    b += text(40, 272, "손님이 늘면 공급사 호출도 비례해 늘어납니다", 14, CALL, 600)
-    # 이 구조
-    b += f'<rect x="492" y="16" width="452" height="268" rx="8" fill="{SOFT}"/>\n'
-    b += text(516, 52, "이 구조", 18, INK, 700) + text(516, 76, "조회는 저장소에서, 공급사는 한도 안에서만", 13, MUTED)
-    b += box(516, 100, 100, 46, "손님 조회") + box(664, 100, 128, 46, "가격 저장소")
-    b += box(516, 176, 100, 46, "수집 엔진") + box(664, 176, 128, 46, "게이트웨이") + box(828, 176, 96, 46, "공급사")
-    b += arrow("M616,123 H660", "read") + arrow("M616,199 H660", "call") + arrow("M792,199 H824", "call")
-    b += arrow("M728,176 V150", "muted", True)
-    b += text(736, 167, "관측값", 11, MUTED)
-    b += text(516, 250, "손님이 늘어도 공급사 호출은", 14, READ, 600)
-    b += text(516, 270, "한도를 넘지 않습니다", 14, READ, 600)
-    return svg(960, 300, b, "기존 구조와 이 구조의 비교")
+    b += text(30, 34, "기존 구조: 캐시 미스면 조회 경로에서 공급사를 호출", 15, INK, 700)
+    # 사용자 요청
+    b += box(30, 70, 170, 56, "리스트 조회", "페이지의 숙소마다 가용성 조회")
+    b += box(30, 180, 170, 56, "상세 · 결제", "캐시를 읽지 않음(실시간)")
+    # 캐시 조회와 응답
+    b += box(250, 70, 180, 56, "캐시 조회", "cache-aside", fill="#eef4fb", stroke=READ)
+    b += box(500, 64, 110, 44, "응답")
+    b += arrow("M200,98 H246", "read") + arrow("M430,86 H496", "read")
+    b += text(442, 80, "hit", 11.5, READ, 600)
+    # 미스 경로
+    b += box(250, 180, 180, 56, "요청 합치기", "같은 키 동시 요청은 1회")
+    b += box(560, 180, 170, 56, "공급사 API", "실시간 호출", fill="#fbf1ec", stroke=CALL)
+    b += arrow("M340,126 V176", "call") + text(348, 156, "miss", 11.5, CALL, 600)
+    b += arrow("M200,208 H246", "call") + arrow("M430,208 H556", "call")
+    # 받은 값이 저장되는 곳
+    b += box(360, 300, 300, 62, "Redis 캐시 저장", "TTL 30분 ~ 12시간 · 품절 5분 · 실패 2분")
+    b += box(680, 300, 160, 62, "DB 되쓰기", "체크인까지 보관 · 참고용")
+    b += box(856, 300, 134, 62, "가격 풀(Redis)", "정렬 · 필터용")
+    for x in (510, 760, 923):
+        b += arrow(f"M645,236 V268 H{x} V296", "muted")
+    b += arrow("M470,300 V116 H434", "muted", True)
+    b += text(478, 160, "다음 조회의 hit", 11, MUTED)
+    # 결론
+    b += text(30, 410, "공급사 호출 ≈ 리스트 조회 × 페이지당 숙소 수 × 캐시 미스율 + 상세 · 결제 조회", 13.5, CALL, 600)
+    b += text(30, 432, "사용자가 늘면 공급사 호출도 함께 늘어납니다", 13.5, CALL, 600)
+    y = 462
+    b += f'<line x1="30" y1="{y}" x2="58" y2="{y}" stroke="{READ}" stroke-width="2"/>' + text(66, y + 4, "캐시 읽기", 12, INK)
+    b += f'<line x1="170" y1="{y}" x2="198" y2="{y}" stroke="{CALL}" stroke-width="2"/>' + text(206, y + 4, "공급사 호출 경로", 12, INK)
+    b += f'<line x1="350" y1="{y}" x2="378" y2="{y}" stroke="{MUTED}" stroke-width="2"/>' + text(386, y + 4, "받은 값 저장", 12, INK)
+    return svg(1000, 480, b, "기존 구조의 데이터 흐름: 캐시 미스면 조회 경로에서 공급사를 호출")
 
 
 def architecture():
     b = ""
-    b += text(40, 40, "손님 화면", 13, MUTED, 600)
-    screens = [(56, "리스트", "저장값만 읽음"), (122, "서버 간 조회", "저장값만 읽음"),
-               (206, "상세", "낡았을 때만 다시 물음"), (272, "결제 확인", "항상 공급사에 확인")]
+    b += text(40, 40, "사용자 화면", 13, MUTED, 600)
+    screens = [(56, "리스트", "저장값, 빈 첫 페이지만 대기"), (122, "서버 간 조회", "저장값만 읽음"),
+               (206, "상세", "달라졌을 확률 높을 때만 물음"), (272, "결제 확인", "항상 공급사에 확인")]
     for y, t, s in screens:
         b += box(40, y, 210, 50, t, s)
     b += box(360, 76, 230, 70, "가격 저장소", "Redis · 모든 화면이 같은 값", fill="#eef4fb", stroke=READ)
@@ -84,6 +95,8 @@ def architecture():
     # 선
     b += arrow("M250,81 H300 V104 H356", "read") + arrow("M250,147 H300 V124 H356", "read")
     b += arrow("M250,231 H696", "call", True) + arrow("M250,297 H696", "call")
+    b += arrow("M250,95 H320 V184 H696", "call", True)
+    b += text(400, 178, "빈 첫 페이지만 (리스트 대기)", 11, CALL)
     b += arrow("M590,407 H825 V344", "call")
     b += arrow("M825,160 V90", "call")
     b += arrow("M728,160 V118 H594", "muted", True)
@@ -110,7 +123,7 @@ def calls_chart():
     for x in range(0, 9, 2):
         b += text(sx(x), B + 22, x, 12, MUTED, 400, "middle")
     b += f'<line x1="{L}" y1="{B}" x2="{R}" y2="{B}" stroke="#bdbdbd"/>\n'
-    b += text((L + R) / 2, B + 48, "손님 수요 ÷ 공급사 호출 한도", 13, INK, 500, "middle")
+    b += text((L + R) / 2, B + 48, "사용자 수요 ÷ 공급사 호출 한도", 13, INK, 500, "middle")
     b += f'<text x="24" y="{(T + B) / 2}" font-size="13" fill="{INK}" font-weight="500" text-anchor="middle" transform="rotate(-90 24 {(T + B) / 2})">공급사 호출 (건/초)</text>\n'
     b += f'<line x1="{L}" y1="{sy(limit)}" x2="{R}" y2="{sy(limit)}" stroke="{INK}" stroke-width="1.2" stroke-dasharray="6 4"/>'
     b += text(R, sy(limit) - 8, "공급사 한도 20/s", 12, INK, 500, "end")
@@ -124,7 +137,7 @@ def calls_chart():
     # 범례
     b += f'<line x1="{L + 16}" y1="{T + 8}" x2="{L + 44}" y2="{T + 8}" stroke="{CALL}" stroke-width="2.5"/>' + text(L + 52, T + 12, "기존 구조였다면 (조회마다 공급사 호출, 계산값)", 12.5, INK)
     b += f'<line x1="{L + 16}" y1="{T + 30}" x2="{L + 44}" y2="{T + 30}" stroke="{READ}" stroke-width="2.5"/>' + text(L + 52, T + 34, "이 구조 (측정값)", 12.5, INK)
-    return svg(900, 400, b, "손님 수요가 늘어도 이 구조의 공급사 호출은 한도 아래에서 평평하다")
+    return svg(900, 400, b, "사용자 수요가 늘어도 이 구조의 공급사 호출은 한도 아래에서 평평하다")
 
 
 
@@ -143,7 +156,7 @@ def policies_chart():
     return svg(900, T + 5 * 46 + 44, b, "수집 정책별 신선도 비교")
 
 
-for name, fn in (("before-after.svg", before_after), ("architecture.svg", architecture),
+for name, fn in (("legacy-flow.svg", legacy), ("architecture.svg", architecture),
                  ("calls.svg", calls_chart), ("policies.svg", policies_chart)):
     (OUT / name).write_text(fn(), encoding="utf-8")
     print("wrote", OUT / name)
