@@ -97,6 +97,8 @@ services:
       METASEARCHLAYER_CONFIG_LOS_RULE_RATIO: ${DATA_LOS_RULE_RATIO:-}
       METASEARCHLAYER_SYNC_POLICY: ${SYNC_POLICY:-}
       METASEARCHLAYER_SYNC_PACKING: ${SYNC_PACKING:-}
+      # 수집 워커 수(07 문서 5절, 기본 4). 비우면 기본값. 워커 수가 처리량의 병목이 되는지 보는 실험(L6)에서 바꾼다.
+      METASEARCHLAYER_SYNC_WORKERS: ${SYNC_WORKERS:-}
     healthcheck:
       test: ["CMD", "/opt/healthcheck.sh", "8080"]
       interval: 5s

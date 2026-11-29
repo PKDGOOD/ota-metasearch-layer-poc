@@ -36,5 +36,6 @@ docker compose -f deploy/compose.yaml down -v
 | `SEED`, `DATA_PROPERTIES`, `DATA_REGIONS`, `DATA_DAYS`, `DATA_LOS_RULE_RATIO` | `metasearchlayer.config.{seed,properties,regions,days,los-rule-ratio}` | `metasearchlayer.mocksupplier.{seed,properties,regions,days,los-rule-ratio}` |
 | `SUPPLIERS` (예: `S1,S2`) | `deploy/suppliers/<ID>.yaml`만 쓴다 | 같음 |
 | `SYNC_POLICY`, `SYNC_PACKING` | `metasearchlayer.sync.{policy,packing}` | - |
+| `SYNC_WORKERS` | `metasearchlayer.sync.workers` | 비우면 기본값 4. 시나리오 필드가 아니라 실행하는 셸에서 넘긴다 |
 
 값을 주지 않으면 앱의 기본값이 쓰인다. 컨테이너 안의 힙은 `JAVA_OPTS`(기본 `-Xms256m -Xmx768m`)로 바꾼다.
