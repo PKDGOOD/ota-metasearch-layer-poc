@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 330" width="900" height="330" role="img" aria-label="수집 정책별 신선도 비교" font-family="-apple-system, BlinkMacSystemFont, 'Pretendard', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Segoe UI', sans-serif">
+<defs><marker id="a-read" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2f74b5"/></marker><marker id="a-call" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b4532a"/></marker><marker id="a-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b6b6b"/></marker></defs>
+<rect width="900" height="330" fill="#ffffff"/>
+<text x="40" y="30" font-size="13" fill="#6b6b6b" font-weight="600" text-anchor="start">같은 한도에서 계산된 신선도 (이론상 최적 = 100%)</text>
+<text x="216" y="75" font-size="13.5" fill="#1a1a1a" font-weight="400" text-anchor="end">균등</text>
+<rect x="230" y="56" width="460.2" height="28" rx="3" fill="#c4c8cc"/>
+<text x="700.2" y="75" font-size="13" fill="#1a1a1a" font-weight="600" text-anchor="start">78%</text>
+<text x="216" y="121" font-size="13.5" fill="#1a1a1a" font-weight="400" text-anchor="end">변경 빈도 비례</text>
+<rect x="230" y="102" width="525.1" height="28" rx="3" fill="#c4c8cc"/>
+<text x="765.1" y="121" font-size="13" fill="#1a1a1a" font-weight="600" text-anchor="start">89%</text>
+<text x="216" y="167" font-size="13.5" fill="#1a1a1a" font-weight="400" text-anchor="end">수요만</text>
+<rect x="230" y="148" width="584.1" height="28" rx="3" fill="#c4c8cc"/>
+<text x="824.1" y="167" font-size="13" fill="#1a1a1a" font-weight="600" text-anchor="start">99%</text>
+<text x="216" y="213" font-size="13.5" fill="#1a1a1a" font-weight="400" text-anchor="end">binary-optimal</text>
+<rect x="230" y="194" width="590.0" height="28" rx="3" fill="#c4c8cc"/>
+<text x="830.0" y="213" font-size="13" fill="#1a1a1a" font-weight="600" text-anchor="start">100%</text>
+<text x="216" y="259" font-size="13.5" fill="#1a1a1a" font-weight="600" text-anchor="end">harmonic-optimal (기본값)</text>
+<rect x="230" y="240" width="587.05" height="28" rx="3" fill="#2f74b5"/>
+<text x="827.05" y="259" font-size="13" fill="#1a1a1a" font-weight="600" text-anchor="start">99.5%</text>
+<text x="40" y="312" font-size="12" fill="#6b6b6b" font-weight="400" text-anchor="start">최적 정책은 균등 대비 +27 ~ 28%. binary-optimal은 너무 자주 바뀌는 숙소를 포기해, 첫 페이지가 빈 경우가 더 많았습니다(harmonic 9건 대 17 ~ 26건).</text>
+</svg>
