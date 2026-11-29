@@ -79,8 +79,8 @@ object Judge {
             selectionFailureRate = Measures.selectionFailureRate(counts),
             quoteCounts = counts,
             supplierCallsPerSec = callsPerSec,
-            supplierCallsPerSecBeforeBurst = metrics.burstCalls?.let { b -> b.before?.let { it / b.holdSec } },
-            supplierCallsPerSecDuringBurst = metrics.burstCalls?.let { it.during / it.holdSec },
+            supplierCallsPerSecBeforeBurst = metrics.burstCalls?.let { b -> b.baseline?.let { it / b.baselineSec } },
+            supplierCallsPerSecDuringBurst = metrics.burstCalls?.let { it.hold / it.holdSec },
             pricesPerCall = if (totalCalls > 0) metrics.projectorAppliedInRun / totalCalls else null,
             listP95Ms = metrics.listP95Ms["all"],
             quoteP95Ms = metrics.quoteP95Ms,
@@ -180,14 +180,14 @@ object Judge {
         return Verdict(n == 0, "NO_BUDGET으로 확인하지 못한 결제 ${n}건")
     }
 
-    /** 버스트 직전과 유지 구간의 공급사 호출률 변화가 5% 이내인지 본다(08 문서 6절). */
+    /** 버스트 전 평상시 구간과 유지 구간의 공급사 호출률 변화가 5% 이내인지 본다(08 문서 6절). */
     fun g1(burst: BurstCalls?): Verdict {
         if (burst == null) return Verdict(null, "traffic.shape이 burst가 아니라 판정 불가")
-        val beforeCalls = burst.before ?: return Verdict(null, "직전 구간(${burst.holdSec.toLong()}초)이 부하 구간 안에 온전히 들어가지 않아 판정 불가")
-        val before = beforeCalls / burst.holdSec
-        val during = burst.during / burst.holdSec
-        val change = if (before == 0.0) (if (during == 0.0) 0.0 else Double.POSITIVE_INFINITY) else Math.abs(during - before) / before
-        return Verdict(change <= 0.05, "공급사 호출률 직전 ${before}/s, 유지 ${during}/s, 변화 ${change}(5% 이내)")
+        val baselineCalls = burst.baseline ?: return Verdict(null, "평상시 구간(${burst.baselineSec}초)이 20초 미만이라 판정 불가")
+        val base = baselineCalls / burst.baselineSec
+        val during = burst.hold / burst.holdSec
+        val change = if (base == 0.0) (if (during == 0.0) 0.0 else Double.POSITIVE_INFINITY) else Math.abs(during - base) / base
+        return Verdict(change <= 0.05, "공급사 호출률 평상시 ${base}/s, 유지 ${during}/s, 변화 ${change}(5% 이내)")
     }
 
     fun q3(metrics: CollectedMetrics, capMb: Long): Verdict {

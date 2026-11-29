@@ -27,7 +27,7 @@ data class CollectedMetrics(
 )
 
 /**
- * 버스트 직전과 유지 구간의 공급사 호출 수(공급사 합). 두 구간은 같은 길이 [holdSec]다.
- * 직전 구간이 부하 구간 안에 온전히 없으면 [before]는 null이다.
+ * 버스트 전 평상시 구간과 유지 구간의 공급사 호출 수(공급사 합)와 구간 길이(초). 길이가 달라 초당 호출률로 견준다.
+ * 평상시 구간이 너무 짧아 쓰지 않으면 [baseline]은 null이다.
  */
-data class BurstCalls(val holdSec: Double, val before: Double?, val during: Double)
+data class BurstCalls(val baselineSec: Double, val baseline: Double?, val holdSec: Double, val hold: Double)

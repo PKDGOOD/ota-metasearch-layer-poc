@@ -118,21 +118,25 @@ class PrometheusTest {
     }
 
     @Test
-    fun `버스트 유지 구간과 직전 같은 길이 구간의 공급사 호출 수를 따로 구한다`() {
-        val api = FakePrometheus(listOf("sum(increase(mocksupplier_requests_total[100s]" to listOf(s(500.0))))
+    fun `버스트의 평상시 구간과 유지 구간의 공급사 호출 수를 따로 구한다`() {
+        val api = FakePrometheus(
+            listOf(
+                "sum(increase(mocksupplier_requests_total[30s]" to listOf(s(300.0)),
+                "sum(increase(mocksupplier_requests_total[300s]" to listOf(s(3000.0)),
+            ),
+        )
 
-        val m = MetricsCollector(api).collect(0, 600_000, emptyList(), burstHold = 200_000L..300_000L)
+        val m = MetricsCollector(api).collect(0, 600_000, emptyList(), burst = BurstWindows(0L..30_000L, 40_000L..340_000L))
 
-        assertThat(m.burstCalls).isEqualTo(BurstCalls(100.0, 500.0, 500.0))
-        assertThat(api.asked.map { it.first }.count { it.contains("sum(increase(mocksupplier_requests_total[100s]") }).isEqualTo(2)
+        assertThat(m.burstCalls).isEqualTo(BurstCalls(30.0, 300.0, 300.0, 3000.0))
     }
 
     @Test
-    fun `직전 구간이 부하 앞으로 넘어가면 직전 호출 수는 없다`() {
-        val m = MetricsCollector(FakePrometheus(emptyList())).collect(0, 600_000, emptyList(), burstHold = 40_000L..340_000L)
+    fun `평상시 구간이 20초 미만이면 평상시 호출 수는 없다`() {
+        val m = MetricsCollector(FakePrometheus(emptyList())).collect(0, 600_000, emptyList(), burst = BurstWindows(0L..15_000L, 20_000L..40_000L))
 
-        assertThat(m.burstCalls?.before).isNull()
-        assertThat(m.burstCalls?.during).isEqualTo(0.0)
+        assertThat(m.burstCalls?.baseline).isNull()
+        assertThat(m.burstCalls?.hold).isEqualTo(0.0)
     }
 
     @Test

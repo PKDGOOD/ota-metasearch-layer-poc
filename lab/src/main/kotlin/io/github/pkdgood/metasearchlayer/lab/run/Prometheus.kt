@@ -45,9 +45,9 @@ class MetricsCollector(private val api: PrometheusApi) {
      * 시간(`evalAtMs - endMs`)은 `offset`으로 흡수해, 구간이 부하 구간과 어긋나지 않게 한다.
      * 앱 카운터도 누적값이 아니라 이 구간의 증가량이라 `--keep`으로 스택을 재사용해도 이전 실행이 섞이지 않는다.
      * @param outages 중단 구간들(절대 시각). 구간마다 직전 같은 길이 구간과 비교할 리스트 p95를 따로 구한다.
-     * @param burstHold 버스트 유지 구간(절대 시각). 있으면 직전 같은 길이 구간과 공급사 호출 수를 따로 구한다.
+     * @param burst 버스트의 평상시 구간과 유지 구간(절대 시각). 있으면 두 구간의 공급사 호출 수를 따로 구한다.
      */
-    fun collect(startMs: Long, endMs: Long, outages: List<LongRange>, evalAtMs: Long = endMs, burstHold: LongRange? = null): CollectedMetrics {
+    fun collect(startMs: Long, endMs: Long, outages: List<LongRange>, evalAtMs: Long = endMs, burst: BurstWindows? = null): CollectedMetrics {
         val lag = lagSec(endMs, evalAtMs)
         fun scalar(promql: String) = api.query(promql, evalAtMs).firstOrNull()?.value?.takeUnless { it.isNaN() }
         fun bySid(promql: String) = api.query(promql, evalAtMs).associate { (it.labels["sid"] ?: "") to it.value }
@@ -79,14 +79,14 @@ class MetricsCollector(private val api: PrometheusApi) {
                 evalAtMs,
             ).associate { (it.labels["type"] ?: "") to it.value },
             outageBaselineIncomplete = incomplete,
-            burstCalls = burstHold?.let { burstCalls(it, startMs, evalAtMs) },
+            burstCalls = burst?.let { burstCalls(it, evalAtMs) },
         )
     }
 
-    private fun burstCalls(hold: LongRange, startMs: Long, evalAtMs: Long): BurstCalls {
-        val len = hold.last - hold.first
-        val before = if (hold.first - len < startMs) null else supplierCalls(hold.first - len, hold.first, evalAtMs)
-        return BurstCalls(len / 1000.0, before, supplierCalls(hold.first, hold.last, evalAtMs))
+    private fun burstCalls(w: BurstWindows, evalAtMs: Long): BurstCalls {
+        val baselineSec = (w.baseline.last - w.baseline.first) / 1000.0
+        val baseline = if (baselineSec < BurstShape.MIN_BASELINE_SEC) null else supplierCalls(w.baseline.first, w.baseline.last, evalAtMs)
+        return BurstCalls(baselineSec, baseline, (w.hold.last - w.hold.first) / 1000.0, supplierCalls(w.hold.first, w.hold.last, evalAtMs))
     }
 
     /** `[fromMs, toMs]` 구간의 `mocksupplier_requests_total` 증가량(공급사 합) */
