@@ -1,6 +1,8 @@
 package io.github.pkdgood.metasearchlayer.app.checkout
 
 import io.github.pkdgood.metasearchlayer.app.audit.AuditRecorder
+import io.github.pkdgood.metasearchlayer.app.detail.DetailService
+import io.github.pkdgood.metasearchlayer.app.detail.toResponse
 import io.github.pkdgood.metasearchlayer.app.gateway.GatewayResult
 import io.github.pkdgood.metasearchlayer.app.gateway.SupplierGateway
 import io.github.pkdgood.metasearchlayer.app.projector.ObservationPublisher
@@ -34,6 +36,7 @@ class DefaultQuoteService(
     private val properties: CheckoutProperties,
     private val meters: MeterRegistry,
     private val clock: Clock,
+    private val detail: DetailService,
 ) : QuoteService {
     private val log = LoggerFactory.getLogger(DefaultQuoteService::class.java)
 
@@ -61,7 +64,7 @@ class DefaultQuoteService(
         val timer = Timer.builder("metasearchlayer_quote_seconds").tag("sid", sid)
             .publishPercentileHistogram().register(meters)
         val outcome = timer.recordCallable {
-            toOutcome(checkOnce(input), input)
+            withRefreshed(toOutcome(checkOnce(input), input), input)
         }!!
 
         count(sid, outcome)
@@ -111,6 +114,21 @@ class DefaultQuoteService(
             return
         }
         if (!published) log.warn("[checkout] 관측 발행 실패: sid={} property={}", input.supplierId.value, input.propertyId.value)
+    }
+
+    /**
+     * CHANGED, SOLD_OUT이면 숙소를 파는 모든 공급사를 다시 조회해 싣는다(06 문서 2.1). 판정은 이미 정해졌고 재조회 결과로 바꾸지 않는다.
+     * 재조회가 예외로 끝나면(모르는 숙소, 저장소 장애) 판정은 그대로 두고 refreshed만 null로 둔다.
+     */
+    private fun withRefreshed(outcome: QuoteOutcome, input: QuoteInput): QuoteOutcome {
+        if (outcome !is QuoteOutcome.Verified || outcome.response.result == "MATCH") return outcome
+        val refreshed = try {
+            detail.refreshAll(input.propertyId, input.stay).toResponse()
+        } catch (e: Exception) {
+            log.warn("[checkout] 전체 재조회 실패: property={} error={}", input.propertyId.value, e.toString())
+            return outcome
+        }
+        return QuoteOutcome.Verified(outcome.response.copy(refreshed = refreshed))
     }
 
     private fun priceCheckRequest(input: QuoteInput) = PriceCheckRequest(
@@ -170,6 +188,8 @@ class DefaultQuoteService(
             reason = (outcome as? QuoteOutcome.Unverified)?.reason,
             totalMinor = (outcome as? QuoteOutcome.Verified)?.response?.totalMinor,
             validUntilMs = (outcome as? QuoteOutcome.Verified)?.response?.validUntilMs,
+            screenId = context.screenId,
+            checkedAtMs = (outcome as? QuoteOutcome.Verified)?.response?.checkedAtMs,
         )
         try {
             audit.quote(record)

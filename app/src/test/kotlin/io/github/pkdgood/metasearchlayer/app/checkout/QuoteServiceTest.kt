@@ -17,6 +17,7 @@ class QuoteServiceTest {
     private val meters = SimpleMeterRegistry()
     private val audit = RecordingAudit()
     private val publisher = RecordingPublisher()
+    private val detail = FakeDetailService()
 
     private fun service(gateway: FakeGateway) = DefaultQuoteService(
         gateway = gateway,
@@ -26,6 +27,7 @@ class QuoteServiceTest {
         properties = CheckoutProperties(),
         meters = meters,
         clock = clock,
+        detail = detail,
     )
 
     private fun gatewayReturning(result: GatewayResult<PriceCheck>) = FakeGateway { result }
@@ -257,7 +259,7 @@ class QuoteServiceTest {
         }
         val svc = DefaultQuoteService(
             gatewayReturning(GatewayResult.Ok(QuoteFixtures.available(184_000))),
-            OnePropertyCatalog(QuoteFixtures.property), failing, publisher, CheckoutProperties(), meters, clock,
+            OnePropertyCatalog(QuoteFixtures.property), failing, publisher, CheckoutProperties(), meters, clock, detail,
         )
 
         val response = verified(svc.quote(QuoteFixtures.input(), QuoteFixtures.context))

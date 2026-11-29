@@ -26,11 +26,13 @@ class QuoteController(private val quoteService: QuoteService) {
         @RequestBody request: QuoteRequest,
         @RequestHeader("X-Request-Id", required = false) requestId: String?,
         @RequestHeader("X-Client-Id", required = false) clientId: String?,
+        @RequestHeader("X-Debug-Screen", required = false) screenId: String?,
     ): ResponseEntity<Any> {
         val input = toInput(request)
         val context = RequestContext(
             requestId = requestId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
             clientId = clientId?.takeIf { it.isNotBlank() } ?: "anonymous",
+            screenId = screenId?.takeIf { it.isNotBlank() },
         )
         return when (val outcome = quoteService.quote(input, context)) {
             is QuoteOutcome.Verified -> ResponseEntity.ok(outcome.response)

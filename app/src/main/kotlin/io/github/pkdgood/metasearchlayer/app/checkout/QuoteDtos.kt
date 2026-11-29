@@ -1,5 +1,7 @@
 package io.github.pkdgood.metasearchlayer.app.checkout
 
+import io.github.pkdgood.metasearchlayer.app.detail.DetailResponse
+
 /** POST /api/checkout/quote 요청 본문(06 문서 2절). */
 data class QuoteRequest(
     val supplierId: String,
@@ -23,6 +25,8 @@ data class QuoteResponse(
     val checkedAtMs: Long,
     /** 공급사가 유효 시간을 주지 않으면 null */
     val validUntilMs: Long?,
+    /** 06 문서 2.1. CHANGED, SOLD_OUT이면 전체 재조회 결과(4절 모양). MATCH면 null */
+    val refreshed: DetailResponse? = null,
 )
 
 /** 503 응답. */
