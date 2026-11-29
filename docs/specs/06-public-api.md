@@ -50,7 +50,7 @@ GET /api/properties?region=<RegionId>&checkin=<yyyy-MM-dd>&nights=<1..7>&adults=
 - `cursor`는 순위 정수를 Base64로 감싼 것이다. 클라이언트는 뜻을 몰라야 한다. 풀리지 않는 값이면 `400 BAD_CURSOR`.
 - 같은 스크롤 안에서 같은 숙소가 두 번 실리지 않는다. 순위는 고정이고 커서는 살펴본 위치이기 때문이다.
 - 스크롤 도중에 앞쪽 숙소의 값이 새로 채워져도 그 스크롤에는 나타나지 않는다. 받아들인 동작이다.
-- 조회마다 수요를 기록한다: `SeenStays.touch(regionId, stay)` (07 문서).
+- 조회마다 수요를 기록한다. 1단계는 `SeenStays.touch(regionId, stay)`, 2단계는 `DemandSignals.record`(07 문서 7절, 채널 `LIST`)를 부르고 `record`가 `touch`를 부른다.
 - 요청 전체를 `BrowseMarker.during("list") { ... }` 안에서 처리한다(04 문서).
 - 요청 헤더에 `X-Debug-Option: true`가 있으면 `price`에 `roomTypeId`, `optionId`, `rateType`을 더해 준다. 부하 스크립트가 결제 확인을 부르는 데 쓴다(08 문서). 헤더가 없으면 이 필드들은 응답에 없다.
 - 표본 추출 대상이면 대조용 기록을 남긴다(08 문서). 2단계: 필터가 걸린 요청은 `ListSample`을 남기지 않는다(1.1).
@@ -79,7 +79,7 @@ GET /api/properties?region=rg017&checkin=2027-01-10&nights=2&adults=2&stars=4,5&
 - 필터가 하나라도 걸린 요청은 대조용 기록 `ListSample`을 남기지 않는다. `ListSample`에는 필터가 없어(08 문서 1절, 형식은 바꾸지 않는다), 사후 대조가 지역 전체의 정답과 견주면 필터 때문에 빈 페이지를 리스트의 결함으로 잘못 센다. 따라서 Q1(`emptyListWithBookable`)과 `realtimeMatchRate`는 필터 없는 요청으로만 판정한다. `CoverageSnapshot`은 필터와 무관하게 (지역, 조합) 전체를 담으므로 그대로 남긴다.
 - 가격대 필터(`minPrice`, `maxPrice`)는 저장소 값으로 거르는 것이라 정렬 인덱스와 함께 4단계에서 더한다.
 
-하위 지역은 01 문서의 `PropertyInfo.subRegionId`(오케스트레이터 PR)를 쓴다. 숙소가 어느 하위 지역에 속하는지와 지역에 속한 하위 지역의 목록은 그 값에서 얻는다. 그 PR이 합쳐지기 전까지 2-11은 `stars`와 `minReview`만 한다.
+하위 지역은 01 문서의 `PropertyInfo.subRegionId`와 `Catalog.subRegions(regionId)`를 쓴다. 숙소가 어느 하위 지역에 속하는지와 지역에 속한 하위 지역의 목록은 그 값에서 얻는다.
 
 ### 1.2 리스트 대기 (2단계, 작업 2-12)
 
@@ -438,7 +438,7 @@ A6과 A7은 리스트 대기가 꺼졌거나(`metasearchlayer.listwait.enabled=f
 | --- | --- | --- |
 | A9 | `stars=4,5` | 4성과 5성만 실림. 끝이 아니면 20개 |
 | A10 | `minReview=4.0` | 평점 4.0 이상만 실림. 4.0인 숙소도 실림 |
-| A11 | `subRegion`에 하위 지역 둘 | 두 하위 지역의 숙소만 실림 (01의 `subRegionId`가 합쳐진 뒤) |
+| A11 | `subRegion`에 하위 지역 둘 | 두 하위 지역의 숙소만 실림 |
 | A12 | 필터 셋을 함께 줌 | 셋을 모두 만족하는 숙소만 실림 |
 | A13 | 필터에 맞고 팔 수 있는 숙소가 15개뿐 | 15개와 null 커서 |
 | A14 | 필터를 준 채 50페이지 연속 조회 | 중복 0. 끝이 아닌 응답은 모두 20개 |

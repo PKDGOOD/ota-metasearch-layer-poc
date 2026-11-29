@@ -10,6 +10,7 @@
 @JvmInline value class RoomTypeId(val value: String)    // 서비스 쪽 객실 ID. "p000123-r02"
 @JvmInline value class OptionId(val value: String)      // 서비스 쪽 옵션 ID. "p000123-r02-o03"
 @JvmInline value class RegionId(val value: String)      // "rg017"
+@JvmInline value class SubRegionId(val value: String)   // 지역 안의 하위 지역. "rg017-s02" (2단계)
 @JvmInline value class RateType(val value: String)      // 공급사의 요금 유형. "A", "B". 유형이 하나인 공급사는 "A". `:`를 쓰지 않는다(저장소 필드 이름의 구분자, 05 문서 4절)
 ```
 
@@ -104,6 +105,7 @@ data class PropertyInfo(
     val reviewScore: Double,       // 0.0..5.0
     val rank: Int,                 // 지역 안 추천 순위. 0이 가장 앞. 지역 안에서 유일
     val suppliers: List<SupplierId>,   // 이 숙소를 파는 공급사
+    val subRegionId: SubRegionId,  // 속한 하위 지역. 모든 숙소에 하나씩 (2단계, 리스트 필터 06 문서 1.1)
 )
 
 interface Catalog {
@@ -111,6 +113,7 @@ interface Catalog {
     fun propertiesInRegion(regionId: RegionId): List<PropertyInfo>     // rank 오름차순
     fun propertiesOfSupplier(supplierId: SupplierId): List<PropertyId>
     fun regions(): List<RegionId>
+    fun subRegions(regionId: RegionId): List<SubRegionId>     // 그 지역의 하위 지역. 번호 오름차순 (2단계)
 }
 ```
 
