@@ -26,10 +26,13 @@
 | `core.supplier` | 어댑터 계약, 능력 선언, 결과 타입 | 02 |
 | `core.event` | 가격 관측 이벤트, 대조용 기록 | 05, 08 |
 | `core.seed` | 시드 카탈로그와 가격·재고 생성 | 03 |
+| `core.policy` | 수집 정책 다섯 가지의 갱신 빈도 계산. `app.sync`와 `lab`이 함께 쓴다 (2단계) | 07 |
 | `mocksupplier.engine` | 가격·재고 엔진, 변경, 정답 이력 | 03 |
 | `mocksupplier.dialect.a` | 방언 A의 HTTP | 03 |
+| `mocksupplier.dialect.b` | 방언 B의 HTTP (2단계) | 03 |
 | `mocksupplier.admin` | 혼란 주입, 정답 조회, 지표 | 03 |
 | `app.adapter.a` | 방언 A 어댑터 | 02, 03 |
+| `app.adapter.b` | 방언 B 어댑터 (2단계) | 02, 03 |
 | `app.adapter.registry` | 어댑터 등록과 조회 | 02 |
 | `app.gateway` | 예산 확인, 어댑터 호출, 결과 보고 | 04 |
 | `app.budget` | Lua 스크립트, 임대 클라이언트 | 04 |
@@ -40,7 +43,7 @@
 | `app.detail` | 상세 API, 상세 재조회, 결제 실패 뒤 전체 재조회 (2단계) | 06, 09 |
 | `app.partner` | 서버 간 조회 API (2단계) | 06 |
 | `app.checkout` | 결제 확인 API | 06 |
-| `app.sync` | 갱신 일정, 묶음 채우기, 워커 | 07 |
+| `app.sync` | 갱신 일정, 묶음 채우기, 워커. 2단계에 수요 신호와 변경 빈도 추정 소비자 | 05, 07 |
 | `app.audit` | 대조용 기록 발행 | 08 |
 | `app.config` | 공통 설정, 직렬화, 시계 | 이 문서 |
 | `lab.run` | 설정 해석, 기동, 부하, 수집 | 08 |
