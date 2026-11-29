@@ -123,6 +123,32 @@ class LabRunTest {
     }
 
     @Test
+    fun `compose가 실패하면 실패한 단계와 전체 스택을 stderr와 error txt에 남긴다`() {
+        val pause = VirtualPause()
+        val root = repo()
+        val file = root.resolve("s.yaml").also { Files.writeString(it, relaxed) }
+        val commands = FakeCommands(pause, answer = { if (it.contains("up")) CommandResult(1, "no docker") else CommandResult(0, "") })
+        val steps = LabSteps(root, commands, pause, FakeAdmin(), Metrics(0.0), Audit(emptyList()), emptyMap())
+        val errors = mutableListOf<String>()
+
+        val code = LabRun(root, steps, FakeGroundTruth(), pause, commands).run(file, keep = false) { errors += it }
+
+        assertThat(code).isEqualTo(2)
+        val dir = Files.list(root.resolve("results")).use { it.toList() }.single()
+        val errorFile = Files.readString(dir.resolve("error.txt"))
+        assertThat(errorFile).contains("2단계").contains("LabRunException").contains("at ").contains("startStack")
+        assertThat(errors.single()).contains("2단계").contains("startStack")
+        assertThat(Files.exists(dir.resolve("summary.json"))).isFalse()
+    }
+
+    @Test
+    fun `설정 오류는 결과 디렉터리가 없으므로 error txt를 쓰지 않는다`() {
+        val (_, _, results) = run(relaxed.replace("warmStays: 20", "warmStays: 20\nwhat: 1"))
+
+        assertThat(Files.exists(results)).isFalse()
+    }
+
+    @Test
     fun `인자가 틀리면 사용법을 보이고 2로 끝난다`() {
         assertThat(io.github.pkdgood.metasearchlayer.lab.execute(emptyList())).isEqualTo(2)
         assertThat(io.github.pkdgood.metasearchlayer.lab.execute(listOf("sweep", "x"))).isEqualTo(2)
