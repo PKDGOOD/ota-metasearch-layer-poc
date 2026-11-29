@@ -29,6 +29,49 @@ object QuoteAudit {
         return Result(confirmed.size, unbacked)
     }
 
+    /** 정답과 직접 대조하는 공급사(가격 확인을 고정하지 않는 방언 B)의 I4 집계 */
+    data class DirectResult(val checked: Int, val violations: Int, val matchedAtWindowEnd: Int, val unverifiable: Int)
+
+    /**
+     * 가격 확인 결과를 고정하지 않는 공급사의 `MATCH`, `CHANGED` 기록을 확인 시각(`checkedAtMs`)의 정답과 직접 비교한다(08 문서 6.4).
+     * 다르면 응답 시각(`atMs`)의 정답과 한 번 더 비교해 같으면 `matchedAtWindowEnd`로 센다. 둘 다 다르면 위반.
+     * `checkedAtMs`가 null이면 판정할 수 없다(`unverifiable`).
+     */
+    fun verifyDirect(quotes: List<QuoteRecord>, truth: GroundTruth): DirectResult {
+        var checked = 0
+        var violations = 0
+        var atEnd = 0
+        var unverifiable = 0
+        quotes.filter { it.result == "MATCH" || it.result == "CHANGED" }.forEach { q ->
+            checked++
+            val checkedAt = q.checkedAtMs
+            if (checkedAt == null) {
+                unverifiable++
+                return@forEach
+            }
+            val amount = q.totalMinor ?: q.displayedTotalMinor
+            fun same(at: Long) = IdealLine.truthAt(truth, q, at).let { it.available && it.total == amount }
+            when {
+                same(checkedAt) -> Unit
+                same(q.atMs) -> atEnd++
+                else -> violations++
+            }
+        }
+        return DirectResult(checked, violations, atEnd, unverifiable)
+    }
+
+    fun directVerdict(results: Map<String, DirectResult>): Verdict {
+        val detail = results.entries.joinToString("; ") { (sid, r) ->
+            "$sid 확인 ${r.checked}건, 위반 ${r.violations}건, 응답 시각의 정답과 일치 ${r.matchedAtWindowEnd}건, 판정 불가 ${r.unverifiable}건"
+        }
+        val pass = when {
+            results.values.any { it.violations > 0 } -> false
+            results.values.any { it.unverifiable > 0 } -> null
+            else -> true
+        }
+        return Verdict(pass, detail)
+    }
+
     fun verdict(result: Result): Verdict {
         val ok = result.unbacked.isEmpty()
         return Verdict(ok, "확인한 결제 ${result.checked}건 중 공급사 기록이 없는 것 ${result.unbacked.size}건")
