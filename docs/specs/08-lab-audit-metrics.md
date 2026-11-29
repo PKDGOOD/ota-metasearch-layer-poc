@@ -187,7 +187,7 @@ results/<name>-<yyyyMMdd-HHmmss>/
 | `selectionFailureRate` | (`CHANGED` + `SOLD_OUT`) ÷ (`MATCH` + `CHANGED` + `SOLD_OUT`) |
 | `supplierCallsPerSec` | mock 지표 `mocksupplier_requests_total`의 실행 구간 평균. 공급사별 |
 | `pricesPerCall` | `metasearchlayer_projector_applied_total{result="applied"}` ÷ 공급사 호출 수 |
-| `supplierCallsPerSecBeforeBurst`, `supplierCallsPerSecDuringBurst` | `traffic.shape`이 burst일 때만. 버스트 직전 구간과 버스트 유지 구간에서 `mocksupplier_requests_total`의 증가량(공급사 합) ÷ 구간 초. 구간은 아래 G1에서 정한다. burst가 아니거나 직전 구간을 잡지 못하면 없다(null) |
+| `supplierCallsPerSecBeforeBurst`, `supplierCallsPerSecDuringBurst` | `traffic.shape`이 burst일 때만. 평상시 구간과 버스트 유지 구간에서 `mocksupplier_requests_total`의 증가량(공급사 합) ÷ 구간 초. 구간은 아래 G1에서 정한다. burst가 아니거나 평상시 구간이 20초 미만이면 없다(null) |
 | `listP95Ms`, `quoteP95Ms` | 히스토그램에서 |
 | `legacyCallsPerSec` | 4절의 식에 실제 들어온 요청 수를 넣은 값 (계산선) |
 | `demandToBudgetActual` | `legacyCallsPerSec` ÷ 공급사 한도 합 |
@@ -212,16 +212,16 @@ theoreticalFreshness = (1 − exp(−Δ × T)) ÷ (Δ × T)
 | Q1 | `listInclusionTop80`이 0.95 이상이고 `emptyListWithBookable`이 0 |
 | Q2 | `reason`이 `NO_BUDGET`인 `QuoteRecord`가 0 |
 | Q3 | `metasearchlayer_store_memory_bytes`의 최댓값이 `storeMemoryCapMb` 이하 |
-| G1 | `traffic.shape`이 burst면, 버스트 직전 구간과 버스트 유지 구간의 공급사 호출률(초당, 공급사 합)을 비교해 변화가 5% 이내(`abs(유지 − 직전) ÷ 직전 <= 0.05`. 직전이 0이면 유지도 0일 때만 통과). 직전 구간은 유지 구간과 같은 길이로 잡되 부하 구간 안에 온전히 들어가야 하고, 안 들어가면 판정 불가. shape이 burst가 아니면 판정 불가 |
+| G1 | `traffic.shape`이 burst면, 버스트 전 평상시 구간과 버스트 유지 구간의 공급사 호출률(초당, 공급사 합)을 비교해 변화가 5% 이내(`abs(유지 − 평상시) ÷ 평상시 <= 0.05`. 평상시가 0이면 유지도 0일 때만 통과). 두 구간의 길이가 달라도 초당 호출률로 비교한다. 평상시 구간이 20초 미만이면 판정 불가. shape이 burst가 아니면 판정 불가 |
 
 G1의 구간(`load/browse.js`의 단계와 같다). `burst:<배수>:<도달 초>:<유지 초>`와 `DURATION`(초)에서 `pre = min(30, floor(DURATION ÷ 4))`로 두면, 부하 시작을 0초로 하여:
 
 | 구간 | 시작 | 끝 |
 | --- | --- | --- |
+| 평상시 | 0 | `pre` |
 | 버스트 유지 | `pre + 도달 초` | `pre + 도달 초 + 유지 초` |
-| 버스트 직전 | `pre + 도달 초 − 유지 초` | `pre + 도달 초` |
 
-직전 구간의 시작이 0초보다 앞이면(`유지 초 > pre + 도달 초`) 온전히 들어가지 않은 것이라 판정 불가다. 올라가는 구간(`pre`부터 `pre + 도달 초`)은 직전 구간에 겹쳐 들어갈 수 있고, 겹치는 것을 따로 빼지 않는다. 같은 길이를 잡는다는 규칙 그대로다.
+올라가는 구간(`pre`부터 `pre + 도달 초`)은 어느 쪽에도 넣지 않는다. `pre`가 20초 미만이면(`DURATION`이 80초 미만) 평상시 구간이 너무 짧아 판정 불가다. 비교하려는 것은 평상시에서 배수만큼 뛰어도 공급사 호출률이 같은지이므로 기준은 평상시 구간이다. 예: `burst:100:10:300`, 10분이면 평상시 0 ~ 30초, 유지 40 ~ 340초.
 
 I4를 정답 가격과 직접 비교하지 않는 이유: 공급사는 가격 확인 응답을 유효 시간 동안 고정해 준다(03 문서). 그 값으로 진행한 결제는 그사이 가격이 변했어도 옳다. 확인할 것은 "응답한 금액이 공급사가 실제로 내준 금액인가"다.
 
