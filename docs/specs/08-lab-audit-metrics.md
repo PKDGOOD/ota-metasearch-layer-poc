@@ -1,6 +1,11 @@
 # 08. 실험 실행기, 사후 대조, 지표
 
-모듈 `lab`, 패키지 `app.audit`, 디렉터리 `load/`, `scenarios/`. 범위는 1단계: 리스트와 결제 확인의 측정, 불변식 I1·I2·I4와 품질 하한 Q1 ~ Q3의 판정, 계산선과 이론 한계.
+모듈 `lab`, 패키지 `app.audit`, 디렉터리 `load/`, `scenarios/`. 범위는 1단계와 2단계다.
+
+- 1단계: 리스트와 결제 확인의 측정, 불변식 I1·I2·I4와 품질 하한 Q1 ~ Q3의 판정, 계산선과 이론 한계, G1.
+- 2단계: 2단계 명세(04, 06, 07, 09)가 더한 지표(2절), 상세의 대조용 기록(1절), 이상선(작업 2-21), 리스트의 정직함과 가격 일치율(2-22), 부하 스크립트의 상세·서버 간 조회·필터(2-23), 판정 U1·U2·U4(2-24), 2단계 실험 2-25 ~ 2-33의 설정(4절).
+
+각 절에서 2단계가 1단계와 달라지는 곳은 **2단계에서 바뀜** 또는 "(2단계)"로 표시한다. 1단계의 측정과 판정은 2단계에서도 그대로 쓴다.
 
 ## 1. 대조용 기록 (`app.audit`)
 
@@ -75,6 +80,69 @@ data class QuoteRecord(           // type = "QUOTE"
 | `metasearchlayer_audit_publish_failed_total` | counter | `type` | 대조용 기록 발행 실패 |
 
 `metasearchlayer_gateway_calls_on_browse_total`은 이렇게 센다: `app.catalog`의 요청 필터가 스레드에 표시를 달고, 게이트웨이가 호출될 때 그 표시가 있으면 올린다. 구조 규칙 R5가 컴파일 시점의 보장이라면 이것은 실행 시점의 보장이다.
+
+### 2.1 2단계에서 라벨 값이 더해지는 지표
+
+이름과 종류는 그대로이고 라벨이 받는 값만 늘어난다.
+
+| 이름 | 더해지는 값 | 정한 곳 |
+| --- | --- | --- |
+| `metasearchlayer_gateway_calls_total` | `class`에 `DETAIL`, `LIST_WAIT` | 04 문서 1.1 |
+| `metasearchlayer_gateway_calls_on_browse_total` | `endpoint`에 `partner` | 06 문서 5절 |
+| `metasearchlayer_budget_granted_total` | `class`에 `DETAIL`, `LIST_WAIT` | 04 문서 5.1 |
+| `metasearchlayer_observations_published_total` | `source`에 `DETAIL` | 09 문서 3절 |
+| `metasearchlayer_audit_publish_failed_total` | `type`에 `DETAIL_SAMPLE` | 이 문서 1절 |
+
+### 2.2 2단계에 더하는 지표
+
+종류와 라벨은 정한 문서의 정의를 그대로 옮겨 적는다. 뜻이 어긋나면 정한 문서가 맞다.
+
+| 이름 | 종류 | 라벨 | 뜻 | 정한 곳 |
+| --- | --- | --- | --- | --- |
+| `metasearchlayer_budget_limit_signals_total` | counter | `sid`, `signal`(`throttled`, `blocked`) | `report`를 부른 횟수 | 04 문서 5.1 |
+| `metasearchlayer_budget_effective_permits` | gauge | `sid` | Lua가 돌려준 마지막 `effectivePermits` | 04 문서 5.1 |
+| `metasearchlayer_budget_blocked_until_ms` | gauge | `sid` | Lua가 돌려준 마지막 `blockedUntilMs`. 차단 중인지 보는 용도 | 04 문서 5.1 |
+| `metasearchlayer_list_wait_total` | counter | `outcome`(`ListWaitOutcome`) | `ListWait.await`의 결과 | 06 문서 1.2 |
+| `metasearchlayer_list_wait_seconds` | histogram | - | 리스트 요청이 기다린 시간(`RECENT`, `DISABLED` 제외) | 06 문서 1.2 |
+| `metasearchlayer_list_nowait_seconds` | histogram | - | 기다리지 않은 리스트 요청만의 응답 시간. 참고용 | 06 문서 1.2 |
+| `metasearchlayer_detail_seconds` | histogram | - | 상세 응답 시간 | 06 문서 4절 |
+| `metasearchlayer_partner_seconds` | histogram | - | 서버 간 조회 응답 시간 | 06 문서 5절 |
+| `metasearchlayer_partner_items_total` | counter | `priced`(`true`, `false`) | 서버 간 조회가 응답한 숙소 수. 가격 응답률의 원천 | 06 문서 5절 |
+| `metasearchlayer_partner_deadline_missed_total` | counter | - | 시한을 넘겨 모두 null로 답한 요청 | 06 문서 5절 |
+| `metasearchlayer_detail_requests_total` | counter | `called`(`true`, `false`) | 상세 요청 수. 시작한 재조회 중 하나라도 어댑터까지 갔으면 `true` | 09 문서 8절 |
+| `metasearchlayer_detail_refetch_total` | counter | `sid`, `class`(`DETAIL`, `CHECKOUT`), `outcome`(`RefetchOutcome`), `joined`(`true`, `false`) | 공급사별 판단과 재조회의 결과 | 09 문서 8절 |
+| `metasearchlayer_detail_refetch_wait_seconds` | histogram | - | 재조회가 있었던 상세 요청이 기다린 시간 | 09 문서 8절 |
+| `metasearchlayer_detail_piggyback_items` | histogram | `sid` | 재조회 호출 하나에 끼워 실은 숙소 수 | 09 문서 8절 |
+| `metasearchlayer_detail_client_capped_total` | counter | - | 클라이언트별 상한에 걸린 요청 | 09 문서 8절 |
+| `metasearchlayer_sync_workers` | gauge | `sid` | 지금 일하는 수집 워커 수(07 문서 11절의 `W`). `workers`를 고정하면 그 값 | 이 문서 (07 문서 11절이 제안) |
+| `metasearchlayer_demand_signals_dropped_total` | counter | `channel`(`LIST`, `DETAIL`, `PARTNER`) | 클라이언트별 상한에 걸려 버린 수요 신호 | 이 문서 (07 문서 7절이 제안) |
+| `metasearchlayer_rate_estimator_skipped_total` | counter | `reason`(`unreadable`, `checkout`, `stale`) | 변경 빈도 추정 소비자가 통계에 넣지 않은 메시지. `unreadable`은 역직렬화 실패, `checkout`은 `source`가 `CHECKOUT`이라 쓰지 않은 것, `stale`은 `rate_observe.lua`가 `{0}`을 돌려준 것(중복이나 늦게 도착) | 이 문서 (05 문서 8절, 07 문서 8절이 제안) |
+| `metasearchlayer_sync_targets` | gauge | `sid` | 마지막 일정 계산의 대상 수 `N`(07 문서 3절 2) | 이 문서 (6절 이론 한계) |
+| `metasearchlayer_sync_observation_rate` | gauge | `sid` | 마지막 일정 계산의 초당 관측 수 `R`(07 문서 3절 2, 2단계 식) | 이 문서 (6절 이론 한계) |
+
+이름을 이 문서가 정한 다섯(`sync_workers`, `demand_signals_dropped_total`, `rate_estimator_skipped_total`, `sync_targets`, `sync_observation_rate`)은 `app.sync`가 올린다. 07 문서는 이것을 제안만 했으므로 구현 작업(2-6, 2-7, 2-9)이 이 표의 이름을 쓴다.
+
+**히스토그램의 버킷 경계 (2단계).** 6절의 판정은 분위수를 보간하지 않고 버킷의 개수로 한다(`le` 버킷의 수 ÷ 전체 수). 그래서 아래 경계를 Micrometer의 `serviceLevelObjectives`로 반드시 둔다. 이름, 종류, 라벨은 바뀌지 않는다.
+
+| 지표 | 경계 (초) | 쓰는 판정 |
+| --- | --- | --- |
+| `metasearchlayer_list_seconds`, `metasearchlayer_list_nowait_seconds` | 0.3 | N1 |
+| `metasearchlayer_detail_seconds` | 0.3, `(metasearchlayer.detail.wait-cap-ms + 100) ÷ 1000` | I1, N1 |
+| `metasearchlayer_partner_seconds` | `metasearchlayer.partner.deadline-ms ÷ 1000` | N1 |
+
+경계가 설정값에서 오는 것은 앱이 기동할 때 그 설정으로 계산해 둔다. 실험 설정이 `detail.waitCap`을 바꾸면(4절) 경계도 따라 바뀐다.
+
+### 2.3 mock 공급사의 지표 (03 문서 7절)
+
+정의는 03 문서에 있다. `lab`이 읽는 것이라 2단계에 더해진 값과 함께 옮겨 적는다.
+
+| 이름 | 종류 | 라벨 | 2단계에서 더해진 것 |
+| --- | --- | --- | --- |
+| `mocksupplier_requests_total` | counter | `sid`, `endpoint`(`rates`, `price_check`, `availability`), `outcome`(`ok`, `rate_limited`, `blocked`, `unavailable`, `unauthorized`, `bad_request`) | `endpoint="availability"`(방언 B의 요금 조회), `outcome="blocked"`(방언 B의 차단 중 요청) |
+| `mocksupplier_window_requests_max` | gauge | `sid` | - |
+| `mocksupplier_response_seconds` | histogram | `sid`, `endpoint` | 새 지표 |
+
+방언 B의 `rate_limited`는 차단을 시작시킨 요청이고, `blocked`는 차단 중에 들어와 거부된 요청이다(03 문서 7절). 6절의 I2가 둘을 다르게 센다.
 
 ## 3. 부하 스크립트 (`load/browse.js`)
 
