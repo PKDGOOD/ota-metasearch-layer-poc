@@ -38,7 +38,10 @@ class SyncEngineTest(
         val publisher = FakePublisher()
         val queue = SyncQueue(redis)
         val catalog = FakeCatalog(mapOf(region to properties(region, 5, listOf(sid))))
-        val scheduler = UniformScheduler(redis, queue, FakeSeenStays(listOf(region to stay)), catalog, FakePriceStore(), gateway, props, clock)
+        val scheduler = UniformScheduler(
+            redis, queue, FakeSeenStays(listOf(region to stay)), catalog, FakePriceStore(), gateway,
+            FakeBudgetReader(), FakeDemandSignals(), FakeChangeRates(), props, clock,
+        )
         val fetcher = CellFetcher(gateway, publisher, SimpleMeterRegistry(), Duration.ofSeconds(5))
         val engine = SyncEngine(listOf(sid), scheduler, SyncWorker(queue, fetcher, gateway, props, clock), props)
 
@@ -90,6 +93,9 @@ class SyncConfigTest {
         runner
             .withBean(AdapterRegistry::class.java, { registry })
             .withBean(io.github.pkdgood.metasearchlayer.app.gateway.SupplierGateway::class.java, { FakeGateway() })
+            .withBean(io.github.pkdgood.metasearchlayer.app.budget.BudgetReader::class.java, { FakeBudgetReader() })
+            .withBean(DemandSignals::class.java, { FakeDemandSignals() })
+            .withBean(ChangeRates::class.java, { FakeChangeRates() })
             .withBean(io.github.pkdgood.metasearchlayer.app.projector.ObservationPublisher::class.java, { FakePublisher() })
             .withBean(io.github.pkdgood.metasearchlayer.app.store.PriceStore::class.java, { FakePriceStore() })
             .withBean(io.github.pkdgood.metasearchlayer.core.model.Catalog::class.java, { FakeCatalog(emptyMap()) })
