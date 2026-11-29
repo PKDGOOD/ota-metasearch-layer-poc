@@ -194,7 +194,9 @@ data class RateTypeStay(val state: StockState, val version: Long, val requestedA
 
 1. 지문을 만든다.
 2. `rate_observe.lua`(07 문서 8절)를 부른다. `ttlSeconds`는 4절의 2단계 규칙, `maxIntervals`는 `metasearchlayer.sync.rate.max-intervals`.
-3. 반환이 `{2, changed, interval}`이면 `rate-sum:{<sid>}`에 `HINCRBY n 1`, `c changed`, `t interval`.
+3. 반환이 `{2, changed, interval}`이면 `rate_sum_add.lua`(07 문서 8절)로 `rate-sum:{<sid>}`의 `n`, `c`, `t`를 한 번에 올린다. 세 필드를 따로 올리지 않는다. 중간에 실패하면 일부만 오른 상태가 남고, 다시 받은 이벤트는 2에서 `{0}`이라 나머지를 채울 수 없기 때문이다.
+
+2와 3 사이에서 실패하면 그 간격은 공급사 통계에서 통째로 빠진다(세 필드 모두). 대상 통계에는 한 번만 들어 있다. 잃는 범위와 받아들이는 이유는 07 문서 8절과 같다.
 
 ## 9. 테스트로 확인할 것
 
@@ -226,5 +228,6 @@ data class RateTypeStay(val state: StockState, val version: Long, val requestedA
 | P9 | `source`가 `CHECKOUT`인 이벤트 | 통계와 `f:`가 그대로 |
 | P10 | 요금 유형 A, B가 번갈아 옴 (A, B, A, B) | `n` = 2. A끼리, B끼리만 비교함 |
 | P11 | 이벤트 50개를 처리하던 소비자를 25개째에 죽였다가 다시 띄움 | 통계(`rate:`와 `rate-sum:`)가 한 번에 처리한 경우와 같음 |
+| P14 | `rate_observe`는 성공하고 `rate_sum_add` 직전에 Redis 쓰기가 실패한 뒤 같은 묶음을 다시 처리 | `rate-sum`의 `n`, `c`, `t`가 모두 그 간격 없이 일관됨(일부만 오르지 않음). 대상 통계는 한 번만 셈 |
 | P12 | 대상 100개, 변경 빈도 시간당 2인 포아송 변경(시드 고정)을 15분 간격 관측 200번으로 이벤트를 만들어 소비 | 07 문서 8절의 식으로 구한 대상별 Δ_rt의 평균이 시간당 2의 ±10% 안 |
 | P13 | `store-projector`를 멈춘 채 이벤트를 발행 | `rate-estimator`는 계속 통계를 쌓음 |
