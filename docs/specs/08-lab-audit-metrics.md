@@ -169,7 +169,7 @@ data class QuoteRecord(           // 1단계 필드는 그대로
 | `metasearchlayer_list_wait_total` | counter | `outcome`(`ListWaitOutcome`) | `ListWait.await`의 결과 | 06 문서 1.2 |
 | `metasearchlayer_list_wait_seconds` | histogram | - | 리스트 요청이 기다린 시간(`RECENT`, `DISABLED` 제외) | 06 문서 1.2 |
 | `metasearchlayer_list_nowait_seconds` | histogram | - | 기다리지 않은 리스트 요청만의 응답 시간. 참고용 | 06 문서 1.2 |
-| `metasearchlayer_detail_seconds` | histogram | - | 상세 응답 시간 | 06 문서 4절 |
+| `metasearchlayer_detail_seconds` | histogram | `refetched`(`true`, `false`) | 상세 응답 시간. `refetched`는 그 요청이 재조회를 하나라도 시작하거나 합류했는지(09 문서 3절의 `refetch`가 모든 공급사에서 `NOT_NEEDED`이면 `false`). 라벨은 이 문서가 더한다(오케스트레이터 결정) | 06 문서 4절 |
 | `metasearchlayer_partner_seconds` | histogram | - | 서버 간 조회 응답 시간 | 06 문서 5절 |
 | `metasearchlayer_partner_items_total` | counter | `priced`(`true`, `false`) | 서버 간 조회가 응답한 숙소 수. 가격 응답률의 원천 | 06 문서 5절 |
 | `metasearchlayer_partner_deadline_missed_total` | counter | - | 시한을 넘겨 모두 null로 답한 요청 | 06 문서 5절 |
@@ -262,7 +262,7 @@ k6의 요약은 `--summary-export`로 파일에 남긴다.
 **`browse` 사용자 한 명의 흐름 (2단계).** 1단계의 1, 2, 4는 그대로이고 아래가 더해진다.
 
 1. 지역과 조합을 고른다(1단계).
-2. 리스트를 넘긴다(1단계). 페이지 수는 `SCROLL_DIST`대로 뽑는다. 둘째 페이지부터 넘어가기 전마다 `FILTER_CHANGE_RATIO`의 확률로 필터를 새로 뽑고 커서를 버려 첫 페이지부터 다시 부른다. 필터는 `stars`(1 ~ 5 중 하나 이상을 고른 부분집합)와 `minReview`(3.0, 3.5, 4.0, 4.5 중 하나) 중 하나 또는 둘이다. 다시 부른 첫 페이지도 뽑은 페이지 수에 든다. `subRegion`은 쓰지 않는다(11절 미정 8). 받은 항목마다 받은 때(k6 시계)를 같이 적어 둔다.
+2. 리스트를 넘긴다(1단계). 페이지 수는 `SCROLL_DIST`대로 뽑는다. 둘째 페이지부터 넘어가기 전마다 `FILTER_CHANGE_RATIO`의 확률로 필터를 새로 뽑고 커서를 버려 첫 페이지부터 다시 부른다. 필터는 `stars`(1 ~ 5 중 하나 이상을 고른 부분집합)와 `minReview`(3.0, 3.5, 4.0, 4.5 중 하나) 중 하나 또는 둘이다. 다시 부른 첫 페이지도 뽑은 페이지 수에 든다. `subRegion`은 쓰지 않는다(11절). 받은 항목마다 받은 때(k6 시계)를 같이 적어 둔다.
 3. `DETAIL_RATIO`가 0이면 1단계의 결제 확인 흐름(3)을 그대로 한다. 끝.
 4. `DETAIL_RATIO`의 확률로 본 항목 중 하나를 고르게 골라 1 ~ 5초 쉰 뒤 상세를 부른다. 화면 ID(16자 무작위)를 새로 만들어 `X-Debug-Screen`에, 그 항목의 `price`와 경과 밀리초를 `X-Debug-Listed`에 붙인다(1.1).
 5. 머무는 시간 `D`를 뽑는다. `REPOLL`마다(남은 시간이 그보다 짧으면 남은 시간만큼 쉬고 끝) 같은 화면 ID로 상세를 다시 부른다. `X-Debug-Listed`는 붙이지 않는다. 마지막 응답을 화면 값으로 둔다.
@@ -271,7 +271,7 @@ k6의 요약은 `--summary-export`로 파일에 남긴다.
 
 `CHECKOUT_RATIO`의 뜻은 1단계와 같다(리스트를 본 사용자 중 결제 확인으로 가는 비율). 그래서 4절의 계산선 식이 바뀌지 않는다. 7의 다시 고르기는 이 비율 밖이다.
 
-**`partner` 한 번.** 숙소 ID 20개를 `[0, PROPERTIES)`에서 중복 없이 고르게 뽑아(`p` + 6자리) 조합 하나로 `POST /api/partner/availability`를 부른다. 조합은 "임의 조합"(설계 T3)이다: 체크인 내일 ~ 180일 뒤, 박수 1 ~ 7, 인원 `2-0`·`1-0`·`2-1`·`3-0`에서 고르게. 조합 후보(`STAY_UNIVERSE`)와 편중을 쓰지 않는다. `X-Client-Id`는 모두 `partner` 하나다. 서버 간 조회는 상대 서비스 하나가 보내는 것이기 때문이다(그래서 수요 신호의 클라이언트별 상한에 걸린다, 07 문서 7절).
+**`partner` 한 번.** 숙소 ID 20개를 `[0, PROPERTIES)`에서 중복 없이 고르게 뽑아(`p` + 6자리) 조합 하나로 `POST /api/partner/availability`를 부른다. 조합은 "임의 조합"(설계 T3)이다: 체크인 내일 ~ 180일 뒤, 박수 1 ~ 7, 인원 `2-0`·`1-0`·`2-1`·`3-0`에서 고르게. 조합 후보(`STAY_UNIVERSE`)와 편중을 쓰지 않는다. `X-Client-Id`는 가상 파트너 10개(`partner-0` ~ `partner-9`)를 요청마다 돌려 쓴다. 클라이언트 하나로 보내면 수요 신호의 클라이언트별 상한(분당 60, 07 문서 7절)에 걸려 서버 간 조회의 수요가 거의 버려진다. 파트너 하나가 분당 60을 넘으면(T3의 비율 0.8에서는 넘는다) 넘는 몫은 그대로 버려지고 `metasearchlayer_demand_signals_dropped_total{channel="PARTNER"}`로 보인다.
 
 **`detailOnly` 한 번.** `spread`면 숙소를 `[0, PROPERTIES)`에서 고르게, 조합을 `COMBO_ZIPF`로 고른다. `hot`이면 늘 같은 숙소와 조합이다. 상세를 부르고 `DWELL_MEAN`, `REPOLL`대로 머문다. `X-Debug-Screen`과 `X-Debug-Listed`를 붙이지 않는다(대조용 기록을 남기지 않는다). 결제 확인을 부르지 않는다. `X-Client-Id`는 사용자마다 다르다(`d<VU>-<반복>`).
 
@@ -430,9 +430,9 @@ assert: [I1, I2, I4, Q1, Q2, Q3, U1, U2, U4]
 | 2-25 | B1(전체) | `name: b1-full`. `lab sweep scenarios/b1-full.yaml --param traffic.demandToBudget --values 0.5,1,2,5,10` | 각 실행의 판정. 그래프는 8절(포함률, 실시간 일치율, 선택 실패율에 계산선과 이상선). X3: 비율 10까지 Q1 ~ Q3, U1, U2, U4가 통과하는지 |
 | 2-26 | A1 | `name: a1-policies`, `demandToBudget: 2`, `supplierOverrides: { S1: { changeRateMultiplier: 5 }, S2: { changeRateMultiplier: 5 } }`. `--param sync.policy --values uniform,change-proportional,demand-only,binary-optimal,harmonic-optimal` | 정책별 `realtimeMatchRate`, `listInclusionRate`, `firstSelectionFailureRate`와 `theoreticalLimit`. 변경률을 올리는 이유: 기본 변경률(시간당 0.05)에서는 `ΔT`가 작아 정책끼리 차이가 나지 않는다(6.1). X4, G5는 결과 문서에서 |
 | 2-27 | A3 | `name: a3-combo-zipf`. `--param traffic.comboZipf --values 0.5,0.8,1.0,1.2,1.5`를 `sync.policy`가 `uniform`인 파일과 `harmonic-optimal`인 파일로 두 번 | 두 스윕의 차이가 사라지는 편중 |
-| 2-27 | A4 | `name: a4-skew`. `--param prices.skew --values 0,0.5,1,1.5,2`를 A3처럼 두 정책으로 | 최적 배분의 이득이 사라지는 `skew`. 포아송 가정을 어기는 변경은 미정(11절 4) |
+| 2-27 | A4 | `name: a4-skew`. `--param prices.skew --values 0,0.5,1,1.5,2`를 A3처럼 두 정책으로 | 최적 배분의 이득이 사라지는 `skew`. 포아송 가정을 어기는 변경은 2단계에서 다루지 않는다(11절) |
 | 2-28 | T3 | `name: t3-partner`. `demandToBudget` 대신 `listRps`를 B1의 비율 1에서 구한 값으로 고정하고 `partnerRatio: 0.8`. 견줄 실행은 같은 `listRps`에 `partnerRatio: 0.1`인 바탕 | I1(서버 간 조회 처리 중 게이트웨이 호출 0, `endpoint="partner"` 포함). 사람 트래픽의 `listInclusionRate`, `firstSelectionFailureRate` 변화 10% 이내는 두 실행의 `summary.json`을 결과 문서에서 견준다 |
-| 2-29 | T4 | `name: t4-cold-peak`. `warmStays: 0`, `warmup: 0s`, `demandToBudget: 3`(적정 등급의 피크. 설계 3.14), `shape: constant`. 부하가 처음부터 피크로 들어온다 | Q1(빈 첫 페이지 0)과 `listWaitOutcomes`. NFR-6의 채움 시간은 미정(11절 5) |
+| 2-29 | T4 | `name: t4-cold-peak`. `warmStays: 0`, `warmup: 0s`, `demandToBudget: 3`(적정 등급의 피크. 설계 3.14), `shape: constant`. 부하가 처음부터 피크로 들어온다 | Q1(빈 첫 페이지 0)과 `listWaitOutcomes`. NFR-6의 채움 시간은 보고만 한다(11절) |
 | 2-30 | T6 | `name: t6-deep-scroll`. `scrollDist: fixed`, `scrollMean: 50`, `filterChangeRatio: 0.2`, `detailRatio: 0.05`, `checkoutRatio: 0.005`, `assert: [I1, I2, I4, Q1, Q2, Q3]` | I1(페이지 깊이와 무관하게 게이트웨이 호출 0). k6의 `list_short_pages` 0, `list_duplicates` 0, `page` 태그별 p95 |
 | 2-31 | D1 | `name: d1-long-dwell`. `dwellMean: 5m`, `detailRatio: 0.2`, `checkoutRatio: 0.02`, `supplierOverrides: { S1: { changeRateMultiplier: 10 }, S2: { changeRateMultiplier: 10 } }`, `duration: 25m` | U1(이상선 + 2%p), U2(연속 실패 0) |
 | 2-32 | D2 | `name: d2-detail-burst`. `detailOnly: { rps: 1, shape: burst:100:10:300, target: spread }`, `duration: 10m`, `assert: [I1, I2, I4, Q2]` | I2(한도 초과 0). `windows`의 `detailRefetchNoBudget`(상세 몫 소진), `detailP95Ms`, `quoteP95Ms`(결제 확인 지연 변화 10% 이내), `grantedPerSec`. G2는 결과 문서에서 |
@@ -547,18 +547,24 @@ I4를 정답 가격과 직접 비교하지 않는 이유: 공급사는 가격 �
 | `N_s` | 위 대상 수. 지표 `metasearchlayer_sync_targets{sid}`의 마지막 값과 함께 보고한다(둘이 크게 다르면 `seen:stays`를 읽은 시각과 마지막 일정 계산의 차이다) |
 | `R_s` | 지표 `metasearchlayer_sync_observation_rate{sid}`의 부하 구간 시간 평균(Prometheus `avg_over_time`). 07 문서의 2단계 식(BACKGROUND 몫 × 실효 묶음 크기 ÷ 요금 유형 수)이라 묶음이 늘 가득 찬다고 본 값이고, 한도 하락(실효 한도)도 들어 있다 |
 | `μ_i` | 부하가 끝난 직후 Redis의 `demand:{<stayKey>}`(07 문서 7절)를 읽어 07 문서의 식 `μ = d(p:) + d(r:) ÷ n`으로. 감쇠는 07 문서의 반감기(앱 설정 `metasearchlayer.sync.demand.half-life-ms`, 기본 30분)로 모두 같은 시각까지 맞춘다. 정책은 μ의 상수배에 무관하므로(07 문서 7절) 기준 시각은 결과를 바꾸지 않는다 |
-| `Δ_i` | 정답 쪽의 실제 빈도를 `core.seed`의 변경 모델로 계산한다. `Δ_i = 단위당 빈도(s, 숙소 순위) × (그 조합에서 팔 수 있는 옵션 수 + 그 옵션들의 객실 수) × 박수 ÷ 3600`. 단위당 빈도는 `SeedPricing.changeRatePerHour(프로필의 changeRatePerHour × changeRateMultiplier, 순위, skew)`(03 문서 2절). 팔 수 있는 옵션은 정원과 박수 규칙으로 거른다. `changeRateMultiplier`를 실행 중에 `faults`로 바꾸면 부하 구간의 시간 가중 평균을 쓴다 |
+| `Δ_i` | 정답 쪽의 실제 빈도를 `core.seed`의 변경 모델로 계산한다. `Δ_i = 단위당 빈도(s, 숙소 순위) × (그 조합에서 팔 수 있는 옵션 수 + 그 옵션들의 객실 수) × 박수 ÷ 3600`. 단위당 빈도는 `SeedPricing.changeRatePerHour(프로필의 changeRatePerHour × changeRateMultiplier, 순위, skew)`(03 문서 2절). 팔 수 있는 옵션은 정원과 박수 규칙으로 거른다. `changeRateMultiplier`를 실행 중에 `faults`로 바꾸면 부하 구간의 시간 가중 평균을 쓴다. 맞는 옵션이 하나도 없으면 `Δ_i = 0`이다(아래 "바뀌지 않는 대상") |
 | `maxRate` | `1000 ÷ min-period-ms`(07 문서 9절). 앱 기본값 10000을 쓴다 |
 
 - `seen:stays`와 `demand:` 키는 `docker compose exec`로 `redis-cli`를 불러 읽는다(00 문서: `lab`은 명령 실행으로 다룬다). 5절 7단계에서 k6가 끝나자마자, 30초를 기다리기 전에 읽는다. 읽지 못하면 이론 한계 값들은 null이고 `summary.json`의 `theoreticalLimit.note`에 이유를 적는다.
 - `Δ_i`를 앱의 추정(07 문서 8절의 `ChangeRates`)이 아니라 정답 쪽 모델로 두는 이유: 이론 한계는 "예산이 고정일 때 가능한 최선"이라 변경 빈도를 정확히 안다고 본 값이어야 한다. 추정이 틀린 손해는 측정값과 한계의 차이로 드러나야 한다. 1단계처럼 `/admin/truth/changes`를 쓰지 않는 이유: 그 응답은 실행 중 계산된 단위만 세서(03 문서 2절의 "조회되거나 정답을 물을 때 이어 붙인다") 인기 있는 단위로 치우친다.
-- 요금 유형 B는 A에서 옵션별 상수를 곱해 만들어지므로(03 문서 2절) 단위 하나의 변경이 두 요금 유형을 함께 바꾼다. 그래서 정답 쪽 `Δ_i`에는 요금 유형 수를 곱하지 않는다. 07 문서 8절의 추정 식은 요금 유형 수를 곱한다(요금 유형끼리 독립이라고 본다). S1에서 추정이 정답의 최대 2배로 나올 수 있다는 뜻이고, 그 차이는 결과 문서에 적는다.
+- 요금 유형 B는 A에서 옵션별 상수를 곱해 만들어지므로(03 문서 2절) 단위 하나의 변경이 두 요금 유형을 함께 바꾼다. 그래서 정답 쪽 `Δ_i`에는 요금 유형 수를 곱하지 않는다. 07 문서 8절의 추정 식은 요금 유형 수를 곱한다(요금 유형끼리 독립이라고 본다). S1에서 추정이 정답의 최대 2배로 나올 수 있다. **알려진 편향**으로 두고 2단계에서 고치지 않는다. 실행 중 정책과 상세 재조회 판단이 변경을 크게 잡는 쪽(더 자주 묻는 쪽)으로 치우치고, 결과 문서에 적는다.
+
+**바뀌지 않는 대상.** 인원이 모든 옵션의 정원을 넘거나 박수 규칙에 걸려 그 조합에 팔 수 있는 옵션이 없는 대상은 `Δ_i = 0`이다(예: 시드에서 정원이 모두 2명인 숙소에 성인 3명). 그 대상의 응답은 늘 판매 불가로 같으므로 한 번 관측하면 영원히 맞다. 이론 한계 계산은 이런 대상을 정책 입력에서 빼고, 신선도 1로 따로 더한다. 그래야 `ρ ÷ (ρ + Δ)`와 주기 갱신 식에서 `0 ÷ 0`이 나오지 않는다. `μ_i`와 대상 수에는 그대로 넣는다.
+
+- 실행 중의 정책은 07 문서 8절의 `ChangeRates`가 돌려주는 추정값을 쓰고, 그 값은 늘 0보다 크다(공급사 평균에서 출발하므로). 그래서 앱 쪽에는 `Δ = 0`인 대상이 없고 이 처리도 필요 없다. 참값 `Δ = 0`을 다루는 것은 이론 한계 계산뿐이다. 앱은 이런 대상에도 예산을 조금 쓰고, 그 손해는 `running`과 측정값의 차이에 들어간다.
+- `R_s`는 빼지 않는다. 남은 대상이 같은 예산을 나눠 쓴다(가능한 최선은 바뀌지 않는 대상에 예산을 쓰지 않는 것이다).
 
 **계산.** 공급사마다 따로 푼다. 정책의 식은 07 문서 9절이 `core.policy`에 두는 `SyncPolicy` 구현을 **그대로** 쓴다. `lab`이 식을 다시 짜지 않는다.
 
 ```
 ρ^P_s        = SyncPolicy(P).rates(공급사 s의 대상들의 PolicyTarget(μ_i, Δ_i), R_s, maxRate)
-F(P)         = Σ_s Σ_i μ_i × ρ_i ÷ (ρ_i + Δ_i)  ÷  Σ_s Σ_i μ_i        # 요청 시점에 값이 맞을 확률의 수요 가중 평균
+F(P)         = (Σ_s Σ_{i: Δ_i > 0} μ_i × ρ_i ÷ (ρ_i + Δ_i) + Σ_s Σ_{i: Δ_i = 0} μ_i)  ÷  Σ_s Σ_i μ_i
+               # 요청 시점에 값이 맞을 확률의 수요 가중 평균. ρ는 Δ_i > 0인 대상만으로 푼다
 ```
 
 | `summary.json`의 값 | 뜻 |
@@ -567,7 +573,7 @@ F(P)         = Σ_s Σ_i μ_i × ρ_i ÷ (ρ_i + Δ_i)  ÷  Σ_s Σ_i μ_i      
 | `theoreticalLimit.harmonicOptimal` | `harmonic-optimal`의 ρ를 같은 `F`로 잰 값. 벌점 목적함수의 값은 `F`와 단위가 달라 견줄 수 없으므로 같은 잣대로 잰다 |
 | `theoreticalLimit.running` | 실행한 정책(`sync.policy`)의 ρ를 같은 `F`로 잰 값. 측정값이 이 값에 못 미치면 정책이 아니라 실행(묶음이 덜 참, 워커, 반영 지연)의 손해다 |
 | `theoreticalLimit.targets`, `theoreticalLimit.observationsPerSec` | 공급사별 `N_s`(스냅샷)와 지표의 마지막 `N`, `R_s` |
-| `theoreticalFreshness` | 1단계 값. 위 입력으로 `uniform`의 주기적 갱신 식을 대상마다 적용한 단순 평균: `Σ_s Σ_i (1 − exp(−Δ_i T_s)) ÷ (Δ_i T_s) ÷ Σ_s N_s`, `T_s = max(N_s ÷ R_s, min-period-ms ÷ 1000)`. `Δ`가 하나뿐이면 1단계 식과 같다 |
+| `theoreticalFreshness` | 1단계 값. 위 입력으로 `uniform`의 주기적 갱신 식을 대상마다 적용한 단순 평균: `Σ_s Σ_i f_i ÷ Σ_s N_s`, `f_i = (1 − exp(−Δ_i T_s)) ÷ (Δ_i T_s)`(`Δ_i = 0`이면 1), `T_s = max(N_s ÷ R_s, min-period-ms ÷ 1000)`. `Δ`가 하나뿐이면 1단계 식과 같다 |
 
 `F`는 갱신을 포아송 과정으로 본 값(Azar 외 2018의 목적함수)이고, 07 문서 9절의 손 계산 예 E1의 "목적함수"와 같다. `realtimeMatchRate`는 `ListSample`의 항목(요청에 실린 값)으로 재므로 수요로 가중된 값이고, 그래서 `F`도 수요로 가중한다.
 
@@ -615,7 +621,7 @@ firstSelectionFailureRate = 6.2의 대상 중 result가 CHANGED나 SOLD_OUT인 �
 
 **U2 연속 실패.** 화면마다 결제 확인을 `atMs` 순으로 놓는다. 첫 실패 `f`(`CHANGED`나 `SOLD_OUT`) 뒤, 같은 화면에서 `f.atMs`부터 유효 시간 `w` 안에 온 결제 확인 `g`가 `CHANGED`나 `SOLD_OUT`이면 두 번째 실패다.
 
-- `w = f.validUntilMs − f.checkedAtMs`. `validUntilMs`가 null이면(방언 B, 유효 시간 없음) 60초(S1의 `priceCheckValidity`와 같은 값)로 둔다.
+- 창은 `f.atMs`부터 아래 끝까지다. `f.validUntilMs`가 있으면(가격 확인 결과를 고정하는 공급사) 끝은 절대 시각 `f.validUntilMs`다. `f.atMs`에 유효 시간의 길이를 더하지 않는다. 그렇게 하면 확인과 전체 재조회에 걸린 시간만큼 창이 공급사의 유효 시간보다 길어진다. `validUntilMs`가 null이면(방언 B, 유효 시간 없음) 끝은 `f.atMs + 60초`(S1의 `priceCheckValidity`와 같은 길이)다.
 - 두 번째 실패는 둘로 나눈다. `g`의 대상으로 정답을 `f.atMs`와 `g.checkedAtMs`에 묻는다.
 
 | 두 정답 | 분류 | U2 위반 |
@@ -665,18 +671,19 @@ soldOutMeanwhileRate   = 그사이 실제로 품절된 쌍 ÷ 쌍 수
 | U1 | 6.2의 대상이 30개 이상. `firstSelectionFailureRate ≤ idealFailureRate + 0.02`. 부동소수점 오차가 없게 수로 비교한다: `50 × 실패 수 ≤ 50 × 이상선 실패 수 + 대상 수` |
 | U2 | `avoidable` 두 번째 실패가 0. 첫 실패 뒤 유효 시간 안에 다시 고른 화면이 하나도 없으면 판정 불가 |
 | U4 | 쌍이 30개 이상. `unbookableInDetailRate ≤ soldOutMeanwhileRate + 0.02`. 수로: `50 × 예약 불가 수 ≤ 50 × 그사이 품절 수 + 쌍 수` |
-| N1 | 아래 셋 중 그 실행에 요청이 있는 것을 모두 만족. 요청이 하나도 없는 항목은 건너뛰고 `detail`에 적는다 |
+| N1 | 아래 넷 중 그 실행에 요청이 있는 것을 모두 만족. 요청이 하나도 없는 항목은 건너뛰고 `detail`에 적는다 |
 
-N1 (NFR-1, 설계 3.2):
+N1 (NFR-1, 설계 3.2). 항목은 넷이다:
 
 | 화면 | 조건 | 쓰는 지표 |
 | --- | --- | --- |
 | 리스트 | 300ms 안의 비율 ≥ 0.95 | `metasearchlayer_list_seconds` (대기한 요청 포함, 06 문서 1.2). `metasearchlayer_list_nowait_seconds`의 같은 비율은 참고로 보고 |
-| 상세 | 모든 요청이 `wait-cap-ms + 100ms` 안 | `metasearchlayer_detail_seconds` |
+| 상세 (다시 묻지 않음) | 300ms 안의 비율 ≥ 0.95 | `metasearchlayer_detail_seconds{refetched="false"}` |
+| 상세 (다시 물음) | 모든 요청이 `wait-cap-ms + 100ms` 안 | `metasearchlayer_detail_seconds{refetched="true"}` |
 | 서버 간 조회 | `deadline-ms` 안의 비율 ≥ 0.99 | `metasearchlayer_partner_seconds` |
 
 - "300ms 안의 비율 ≥ 0.95"는 p95 ≤ 300ms와 같은 뜻이고, 보간 없이 버킷(2.2)으로 센다.
-- 설계 NFR-1의 "상세는 다시 묻지 않을 때 p95 300ms"는 판정하지 않는다. `metasearchlayer_detail_seconds`에 재조회 여부 라벨이 없어(06 문서 4절) 다시 묻지 않은 요청만 가를 수 없다. 상세 전체의 300ms 안 비율과 `detailP95Ms`를 보고한다.
+- 상세는 `refetched` 라벨(2.2)로 다시 묻지 않은 요청과 다시 물은 요청을 가른다. 상세 전체의 `detailP95Ms`도 참고로 보고한다.
 - 설계는 NFR-1을 "측정 환경에서만 판정"으로 둔다. 로컬 실행(부하기와 앱이 한 머신)의 2단계 설정은 `assert`에 N1을 넣지 않고 측정값(`nfr1`)만 보고한다. N1은 측정 환경(6단계)에서 `assert`에 넣는다.
 
 **1단계 판정의 2단계 확장.**
@@ -704,13 +711,13 @@ N1 (NFR-1, 설계 3.2):
 | 이름 | 계산 |
 | --- | --- |
 | `detailRefetchRate` | `metasearchlayer_detail_requests_total{called="true"}` ÷ 전체 (09 문서 8절) |
-| `detailRefetchOutcomes` | `metasearchlayer_detail_refetch_total`의 증가량을 `class`, `outcome`별로 |
+| `detailRefetchOutcomes` | `metasearchlayer_detail_refetch_total`의 증가량을 `class`, `outcome`, `joined`별로. D3에서 합치기(09 문서 4절)를 보는 데 쓴다 |
 | `partnerPricedRate` | `metasearchlayer_partner_items_total{priced="true"}` ÷ 전체 (설계 3.3의 가격 응답률) |
 | `listWaitOutcomes` | `metasearchlayer_list_wait_total`의 `outcome`별 증가량 |
 | `budgetGranted` | `metasearchlayer_budget_granted_total`의 공급사, 등급별 증가량 |
 | `limitSignals` | `metasearchlayer_budget_limit_signals_total`의 공급사, `signal`별 증가량 |
 | `detailP95Ms`, `listNowaitP95Ms`, `partnerP95Ms` | 히스토그램에서 (참고) |
-| `nfr1` | N1의 세 비율과 상세 전체의 300ms 안 비율 |
+| `nfr1` | N1의 네 값 |
 | `windows` | 아래 |
 
 **구간 측정 (`windows`).** 1단계의 G1은 버스트 전 평상시 구간과 유지 구간의 공급사 호출만 쟀다. 2단계는 같은 두 구간에서 아래도 잰다. D2(상세 100배)에서 G2를 판단하는 근거다.
@@ -754,13 +761,13 @@ N1 (NFR-1, 설계 3.2):
   "priceMatchRate": 0.0,
   "priceMismatch": { "MISSING": 0, "REFETCHED": 0, "CHANGED_BETWEEN": 0, "UNEXPLAINED": 0 },
   "unbookableInDetailRate": 0.0, "soldOutMeanwhileRate": 0.0, "unbookableButBookable": 0,
-  "detailRefetchRate": 0.0, "detailRefetchOutcomes": { "DETAIL": { "REFRESHED": 0 }, "CHECKOUT": {} },
+  "detailRefetchRate": 0.0, "detailRefetchOutcomes": { "DETAIL": { "REFRESHED": { "joined": 0, "new": 0 } }, "CHECKOUT": {} },
   "partnerPricedRate": 0.0,
   "listWaitOutcomes": { "FILLED": 0, "TIMED_OUT": 0, "NO_BUDGET": 0 },
   "budgetGranted": { "S1": { "CHECKOUT": 0, "DETAIL": 0, "LIST_WAIT": 0, "BACKGROUND": 0 } },
   "limitSignals": { "S2": { "throttled": 0, "blocked": 0 } },
   "detailP95Ms": 0, "listNowaitP95Ms": 0, "partnerP95Ms": 0,
-  "nfr1": { "listWithin300ms": 0.0, "listNowaitWithin300ms": 0.0, "detailWithinCap": 0.0, "detailWithin300ms": 0.0, "partnerWithinDeadline": 0.0 },
+  "nfr1": { "listWithin300ms": 0.0, "listNowaitWithin300ms": 0.0, "detailRefetchedWithinCap": 0.0, "detailNotRefetchedWithin300ms": 0.0, "partnerWithinDeadline": 0.0 },
   "theoreticalLimit": {
     "binaryOptimal": 0.0, "harmonicOptimal": 0.0, "running": 0.0,
     "targets": { "S1": { "snapshot": 0, "gauge": 0 } }, "observationsPerSec": { "S1": 0.0 }, "note": null
@@ -812,6 +819,7 @@ N1 (NFR-1, 설계 3.2):
 | M14 | 첫 실패 뒤 유효 시간 안의 둘째 실패. 둘째 대상의 정답이 `f.atMs`와 `g.checkedAtMs`에서 같음 / 다름 | `avoidable` 1, U2 실패 / `afterRefresh` 1, U2 통과 |
 | M15 | 첫 실패 뒤 유효 시간이 지나서 온 둘째 실패 | 두 번째 실패로 세지 않음 |
 | M16 | 방언 B의 첫 실패(`validUntilMs` null) 뒤 50초에 둘째 실패 | 60초 창 안이라 두 번째 실패로 셈 |
+| M16a | 방언 A의 첫 실패: `checkedAtMs` = t, `validUntilMs` = t + 60초, `atMs` = t + 3초(재조회에 3초). 둘째 실패가 t + 61초 | 창(`validUntilMs`까지) 밖이라 두 번째 실패로 세지 않음 |
 | M17 | U3 쌍: 같은 공급사 가격이 같음 / `refetch` `REFRESHED`이고 확인 시각이 늦어짐 / `NOT_NEEDED`이고 확인 시각이 늦어짐 / 확인 시각이 같은데 금액이 다름 / 공급사가 없음 | 일치 / `REFETCHED` / `CHANGED_BETWEEN` / `UNEXPLAINED` / `MISSING` |
 | M18 | U4 쌍: 상세의 모든 공급사에 가장 싼 옵션이 없음, 정답은 `listedAtMs`에 팔 수 있고 `atMs`에 없음 | 예약 불가 1, 그사이 품절 1 |
 | M19 | U4 쌍: 상세에서 예약 불가인데 정답은 `atMs`에 팔 수 있음 | 예약 불가 1, 그사이 품절 0, `unbookableButBookable` 1 |
@@ -826,6 +834,7 @@ N1 (NFR-1, 설계 3.2):
 | M28 | 리스트 300ms 안 비율 0.95 / 0.94, 서버 간 조회 요청이 없음 | N1 통과, 서버 간 조회는 건너뛰었다고 `detail`에 적음 / 실패 |
 | M29 | 07 문서 9절의 E1(대상 넷, `R` 시간당 12)을 한 공급사의 대상으로 넣음. `maxRate`는 걸리지 않게 크게 | `theoreticalLimit.binaryOptimal`이 0.6333, `running`(`uniform`)이 0.5238 (손 계산, `core.policy`를 그대로 씀) |
 | M30 | 순위와 옵션·객실 수를 아는 숙소 하나, 박수 2, `changeRatePerHour` 0.05, `skew` 1 | `Δ_i`가 손 계산과 일치. 정원을 넘는 옵션은 세지 않음 |
+| M30a | E1의 대상 넷에 `Δ = 0`, μ = 2인 대상 하나를 더함 | 정책 입력은 넷 그대로(값이 NaN이 아님), `binaryOptimal` = (0.6333 × 15 + 2) ÷ 17. `theoreticalFreshness`의 그 대상 몫은 1 |
 | M31 | `seen:stays`를 읽지 못함 | 이론 한계 값들이 null이고 `note`에 이유. 다른 측정과 판정은 그대로 |
 | M32 | `DETAIL_SAMPLE` 발행 실패가 1건, 읽은 기록만으로는 U1 통과 | U1 판정 불가(`Judge.gate`) |
 
@@ -864,24 +873,29 @@ N1 (NFR-1, 설계 3.2):
 | I4 "진행된 결제 중 정답과 다른 가격 0건" (1.3) | 가격 확인을 고정하는 공급사는 공급사가 내준 기록과 대조(1단계), 고정하지 않는 공급사는 확인 시각의 정답과 직접 비교하고 응답 시각의 정답도 허용 | 03 문서 8절. 값의 시각이 요청과 응답 사이 어딘가라서다(6.4) |
 | 이론 한계는 "실행 중 관측된 대상별 수요와 변경 빈도"로 (3.12) | 수요는 부하가 끝난 직후의 `demand:` 스냅샷(감쇠된 값), 변경 빈도는 정답 쪽 변경 모델의 실제 값 | 대상별 수요를 실행 내내 따로 모을 곳이 없고, 앱이 정책에 쓰는 수요가 바로 그 스냅샷이다. 변경 빈도를 정답으로 두어야 "가능한 최선"이 된다(6.1) |
 | 이론 한계는 두 최적 정책의 목적함수 최댓값 (3.12) | 두 정책의 ρ를 모두 `binary-optimal`의 목적함수(요청 시점에 맞을 확률의 수요 가중 평균)로 잼 | `harmonic-optimal`의 벌점은 일치율과 단위가 달라 견줄 수 없다. 이 목적함수의 최댓값은 `binary-optimal`의 값이다(6.1) |
-| NFR-1 "상세는 다시 묻지 않을 때 p95 300ms" (3.2) | 판정하지 않고 상세 전체의 값을 보고. 상한(`wait-cap + 100ms`)은 I1과 N1에서 판정. N1은 로컬 실행에서 `assert`에 넣지 않음 | 06 문서의 `metasearchlayer_detail_seconds`에 재조회 여부 라벨이 없다. 설계가 NFR-1을 측정 환경에서만 판정한다(6.4) |
+| NFR-1 (3.2) | `metasearchlayer_detail_seconds`에 `refetched` 라벨을 더해 상세의 두 조건을 모두 N1에 넣음. N1은 로컬 실행에서 `assert`에 넣지 않고 보고만 | 설계가 NFR-1을 측정 환경에서만 판정한다(6.4) |
 | 서버 간 조회 비중 (3.14 "전체의 80%") | (리스트 요청 + 서버 간 조회) 중 서버 간 조회의 비율 | 상세는 리스트를 본 사용자 중에서 생겨 따로 정해진다. 리스트와의 비율로 두면 도착 수를 한 식으로 구한다(4.1) |
 | 계산선의 상세 (AS-14 "공급사 수만큼") | `callsPerDetail: auto` = 공급사 `share`의 합. 캐시 적중률은 상세와 서버 간 조회에도 곱함 | 숙소 하나를 파는 공급사 수의 평균이다. 설계 1.1의 식이 모든 조회에 캐시를 곱한다(4.1) |
 | B1 비율 0.5 ~ 100 (3.14) | 로컬에서 0.5 ~ 10, 숙소 5천 | 8GB 안에 들어가는 규모다. 10은 X3의 최소선이다(4.1) |
-| 서버 간 조회의 클라이언트 (설계에 없음) | 부하 스크립트가 클라이언트 하나(`partner`)로 보냄 | 상대 서비스 하나가 보내는 트래픽이다. 그래서 수요 신호의 클라이언트별 상한에 걸린다(3.1) |
+| 서버 간 조회의 클라이언트 (설계에 없음) | 부하 스크립트가 가상 파트너 10개의 클라이언트 ID를 돌려 씀 | 하나로 보내면 수요 신호가 분당 60개로 잘려 서버 간 조회의 수요가 수집에 거의 반영되지 않는다(3.1) |
 
-## 11. 미정
+## 11. 정한 것과 남은 것
 
-정하지 못했거나 다른 문서가 정해야 하는 것이다. 구현 작업은 이 항목에 닿으면 멈추고 보고한다.
+오케스트레이터가 정한 것:
 
-| # | 항목 | 왜 미정인가 | 권하는 것 |
-| --- | --- | --- | --- |
-| 1 | 06 문서의 실험 전용 헤더 `X-Debug-Screen`, `X-Debug-Listed`와 상세의 대조용 기록 | 06 문서 4절이 "대조용 기록은 남기지 않는다"고 적었다. 1.1이 바꾼다 | 06 문서 2절과 4절에 헤더 둘을 적고 4절의 그 문장을 1.1로 바꾸는 커밋 |
-| 2 | `metasearchlayer_detail_seconds`의 재조회 여부 라벨 | NFR-1 "다시 묻지 않을 때 p95 300ms"를 가를 수 없다 | 06 문서에 라벨 `refetched`(`true`, `false`)를 더할지 결정. 더하면 N1에 넣는다 |
-| 3 | 2.2의 히스토그램 버킷 경계 | 06, 09 문서의 지표 정의에 대한 추가다(이름, 종류, 라벨은 그대로) | 06 문서 지표 표에 경계를 함께 적을지 결정 |
-| 4 | A4의 "포아송 가정을 어기는 변경" | 03 문서가 mock의 몰아서 바뀌는 변경을 정하지 않았다(설계 AS-9) | 03 문서에 변경 방식과 설정 이름을 정한 뒤 4.1에 `prices`의 필드로 더함. 그 전까지 A4는 `skew`만 잰다 |
-| 5 | T4의 NFR-6 "수요 80% 셀이 채워지는 시간" | 채움 시간을 재는 기록이 없다. `CoverageSnapshot`은 1%라 시간 해상도가 낮다 | 상위 80% 조건의 `CoverageSnapshot`을 30초 구간으로 묶어 포함률이 0.95 이상이 되는 첫 구간의 시작을 채움 시간으로 두는 안. 기준의 "셀 수 ÷ 초당 예산"의 셀을 어떻게 셀지 함께 정해야 한다 |
-| 6 | G2, G5, X3, X4와 T3·T6·D2·D3·L5의 추가 통과 조건 | 2-24는 U1, U2, U4만 정한다. 이 조건들은 측정값(4.2의 "판정과 보는 것")으로만 내고 결과 문서에서 판단한다 | 결과 문서에서 판단하고, 되풀이해 쓸 것만 3단계에서 `assert`로 옮김 |
-| 7 | 07 문서 8절의 추정 Δ에 요금 유형 수를 곱하는 것 | mock은 요금 유형 B를 A에서 만들어 둘이 함께 바뀐다(6.1). 추정이 정답의 최대 2배로 나올 수 있다 | 07 문서에서 다룰지 결정. 이 문서는 정답 쪽 Δ에 곱하지 않는다 |
-| 8 | 부하 스크립트의 `subRegion` 필터 | 01 문서의 `subRegionId`가 정해지지 않아 스크립트가 하위 지역 ID를 만들 수 없다(06 문서 1.1) | 01이 정해지면 3.1의 필터 뽑기에 더함 |
-| 9 | 서버 간 조회의 수요 신호가 클라이언트 상한에 걸리는 것 | 3.1의 결정으로 `partner` 클라이언트의 신호는 분당 60개만 남는다. 06 문서 5절도 서버 간 조회의 수요를 수집 대상에 넣을지 미정으로 두었다 | 07 문서와 함께 결정 |
+| 항목 | 결정 |
+| --- | --- |
+| 상세 응답 시간의 재조회 여부 | `metasearchlayer_detail_seconds`에 `refetched` 라벨을 더하고(2.2), NFR-1의 두 상세 조건을 N1에 넣는다(6.4). 로컬 실행은 보고만 |
+| A4의 포아송 가정을 어기는 변경 | 2단계에서 다루지 않는다. A4는 `prices.skew`만 바꾼다. 03 문서에 mock 기능이 없다 |
+| T4의 NFR-6 채움 시간 | 판정하지 않고 보고만 한다. 값은 상위 80% 조건의 `CoverageSnapshot`을 30초 구간으로 묶어 포함률이 0.95 이상이 되는 첫 구간의 시작으로 어림해 결과 문서에 적는다 |
+| G2, G5, X3, X4와 T3·T6·D2·D3·L5의 추가 통과 조건 | `lab`이 자동 판정하지 않는다. 측정값(4.2의 "판정과 보는 것")만 내고 결과 문서에서 판단한다 |
+| 07 문서 8절의 추정 Δ가 요금 유형 수를 곱함 | 알려진 편향으로 둔다(6.1). 정답 쪽 Δ에는 곱하지 않는다 |
+| 서버 간 조회의 수요 신호가 클라이언트 상한에 걸림 | 부하 스크립트가 가상 파트너 10개의 클라이언트 ID를 돌려 쓴다(3.1) |
+
+다른 문서에 맞출 것은 오케스트레이터가 다른 PR에서 고친다: 06 문서의 실험 전용 헤더 둘과 4절의 "대조용 기록은 남기지 않는다"(1.1), 06·09 문서의 지표 정의에 대한 버킷 경계와 `refetched` 라벨(2.2), 03 문서 3절의 "`lab`은 `id`, `share`, `limit`만 읽는다"(6.1, 6.4에서 `lab`이 `changeRatePerHour`, `priceCheckValidity`, `limit.blockFor`도 읽는다).
+
+남은 것:
+
+| 항목 | 왜 | 권하는 것 |
+| --- | --- | --- |
+| 부하 스크립트의 `subRegion` 필터 | 01 문서의 `subRegionId`가 정해지지 않아 스크립트가 하위 지역 ID를 만들 수 없다(06 문서 1.1) | 01이 정해지면 3.1의 필터 뽑기에 더함 |
