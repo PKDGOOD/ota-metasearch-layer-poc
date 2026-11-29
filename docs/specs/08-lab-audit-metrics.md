@@ -339,6 +339,7 @@ traffic:
   repoll: 30s               # 머무는 동안 상세를 다시 부르는 주기
   partnerRatio: 0.1         # (리스트 요청 + 서버 간 조회) 중 서버 간 조회의 비율
   filterChangeRatio: 0.0    # 페이지를 넘길 때 필터를 바꿀 확률
+  subRegionMax: 1           # 필터의 subRegion을 고르는 범위(부하 스크립트의 SUB_REGION_MAX). 없으면 넘기지 않아 스크립트 기본값 1
   scrollDist: geometric     # geometric | fixed
   detailOnly:               # 선택. 리스트 없이 상세만 여는 흐름 (D2, D3)
     rps: 1                  # rps와 users 중 하나만
@@ -430,8 +431,8 @@ assert: [I1, I2, I4, Q1, Q2, Q3, U1, U2, U4]
 | --- | --- | --- | --- |
 | 2-25 | B1(전체) | `name: b1-full`. `lab sweep scenarios/b1-full.yaml --param traffic.demandToBudget --values 0.5,1,2,5,10` | 각 실행의 판정. 그래프는 8절(포함률, 실시간 일치율, 선택 실패율에 계산선과 이상선). X3: 비율 10까지 Q1 ~ Q3, U1, U2, U4가 통과하는지 |
 | 2-26 | A1 | `name: a1-policies`, `demandToBudget: 2`, `supplierOverrides: { S1: { changeRateMultiplier: 5 }, S2: { changeRateMultiplier: 5 } }`. `--param sync.policy --values uniform,change-proportional,demand-only,binary-optimal,harmonic-optimal` | 정책별 `realtimeMatchRate`, `listInclusionRate`, `firstSelectionFailureRate`와 `theoreticalLimit`. 변경률을 올리는 이유: 기본 변경률(시간당 0.05)에서는 `ΔT`가 작아 정책끼리 차이가 나지 않는다(6.1). X4, G5는 결과 문서에서 |
-| 2-27 | A3 | `name: a3-combo-zipf`. `--param traffic.comboZipf --values 0.5,0.8,1.0,1.2,1.5`를 `sync.policy`가 `uniform`인 파일과 `harmonic-optimal`인 파일로 두 번 | 두 스윕의 차이가 사라지는 편중 |
-| 2-27 | A4 | `name: a4-skew`. `--param prices.skew --values 0,0.5,1,1.5,2`를 A3처럼 두 정책으로 | 최적 배분의 이득이 사라지는 `skew`. 포아송 가정을 어기는 변경은 2단계에서 다루지 않는다(11절) |
+| 2-27 | A3 | 파일 둘: `a3-combo-zipf-uniform.yaml`(`sync.policy: uniform`), `a3-combo-zipf-harmonic.yaml`(`harmonic-optimal`). `name`은 파일 이름과 같게 해 결과 디렉터리가 섞이지 않게 한다. 부하와 변경 빈도는 A1과 같다(`demandToBudget: 2`, 두 공급사 `changeRateMultiplier: 5`. 기본값이면 정책 차이가 드러나지 않을 수 있다, 6.1). 각각 `--param traffic.comboZipf --values 0.5,0.8,1.0,1.2,1.5` | 두 스윕의 차이가 사라지는 편중 |
+| 2-27 | A4 | A3처럼 파일 둘(`a4-skew-uniform.yaml`, `a4-skew-harmonic.yaml`), 같은 부하와 변경 빈도. 각각 `--param prices.skew --values 0,0.5,1,1.5,2` | 최적 배분의 이득이 사라지는 `skew`. 포아송 가정을 어기는 변경은 2단계에서 다루지 않는다(11절) |
 | 2-28 | T3 | `name: t3-partner`. `demandToBudget` 대신 `listRps`를 B1의 비율 1에서 구한 값으로 고정하고 `partnerRatio: 0.8`. 견줄 실행은 같은 `listRps`에 `partnerRatio: 0.1`인 바탕 | I1(서버 간 조회 처리 중 게이트웨이 호출 0, `endpoint="partner"` 포함). 사람 트래픽의 `listInclusionRate`, `firstSelectionFailureRate` 변화 10% 이내는 두 실행의 `summary.json`을 결과 문서에서 견준다 |
 | 2-29 | T4 | `name: t4-cold-peak`. `warmStays: 0`, `warmup: 0s`, `demandToBudget: 3`(적정 등급의 피크. 설계 3.14), `shape: constant`. 부하가 처음부터 피크로 들어온다 | Q1(빈 첫 페이지 0)과 `listWaitOutcomes`. NFR-6의 채움 시간은 보고만 한다(11절) |
 | 2-30 | T6 | `name: t6-deep-scroll`. `scrollDist: fixed`, `scrollMean: 50`, `filterChangeRatio: 0.2`, `detailRatio: 0.05`, `checkoutRatio: 0.005`, `assert: [I1, I2, I4, Q1, Q2, Q3]` | I1(페이지 깊이와 무관하게 게이트웨이 호출 0). k6의 `list_short_pages` 0, `list_duplicates` 0, `page` 태그별 p95 |
