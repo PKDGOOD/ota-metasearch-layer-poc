@@ -59,6 +59,8 @@ services:
     volumes:
       - ./suppliers:/etc/suppliers:ro
     environment:
+      # 03 문서 2절대로 변경 이력을 실행 내내 메모리에 둔다. 10분 relaxed에서 768MB로는 모자랐다(docs/results/stage-1-runlog.md).
+      JAVA_OPTS: "-Xms512m -Xmx3g"
       SUPPLIERS: ${SUPPLIERS:-}
       METASEARCHLAYER_MOCKSUPPLIER_SEED: ${SEED:-}
       METASEARCHLAYER_MOCKSUPPLIER_PROPERTIES: ${DATA_PROPERTIES:-}
