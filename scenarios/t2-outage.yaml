@@ -1,0 +1,25 @@
+# 1-46 T2: 공급사 전부 중단(설계 3.14). G4, I1. 중단 구간의 리스트 p95가 직전 구간의 110% 이하인지 I1이 본다.
+# 설계는 30분 중단이지만 실행 시간 때문에 4분 중단, 규모를 줄였다(결과 문서에 적는다).
+# 판정은 중단 구간과 같은 길이의 직전 부하 구간을 비교 기준으로 쓰므로, 중단 전에 4분 이상 부하를 둔다.
+name: t2-outage
+seed: 20261129
+data: { properties: 5000, regions: 10, days: 180, losRuleRatio: 0.2 }
+suppliers: [S1]
+traffic:
+  demandToBudget: 0.5
+  shape: constant
+  regionZipf: 1.0
+  comboZipf: 1.2
+  stayUniverse: 50
+  scrollMean: 3
+  checkoutRatio: 0.01
+legacyModel: { callsPerListPage: 2, cacheHit: 0.7 }
+sync: { policy: uniform, packing: true }
+warmStays: 20
+warmup: 2m
+duration: 12m
+faults:
+  - { at: 5m, supplier: S1, set: { outage: true } }
+  - { at: 9m, supplier: S1, set: { outage: false } }
+storeMemoryCapMb: 512
+assert: [I1, I2, I4]
