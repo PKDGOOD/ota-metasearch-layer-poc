@@ -1,6 +1,7 @@
 package io.github.pkdgood.metasearchlayer.app.audit
 
 import io.github.pkdgood.metasearchlayer.core.event.CoverageSnapshot
+import io.github.pkdgood.metasearchlayer.core.event.DetailSample
 import io.github.pkdgood.metasearchlayer.core.event.ListSample
 import io.github.pkdgood.metasearchlayer.core.event.QuoteRecord
 import io.micrometer.core.instrument.MeterRegistry
@@ -27,6 +28,9 @@ class KafkaAuditRecorder(
 
     override fun quote(record: QuoteRecord) =
         publish(AuditJson.QUOTE, record.requestId) { AuditJson.encode(record) }
+
+    override fun detailSample(record: DetailSample) =
+        publish(AuditJson.DETAIL_SAMPLE, record.requestId) { AuditJson.encode(record) }
 
     private fun publish(type: String, key: String, encode: () -> String) {
         try {

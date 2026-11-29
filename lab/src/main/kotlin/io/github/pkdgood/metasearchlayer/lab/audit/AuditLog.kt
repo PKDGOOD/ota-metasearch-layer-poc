@@ -1,6 +1,7 @@
 package io.github.pkdgood.metasearchlayer.lab.audit
 
 import io.github.pkdgood.metasearchlayer.core.event.CoverageSnapshot
+import io.github.pkdgood.metasearchlayer.core.event.DetailSample
 import io.github.pkdgood.metasearchlayer.core.event.ListSample
 import io.github.pkdgood.metasearchlayer.core.event.QuoteRecord
 import tools.jackson.databind.DeserializationFeature
@@ -14,6 +15,8 @@ data class AuditLog(
     val quotes: List<QuoteRecord> = emptyList(),
     /** `firstPage`가 없는 예전 `LIST_SAMPLE` 건수. `listSamples`에는 `firstPage=false`로 들어 있어 `emptyListWithBookable`에서 빠진다. */
     val listSamplesWithoutFirstPage: Int = 0,
+    /** 2단계. 1단계 기록만 있으면 비어 있다 */
+    val detailSamples: List<DetailSample> = emptyList(),
 ) {
     companion object {
         /** `atMs`가 `[fromMs, toMs]`인 줄만 남긴다. `atMs`를 읽지 못하는 줄은 오류로 끝낸다. */
@@ -33,6 +36,7 @@ data class AuditLog(
             val lists = mutableListOf<ListSample>()
             val coverages = mutableListOf<CoverageSnapshot>()
             val quotes = mutableListOf<QuoteRecord>()
+            val details = mutableListOf<DetailSample>()
             var withoutFirstPage = 0
             lines.filter { it.isNotBlank() }.forEach { line ->
                 val node = mapper.readTree(line)
@@ -47,10 +51,11 @@ data class AuditLog(
                     }
                     "COVERAGE_SNAPSHOT" -> coverages += mapper.treeToValue(node, CoverageSnapshot::class.java)
                     "QUOTE" -> quotes += mapper.treeToValue(node, QuoteRecord::class.java)
+                    "DETAIL_SAMPLE" -> details += mapper.treeToValue(node, DetailSample::class.java)
                     else -> throw IllegalArgumentException("모르는 대조용 기록 type: $type")
                 }
             }
-            return AuditLog(lists, coverages, quotes, withoutFirstPage)
+            return AuditLog(lists, coverages, quotes, listSamplesWithoutFirstPage = withoutFirstPage, detailSamples = details)
         }
     }
 }

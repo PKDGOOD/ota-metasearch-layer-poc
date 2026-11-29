@@ -5,7 +5,6 @@ import io.github.pkdgood.metasearchlayer.core.model.PropertyId
 import io.github.pkdgood.metasearchlayer.core.model.RegionId
 import io.github.pkdgood.metasearchlayer.core.model.StayQuery
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
-import io.github.pkdgood.metasearchlayer.core.supplier.LimitSpec
 import org.assertj.core.api.Assertions.assertThat
 import org.awaitility.Awaitility.await
 import org.junit.jupiter.api.Test
@@ -37,6 +36,7 @@ class UniformSchedulerTest(
     private val region = RegionId("rg-${UUID.randomUUID()}")
     private val gateway = FakeGateway()
     private val queue = SyncQueue(redis)
+    private val budget = FakeBudgetReader()
 
     private fun scheduler(
         seen: SeenStays = FakeSeenStays(listOf(region to STAY)),
@@ -46,7 +46,9 @@ class UniformSchedulerTest(
         instanceId: String = "i-1",
         scorerTtl: Duration = UniformScheduler.SCORER_TTL,
         catalog: FakeCatalog = FakeCatalog(mapOf(region to properties(region, propertyCount, listOf(sid)))),
-    ) = UniformScheduler(redis, queue, seen, catalog, store, gateway, props, clock, instanceId, scorerTtl)
+    ) = UniformScheduler(
+        redis, queue, seen, catalog, store, gateway, budget, FakeDemandSignals(), FakeChangeRates(), props, clock, instanceId, scorerTtl,
+    )
 
     private fun items(stay: StayQuery = STAY) =
         redis.opsForZSet().rangeWithScores(SyncKeys.items(sid, stay.key), 0, -1).orEmpty()
@@ -94,11 +96,12 @@ class UniformSchedulerTest(
 
     @Test
     fun `period는 대상 수를 초당 관측 수로 나눈 값이다`() {
-        // 분당 60회, 정렬 없음, 묶음 1, 유형 1, 몫 1.0이면 R은 초당 1이다
-        gateway.caps = capabilities(batchSize = 1, limit = LimitSpec.Rate(60, Duration.ofSeconds(60), windowAligned = false))
+        // BACKGROUND 몫이 초당 1, 묶음 1, 유형 1이면 R은 초당 1이다
+        gateway.caps = capabilities(batchSize = 1)
+        budget.ratePerSec = 1.0
         val confirmed = now.minusSeconds(1000)
         val store = FakePriceStore(mapOf(PropertyId("p00000") to confirmed))
-        val props = SyncProperties(budgetShare = 1.0, minPeriodMs = 1000)
+        val props = SyncProperties(minPeriodMs = 1000)
 
         scheduler(propertyCount = 300, store = store, props = props).runOnce(sid)
 
@@ -107,10 +110,11 @@ class UniformSchedulerTest(
 
     @Test
     fun `Y12 묶음 채우기를 끄면 R은 켬일 때의 묶음 크기 분의 1이다`() {
-        gateway.caps = capabilities(batchSize = 250, limit = LimitSpec.Rate(60, Duration.ofSeconds(60), windowAligned = false))
+        gateway.caps = capabilities(batchSize = 250)
+        budget.ratePerSec = 1.0
         val confirmed = now.minusSeconds(100_000)
         val store = FakePriceStore(mapOf(PropertyId("p00000") to confirmed))
-        val on = SyncProperties(packing = true, budgetShare = 1.0, minPeriodMs = 1)
+        val on = SyncProperties(packing = true, minPeriodMs = 1)
         val off = on.copy(packing = false)
 
         scheduler(propertyCount = 500, store = store, props = on).runOnce(sid)
@@ -126,7 +130,7 @@ class UniformSchedulerTest(
     }
 
     @Test
-    fun `새 마감이 더 늦으면 이미 있는 마감을 그대로 둔다`() {
+    fun `Y41 새 마감이 더 늦으면 늦은 마감으로 덮는다`() {
         val props = SyncProperties(minPeriodMs = 60_000)
         val first = FakePriceStore(mapOf(PropertyId("p00000") to now.minusSeconds(100)))
         scheduler(propertyCount = 1, store = first, props = props).runOnce(sid)
@@ -136,20 +140,21 @@ class UniformSchedulerTest(
         scheduler(propertyCount = 1, store = later, props = props).runOnce(sid)
 
         assertThat(before).isEqualTo(now.minusSeconds(40).toEpochMilli())
-        assertThat(items().getValue(PropertyId("p00000"))).isEqualTo(before)
+        assertThat(items().getValue(PropertyId("p00000"))).isEqualTo(now.plusSeconds(60).toEpochMilli())
+        assertThat(cellScore()).isEqualTo(now.plusSeconds(60).toEpochMilli())
     }
 
     @Test
-    fun `새 마감이 더 이르더라도 이미 있는 마감은 앞당기지 않는다`() {
-        val props = SyncProperties(minPeriodMs = 60_000)
+    fun `Y42 기존 마감이 지금 더하기 retry-delay보다 멀면 더 이른 새 마감으로 앞당긴다`() {
         val first = FakePriceStore(mapOf(PropertyId("p00000") to now))
-        scheduler(propertyCount = 1, store = first, props = props).runOnce(sid)
+        scheduler(propertyCount = 1, store = first, props = SyncProperties(minPeriodMs = 3_600_000)).runOnce(sid)
         val before = items().getValue(PropertyId("p00000"))
 
-        scheduler(propertyCount = 1, store = FakePriceStore(), props = props).runOnce(sid)
+        scheduler(propertyCount = 1, store = first, props = SyncProperties(minPeriodMs = 60_000)).runOnce(sid)
 
-        assertThat(items().getValue(PropertyId("p00000"))).isEqualTo(before)
-        assertThat(cellScore()).isEqualTo(before)
+        assertThat(before).isEqualTo(now.plusSeconds(3600).toEpochMilli())
+        assertThat(items().getValue(PropertyId("p00000"))).isEqualTo(now.plusSeconds(60).toEpochMilli())
+        assertThat(cellScore()).isEqualTo(now.plusSeconds(60).toEpochMilli())
     }
 
     @Test

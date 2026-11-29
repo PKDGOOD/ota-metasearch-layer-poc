@@ -1,5 +1,6 @@
 package io.github.pkdgood.metasearchlayer.app.catalog
 
+import io.github.pkdgood.metasearchlayer.app.listwait.ListFilter
 import io.github.pkdgood.metasearchlayer.app.store.PriceStore
 import io.github.pkdgood.metasearchlayer.app.store.SupplierStay
 import io.github.pkdgood.metasearchlayer.core.model.Catalog
@@ -34,9 +35,12 @@ class ListService(
     private val catalog: Catalog,
     private val priceStore: PriceStore,
 ) {
-    /** [afterRank]가 있으면 그 순위 다음 숙소부터 본다. 20개가 찰 때까지 살펴본다. */
-    fun list(regionId: RegionId, stay: StayQuery, afterRank: Int?): ListPage {
-        val all = catalog.propertiesInRegion(regionId)
+    /**
+     * [afterRank]가 있으면 그 순위 다음 숙소부터 본다. 20개가 찰 때까지 살펴본다.
+     * [filter]는 저장소를 읽기 전에 카탈로그 값으로 숙소를 거른다(06 문서 1.1). 커서는 걸러진 목록에서의 순위다.
+     */
+    fun list(regionId: RegionId, stay: StayQuery, afterRank: Int?, filter: ListFilter = ListFilter.NONE): ListPage {
+        val all = catalog.propertiesInRegion(regionId).filter { matches(filter, it) }
         val remaining = if (afterRank == null) all else all.dropWhile { it.rank <= afterRank }
 
         val items = mutableListOf<ListedProperty>()
@@ -56,6 +60,11 @@ class ListService(
         val reachedEnd = last == null || last === all.last()
         return ListPage(items, if (reachedEnd) null else Cursor.encode(last.rank), scanned)
     }
+
+    private fun matches(filter: ListFilter, p: PropertyInfo): Boolean =
+        (filter.stars.isEmpty() || p.starRating in filter.stars) &&
+            (filter.minReview == null || p.reviewScore >= filter.minReview) &&
+            (filter.subRegions.isEmpty() || p.subRegionId in filter.subRegions)
 
     /** 그 조합에서 리스트에 실릴 수 있는 지역의 숙소 전부. 대조용 기록의 커버리지 표본에 쓴다. */
     fun listable(regionId: RegionId, stay: StayQuery): List<PropertyId> =

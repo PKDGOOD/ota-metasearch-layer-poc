@@ -1,6 +1,9 @@
 package io.github.pkdgood.metasearchlayer.app.audit
 
 import io.github.pkdgood.metasearchlayer.core.event.CoverageSnapshot
+import io.github.pkdgood.metasearchlayer.core.event.DetailSample
+import io.github.pkdgood.metasearchlayer.core.event.DetailSampleSupplier
+import io.github.pkdgood.metasearchlayer.core.event.ListedPrice
 import io.github.pkdgood.metasearchlayer.core.event.ListSample
 import io.github.pkdgood.metasearchlayer.core.event.ListSampleItem
 import io.github.pkdgood.metasearchlayer.core.event.QuoteRecord
@@ -102,5 +105,48 @@ class AuditTest {
         assertThat(RequestIdentity.requestId(null)).isNotBlank()
         assertThat(RequestIdentity.clientId(null)).isEqualTo("anonymous")
         assertThat(RequestIdentity.clientId("u7")).isEqualTo("u7")
+    }
+
+    private val detail = DetailSample(
+        "req-9", 5_000, "c1", "screen-1", "rg001", "p000123", "2027-01-10:2:2-0",
+        ListedPrice("S1", 184_000, 900, 3_000),
+        listOf(DetailSampleSupplier("S1", true, "NOT_NEEDED", "p000123-r02-o03", "A", 184_000, 1_000)),
+    )
+
+    @Test
+    fun `상세 기록은 type이 DETAIL_SAMPLE인 JSON으로 requestId를 키로 audit-events에 남는다`() {
+        val kafka = kafka()
+        `when`(kafka.send(anyString(), anyString(), anyString()))
+            .thenReturn(CompletableFuture<SendResult<String, String>>())
+
+        KafkaAuditRecorder(kafka, SimpleMeterRegistry()).detailSample(detail)
+
+        verify(kafka).send(
+            org.mockito.ArgumentMatchers.eq("audit-events"),
+            org.mockito.ArgumentMatchers.eq("req-9"),
+            org.mockito.ArgumentMatchers.argThat<String> {
+                it.startsWith("""{"type":"DETAIL_SAMPLE"""") && it.contains(""""screenId":"screen-1"""") &&
+                    it.contains(""""listedAtMs":3000""") && it.contains(""""cheapestTotalMinor":184000""")
+            },
+        )
+    }
+
+    @Test
+    fun `상세 기록 발행이 실패해도 예외 없이 DETAIL_SAMPLE 실패 지표만 올린다`() {
+        val kafka = kafka()
+        `when`(kafka.send(anyString(), anyString(), anyString())).thenThrow(IllegalStateException("broker down"))
+        val registry = SimpleMeterRegistry()
+
+        KafkaAuditRecorder(kafka, registry).detailSample(detail)
+
+        assertThat(registry.counter("metasearchlayer_audit_publish_failed_total", "type", "DETAIL_SAMPLE").count()).isEqualTo(1.0)
+    }
+
+    @Test
+    fun `결제 기록의 새 필드는 JSON에 실리고 없으면 null이다`() {
+        val withScreen = quote.copy(screenId = "screen-1", checkedAtMs = 990)
+
+        assertThat(AuditJson.encode(withScreen)).contains(""""screenId":"screen-1"""", """"checkedAtMs":990""")
+        assertThat(AuditJson.encode(quote)).contains(""""screenId":null""", """"checkedAtMs":null""")
     }
 }

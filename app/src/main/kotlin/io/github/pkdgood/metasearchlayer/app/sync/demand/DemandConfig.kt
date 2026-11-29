@@ -2,9 +2,9 @@ package io.github.pkdgood.metasearchlayer.app.sync.demand
 
 import io.github.pkdgood.metasearchlayer.app.sync.DemandSignals
 import io.github.pkdgood.metasearchlayer.app.sync.SeenStays
+import io.github.pkdgood.metasearchlayer.app.sync.SyncProperties
 import io.github.pkdgood.metasearchlayer.core.model.Catalog
 import io.micrometer.core.instrument.MeterRegistry
-import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.data.redis.core.StringRedisTemplate
@@ -20,6 +20,6 @@ class DemandConfig {
         seen: SeenStays,
         catalog: Catalog,
         meters: MeterRegistry,
-        @Value("\${metasearchlayer.sync.seen-ttl-ms:604800000}") seenTtlMs: Long,
-    ): DemandSignals = RedisDemandSignals(props, redis, clock, seen, catalog, meters, seenTtlMs)
+        sync: SyncProperties,
+    ): DemandSignals = RedisDemandSignals(props, redis, clock, seen, catalog, meters, sync.seenTtlMs)
 }

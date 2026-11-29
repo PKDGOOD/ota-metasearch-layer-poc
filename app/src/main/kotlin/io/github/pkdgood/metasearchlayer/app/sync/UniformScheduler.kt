@@ -1,27 +1,36 @@
 package io.github.pkdgood.metasearchlayer.app.sync
 
+import io.github.pkdgood.metasearchlayer.app.budget.BudgetReader
 import io.github.pkdgood.metasearchlayer.app.gateway.SupplierGateway
 import io.github.pkdgood.metasearchlayer.app.store.PriceStore
+import io.github.pkdgood.metasearchlayer.app.sync.demand.demandOf
 import io.github.pkdgood.metasearchlayer.core.model.Catalog
 import io.github.pkdgood.metasearchlayer.core.model.PropertyId
 import io.github.pkdgood.metasearchlayer.core.model.RegionId
 import io.github.pkdgood.metasearchlayer.core.model.StayQuery
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
-import io.github.pkdgood.metasearchlayer.core.supplier.LimitSpec
+import io.github.pkdgood.metasearchlayer.core.policy.PolicyTarget
+import io.github.pkdgood.metasearchlayer.core.policy.SyncPolicies
+import io.micrometer.core.instrument.Gauge
+import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import org.slf4j.LoggerFactory
 import org.springframework.core.io.ClassPathResource
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.data.redis.core.script.DefaultRedisScript
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.UUID
-import kotlin.math.max
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 
 /**
- * `uniform` 정책의 일정 계산(07 문서 3절). 공급사마다 `scorer:{sid}`를 잡은 인스턴스 하나만 계산한다.
- * 모든 대상의 갱신 주기를 `N ÷ R`로 같게 두고, 대상마다 다음 마감을 `items`에 넣는다.
+ * 일정 계산(07 문서 3절, 9절, 10절). 공급사마다 `scorer:{sid}`를 잡은 인스턴스 하나만 계산한다.
+ * 대상마다 수요 μ와 변경 빈도 Δ를 읽어 설정한 정책에 넘기고, 받은 갱신 빈도 ρ로 다음 마감을 정해 `items`에 넣는다.
+ * 클래스 이름은 1단계의 `uniform` 정책에서 왔고, 지금은 정책 다섯을 모두 이 클래스가 계산한다.
  */
 class UniformScheduler(
     private val redis: StringRedisTemplate,
@@ -30,16 +39,24 @@ class UniformScheduler(
     private val catalog: Catalog,
     private val store: PriceStore,
     private val gateway: SupplierGateway,
+    private val budget: BudgetReader,
+    private val demand: DemandSignals,
+    private val changeRates: ChangeRates,
     private val props: SyncProperties,
     private val clock: Clock,
     private val instanceId: String = UUID.randomUUID().toString(),
     private val scorerTtl: Duration = SCORER_TTL,
+    private val meters: MeterRegistry = SimpleMeterRegistry(),
 ) {
     private val log = LoggerFactory.getLogger(UniformScheduler::class.java)
+    private val policy = SyncPolicies.byName(props.policy)
     private val renewScript = DefaultRedisScript<Long>().apply {
         setLocation(ClassPathResource("lua/sync_renew.lua"))
         resultType = Long::class.java
     }
+    private val targetGauges = ConcurrentHashMap<String, AtomicReference<Double>>()
+    private val skipping = ConcurrentHashMap.newKeySet<String>()
+    private val rateGauges = ConcurrentHashMap<String, AtomicReference<Double>>()
 
     /** 담당이면 일정을 한 번 계산하고 true. 다른 인스턴스가 담당이면 아무것도 하지 않고 false. */
     fun runOnce(sid: SupplierId): Boolean {
@@ -59,7 +76,9 @@ class UniformScheduler(
     }
 
     private fun schedule(sid: SupplierId) {
+        val now = clock.millis()
         val today = LocalDate.now(clock.withZone(ZoneOffset.UTC))
+        removeUnseen(now)
         val (live, expired) = seen.all().partition { (_, stay) -> !stay.checkin.isBefore(today) }
         removeSeen(expired)
 
@@ -68,25 +87,43 @@ class UniformScheduler(
         stale.forEach { queue.drop(sid, it) }
 
         val count = targets.values.sumOf { it.second.size }
+        gauge(targetGauges, "metasearchlayer_sync_targets", sid).set(count.toDouble())
         if (count == 0) return
         val rate = observationsPerSec(sid)
+        gauge(rateGauges, "metasearchlayer_sync_observation_rate", sid).set(rate)
         if (rate <= 0.0) {
-            log.warn("[sync] 초당 관측 수를 구하지 못해 일정을 건너뜀: sid={}", sid.value)
+            if (skipping.add(sid.value)) log.warn("[sync] 초당 관측 수를 구하지 못해 일정을 건너뜀: sid={}", sid.value)
             return
         }
-        val periodMs = max(props.minPeriodMs, (count / rate * 1000).toLong())
+        if (skipping.remove(sid.value)) log.info("[sync] 일정 계산 다시 시작: sid={}", sid.value)
 
-        val now = clock.millis()
-        targets.forEach { (stayKey, target) ->
+        val entries = targets.entries.toList()
+        val policyTargets = entries.map { (_, target) -> policyTargetsOf(sid, target.first, target.second) }
+        val rhos = policy.rates(policyTargets.flatten(), rate, props.maxRatePerSec)
+
+        var offset = 0
+        entries.forEachIndexed { k, (stayKey, target) ->
             val (stay, propertyIds) = target
-            val confirmed = store.getMany(propertyIds.toList(), stay) { listOf(sid) }
-            val deadlines = propertyIds.associateWith { id ->
-                val confirmedAt = confirmed[id]?.get(sid)?.confirmedAt
-                if (confirmedAt == null) now else confirmedAt.toEpochMilli() + periodMs
+            val ids = propertyIds.toList()
+            val confirmed = store.getMany(ids, stay) { listOf(sid) }
+            val deadlines = ids.withIndex().associate { (i, id) ->
+                id to deadlineMs(confirmed[id]?.get(sid)?.confirmedAt, rhos[offset + i], now)
             }
-            queue.schedule(sid, stayKey, deadlines)
+            offset += policyTargets[k].size
+            queue.schedule(sid, stayKey, deadlines, protectUntilMs = now + props.retryDelayMs, allowLater = true)
         }
     }
+
+    /** 조합 안의 대상마다 수요 μ와 변경 빈도 Δ. 숙소 순서는 [ids]와 같다. */
+    private fun policyTargetsOf(sid: SupplierId, stay: StayQuery, ids: Set<PropertyId>): List<PolicyTarget> {
+        val list = ids.toList()
+        val stayDemand = demand.read(stay)
+        val rates = changeRates.perSecMany(sid, stay, list)
+        return list.map { PolicyTarget(stayDemand.demandOf(it, catalog), rates.getValue(it)) }
+    }
+
+    /** 값이 없으면 지금, ρ = 0이면 오지 않는 마감, 아니면 `confirmedAt + 1/ρ`(07 문서 10절). */
+    private fun deadlineMs(confirmedAt: Instant?, rho: Double, now: Long): Long = deadlineOf(confirmedAt, rho, now)
 
     /** 조합 키별로 (조합, 이 공급사가 파는 숙소)를 모은다. 같은 조합이 여러 지역에서 조회됐으면 합친다. */
     private fun targetsOf(
@@ -102,16 +139,19 @@ class UniformScheduler(
         return result
     }
 
-    /** R = ratePerSec(04 문서 1절) × 실효 묶음 크기 ÷ 요금 유형 수 × budget-share. 묶음 채우기를 끄면 실효 묶음 크기는 1 */
+    /** R = BACKGROUND 몫(초당, 04 문서 4절) × 실효 묶음 크기 ÷ 요금 유형 수. 묶음 채우기를 끄면 실효 묶음 크기는 1 */
     private fun observationsPerSec(sid: SupplierId): Double {
         val caps = gateway.capabilities(sid)
-        val limit = caps.limit as? LimitSpec.Rate ?: return 0.0
-        val perSec = limit.per.toMillis() / 1000.0
-        val burst = max(1.0, limit.permits / perSec)
-        val ratePerSec = if (limit.windowAligned) (limit.permits - burst) / perSec else limit.permits / perSec
         val effectiveBatch = if (props.packing) caps.batchSize else 1
-        return ratePerSec * effectiveBatch / caps.rateTypes.size * props.budgetShare
+        return budget.backgroundRatePerSec(sid) * effectiveBatch / caps.rateTypes.size
     }
+
+    private fun gauge(holders: ConcurrentHashMap<String, AtomicReference<Double>>, name: String, sid: SupplierId): AtomicReference<Double> =
+        holders.computeIfAbsent(sid.value) {
+            AtomicReference(0.0).also { holder ->
+                Gauge.builder(name) { holder.get() }.tag("sid", sid.value).register(meters)
+            }
+        }
 
     private fun removeSeen(expired: List<Pair<RegionId, StayQuery>>) {
         if (expired.isEmpty()) return
@@ -119,7 +159,22 @@ class UniformScheduler(
         redis.opsForZSet().remove(RedisSeenStays.KEY, *members.toTypedArray())
     }
 
+    /** 마지막 조회가 `seen-ttl-ms`보다 오래된 조합을 지운다(07 문서 1절). 점수가 마지막으로 조회된 시각(ms)이다. */
+    private fun removeUnseen(nowMs: Long) {
+        redis.opsForZSet().removeRangeByScore(RedisSeenStays.KEY, Double.NEGATIVE_INFINITY, (nowMs - props.seenTtlMs).toDouble() - 1)
+    }
+
     companion object {
+        /** ρ가 NaN이거나 무한이거나 0 이하, 또는 1/ρ가 Long 범위를 넘거나 더하면 넘치면 오지 않는 마감이다. */
+        internal fun deadlineOf(confirmedAt: Instant?, rho: Double, now: Long): Long {
+            if (confirmedAt == null) return now
+            if (!rho.isFinite() || rho <= 0.0) return SyncQueue.NEVER
+            val periodMs = 1000.0 / rho
+            val base = confirmedAt.toEpochMilli()
+            if (!periodMs.isFinite() || periodMs >= (Long.MAX_VALUE - base).toDouble()) return SyncQueue.NEVER
+            return base + Math.round(periodMs)
+        }
+
         val SCORER_TTL: Duration = Duration.ofSeconds(10)
     }
 }

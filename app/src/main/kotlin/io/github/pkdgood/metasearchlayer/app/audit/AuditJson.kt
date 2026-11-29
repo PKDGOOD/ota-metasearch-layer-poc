@@ -1,6 +1,7 @@
 package io.github.pkdgood.metasearchlayer.app.audit
 
 import io.github.pkdgood.metasearchlayer.core.event.CoverageSnapshot
+import io.github.pkdgood.metasearchlayer.core.event.DetailSample
 import io.github.pkdgood.metasearchlayer.core.event.ListSample
 import io.github.pkdgood.metasearchlayer.core.event.QuoteRecord
 import tools.jackson.databind.json.JsonMapper
@@ -12,6 +13,7 @@ object AuditJson {
     const val LIST_SAMPLE = "LIST_SAMPLE"
     const val COVERAGE_SNAPSHOT = "COVERAGE_SNAPSHOT"
     const val QUOTE = "QUOTE"
+    const val DETAIL_SAMPLE = "DETAIL_SAMPLE"
 
     private val mapper: JsonMapper = JsonMapper.builder().addModule(kotlinModule()).build()
 
@@ -20,6 +22,8 @@ object AuditJson {
     fun encode(record: CoverageSnapshot): String = encode(COVERAGE_SNAPSHOT, record)
 
     fun encode(record: QuoteRecord): String = encode(QUOTE, record)
+
+    fun encode(record: DetailSample): String = encode(DETAIL_SAMPLE, record)
 
     private fun encode(type: String, record: Any): String {
         val body = mapper.valueToTree<ObjectNode>(record)

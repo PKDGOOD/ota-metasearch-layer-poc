@@ -19,18 +19,32 @@ object SyncKeys {
 class SyncQueue(private val redis: StringRedisTemplate) {
     private val scheduleScript = script("lua/sync_schedule.lua")
 
-    /** 조합의 숙소를 마감과 함께 넣고 `cells`를 맞춘다. 이미 있는 숙소는 마감을 바꾸지 않는다. */
-    fun schedule(sid: SupplierId, stayKey: String, deadlinesMs: Map<PropertyId, Long>) {
+    /**
+     * 조합의 숙소를 마감과 함께 넣고 `cells`를 맞춘다(07 문서 10절). 마감이 [NEVER]이면 오지 않는 마감(`+inf`)이다.
+     * 이미 있는 숙소의 마감은 기본적으로 그대로 둔다(되돌리기). 일정 계산은 [allowLater]를 켜고 [protectUntilMs]를 줘서
+     * 늦어진 마감은 덮고, 기존 마감이 [protectUntilMs]보다 멀 때만 앞당긴다.
+     */
+    fun schedule(
+        sid: SupplierId,
+        stayKey: String,
+        deadlinesMs: Map<PropertyId, Long>,
+        protectUntilMs: Long = NEVER,
+        allowLater: Boolean = false,
+    ) {
         if (deadlinesMs.isEmpty()) return
         val args = buildList<String> {
             add(stayKey)
+            add(deadlineArg(protectUntilMs))
+            add(if (allowLater) "1" else "0")
             deadlinesMs.forEach { (id, deadline) ->
-                add(deadline.toString())
+                add(deadlineArg(deadline))
                 add(id.value)
             }
         }
         redis.execute(scheduleScript, listOf(SyncKeys.cells(sid), SyncKeys.items(sid, stayKey)), *args.toTypedArray())
     }
+
+    private fun deadlineArg(deadlineMs: Long) = if (deadlineMs == NEVER) "+inf" else deadlineMs.toString()
 
     /** 마감이 [nowMs] 이전인 조합 중 가장 이른 것. 없으면 null. */
     fun dueCell(sid: SupplierId, nowMs: Long): String? =
@@ -60,6 +74,11 @@ class SyncQueue(private val redis: StringRedisTemplate) {
     fun drop(sid: SupplierId, stayKey: String) {
         redis.delete(SyncKeys.items(sid, stayKey))
         redis.opsForZSet().remove(SyncKeys.cells(sid), stayKey)
+    }
+
+    companion object {
+        /** 오지 않는 마감 */
+        const val NEVER = Long.MAX_VALUE
     }
 
     private val popScript = DefaultRedisScript<List<*>>().apply {

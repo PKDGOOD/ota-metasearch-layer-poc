@@ -8,12 +8,16 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-/** 공급사마다 일정 계산 주기와 워커 [SyncProperties.workers]개를 돌린다. */
+/**
+ * 공급사마다 일정 계산 주기와 워커 루프를 돌린다(07 문서 4절, 11절). 일하는 워커 수는 [WorkerSizer]가 정하고,
+ * 번호가 그 수 이상인 루프는 일하지 않고 쉰다.
+ */
 class SyncEngine(
     private val supplierIds: List<SupplierId>,
     private val scheduler: UniformScheduler,
     private val worker: SyncWorker,
     private val props: SyncProperties,
+    private val sizer: WorkerSizer,
 ) {
     private val log = LoggerFactory.getLogger(SyncEngine::class.java)
 
@@ -27,14 +31,15 @@ class SyncEngine(
     fun start() {
         if (scheduleExecutor != null) return
         val schedules = Executors.newScheduledThreadPool(supplierIds.size.coerceAtLeast(1), daemonThreads("sync-schedule"))
-        val workers = Executors.newFixedThreadPool((supplierIds.size * props.workers).coerceAtLeast(1), daemonThreads("sync-worker"))
+        val workers = Executors.newFixedThreadPool((supplierIds.size * sizer.loopCount).coerceAtLeast(1), daemonThreads("sync-worker"))
         scheduleExecutor = schedules
         workerExecutor = workers
         for (sid in supplierIds) {
             schedules.scheduleWithFixedDelay({ scheduleOnce(sid) }, 0, props.scheduleIntervalMs, TimeUnit.MILLISECONDS)
-            repeat(props.workers) { workers.execute { workLoop(sid) } }
+            sizer.refresh(sid)
+            repeat(sizer.loopCount) { index -> workers.execute { workLoop(sid, index) } }
         }
-        log.info("[sync] 수집 시작: suppliers={} workers={}", supplierIds.map { it.value }, props.workers)
+        log.info("[sync] 수집 시작: suppliers={} workerLoops={}", supplierIds.map { it.value }, sizer.loopCount)
     }
 
     @Synchronized
@@ -49,6 +54,7 @@ class SyncEngine(
 
     private fun scheduleOnce(sid: SupplierId) {
         try {
+            sizer.refresh(sid)
             scheduler.runOnce(sid)
         } catch (e: Exception) {
             // 예외가 새면 주기 실행이 멈추므로 여기서 막는다.
@@ -56,10 +62,10 @@ class SyncEngine(
         }
     }
 
-    private fun workLoop(sid: SupplierId) {
+    private fun workLoop(sid: SupplierId, index: Int) {
         while (!Thread.currentThread().isInterrupted) {
             val pause = try {
-                worker.runOnce(sid)
+                if (index >= sizer.current(sid)) SyncWorker.IDLE_PAUSE_MS else worker.runOnce(sid)
             } catch (e: Exception) {
                 log.warn("[sync] 워커 실패: sid={} error={}", sid.value, e.toString())
                 SyncWorker.ERROR_PAUSE_MS

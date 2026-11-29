@@ -63,7 +63,7 @@ class LabRunTest {
         val dir = Files.list(results).use { it.toList() }.single()
         assertThat(dir.fileName.toString()).startsWith("relaxed-")
         assertThat(Files.list(dir).use { s -> s.map { it.fileName.toString() }.toList() })
-            .containsExactlyInAnyOrder("scenario.yaml", "summary.json", "audit-events.jsonl", "metrics.json", "environment.json")
+            .containsExactlyInAnyOrder("scenario.yaml", "summary.json", "audit-events.jsonl", "metrics.json", "environment.json", "redis-snapshot.json")
         assertThat(Files.readString(dir.resolve("summary.json"))).contains("\"pass\" : true").contains("\"I1\"")
         assertThat(Files.readString(dir.resolve("scenario.yaml"))).isEqualTo(relaxed.replace("assert: [I1, I2, I4, Q1, Q2, Q3]", passing).replace("warmup: 2m", "warmup: 1s"))
         assertThat(commands.ran.last().first).contains("down")
