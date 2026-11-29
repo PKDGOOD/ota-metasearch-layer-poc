@@ -176,7 +176,8 @@ class RedisListWait(
             log.warn("[listwait] 채우기 기록 실패: key={} error={}", lease.key, e.toString())
         } finally {
             inflight.remove(lease.key, future)
-            future.complete(outcome)
+            // 임대를 잃은 채우기는 원래 결과가 아니라 FAILED로 돌려준다(06 문서 1.2).
+            future.complete(if (lease.lost) ListWaitOutcome.FAILED else outcome)
         }
     }
 

@@ -136,7 +136,7 @@ class ListWaitSharedKeyTest(
         awaitTrue { redis.hasKey(h.key(region)) == true }
         redis.opsForValue().set(h.key(region), thief, Duration.ofSeconds(30))
 
-        owner.get(5, TimeUnit.SECONDS)
+        assertThat(owner.get(5, TimeUnit.SECONDS)).isEqualTo(ListWaitOutcome.FAILED)
         assertThat(redis.opsForValue().get(h.key(region))).isEqualTo(thief)
     }
 
