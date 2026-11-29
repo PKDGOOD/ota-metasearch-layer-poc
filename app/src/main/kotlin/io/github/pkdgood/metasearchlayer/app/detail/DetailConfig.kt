@@ -6,6 +6,7 @@ import io.github.pkdgood.metasearchlayer.app.projector.ObservationPublisher
 import io.github.pkdgood.metasearchlayer.app.store.PriceStore
 import io.github.pkdgood.metasearchlayer.app.sync.ChangeRates
 import io.github.pkdgood.metasearchlayer.app.sync.DemandSignals
+import io.github.pkdgood.metasearchlayer.app.sync.PiggybackQueue
 import io.github.pkdgood.metasearchlayer.core.model.Catalog
 import io.micrometer.core.instrument.MeterRegistry
 import org.springframework.beans.factory.annotation.Qualifier
@@ -40,10 +41,13 @@ class DetailConfig {
         gateway: SupplierGateway,
         publisher: ObservationPublisher,
         priceStore: PriceStore,
+        piggyback: PiggybackQueue,
         props: DetailProperties,
         clock: Clock,
+        meters: MeterRegistry,
         @Qualifier(REFETCH_EXECUTOR) executor: ThreadPoolExecutor,
-    ): RefetchFlights = RefetchFlights(store, Refetcher(gateway, publisher, priceStore, props, executor), props, clock)
+    ): RefetchFlights =
+        RefetchFlights(store, Refetcher(gateway, publisher, priceStore, props, executor, piggyback, meters), props, clock)
 
     @Bean
     fun detailService(

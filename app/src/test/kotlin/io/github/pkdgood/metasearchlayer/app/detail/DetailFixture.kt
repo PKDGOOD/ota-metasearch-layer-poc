@@ -28,6 +28,7 @@ import io.github.pkdgood.metasearchlayer.app.store.RateTypeStay
 import io.github.pkdgood.metasearchlayer.app.store.SupplierStay
 import io.github.pkdgood.metasearchlayer.app.sync.DemandChannel
 import io.github.pkdgood.metasearchlayer.app.sync.DemandSignals
+import io.github.pkdgood.metasearchlayer.app.sync.PiggybackQueue
 import io.github.pkdgood.metasearchlayer.app.sync.StayDemand
 import io.github.pkdgood.metasearchlayer.core.event.CoverageSnapshot
 import io.github.pkdgood.metasearchlayer.core.event.DetailSample
@@ -199,12 +200,20 @@ fun buildDetailService(
     meters: io.micrometer.core.instrument.MeterRegistry,
     executor: java.util.concurrent.Executor,
     flightStore: FlightStore = MemoryFlightStore(),
+    piggyback: PiggybackQueue = EmptyPiggybackQueue,
 ) = DefaultDetailService(
     catalog, store, demand, gateway,
     RefetchJudge(rates, clock, props),
-    RefetchFlights(flightStore, Refetcher(gateway, publisher, store, props, executor), props, clock),
+    RefetchFlights(flightStore, Refetcher(gateway, publisher, store, props, executor, piggyback, meters), props, clock),
     props, meters,
 )
+
+/** 수집 대기열이 비어 있는 것처럼 구는 가짜. 끼워 싣기를 보지 않는 테스트의 기본값 */
+object EmptyPiggybackQueue : PiggybackQueue {
+    override fun take(supplierId: SupplierId, stay: StayQuery, count: Int, exclude: PropertyId) = emptyList<PropertyId>()
+
+    override fun giveBack(supplierId: SupplierId, stay: StayQuery, propertyIds: List<PropertyId>) = Unit
+}
 
 /** Redis 없이 쓰는 `flight:` 키. 끝난 키는 남기지 않는다. 합치기 테스트는 진짜 Redis를 쓴다. */
 class MemoryFlightStore : FlightStore {

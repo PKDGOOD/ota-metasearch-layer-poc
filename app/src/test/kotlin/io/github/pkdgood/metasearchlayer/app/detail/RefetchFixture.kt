@@ -4,6 +4,7 @@ import io.github.pkdgood.metasearchlayer.app.catalog.FakeCatalog
 import io.github.pkdgood.metasearchlayer.app.catalog.pid
 import io.github.pkdgood.metasearchlayer.app.catalog.property
 import io.github.pkdgood.metasearchlayer.app.store.SupplierStay
+import io.github.pkdgood.metasearchlayer.app.sync.PiggybackQueue
 import io.github.pkdgood.metasearchlayer.core.model.StockState
 import io.github.pkdgood.metasearchlayer.core.model.SupplierId
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
@@ -21,20 +22,23 @@ class RefetchFixture(
     executor: Executor = ThreadPoolExecutor(8, 8, 0, TimeUnit.SECONDS, ArrayBlockingQueue(64)),
     flightStore: FlightStore = MemoryFlightStore(),
     flightLeaseMs: Long = 2000,
+    batchSize: Int = 250,
+    piggybackMax: Int = 49,
+    val piggyback: PiggybackQueue = EmptyPiggybackQueue,
 ) {
     val p = pid(1)
     val query = DetailApiFixture.STAY
     val clock = fixedClock()
     val store = MapPriceStore()
     val demand = RecordingDemand()
-    val gateway = FakeDetailGateway(rateTypes)
+    val gateway = FakeDetailGateway(rateTypes, batchSize)
     val publisher = ApplyingPublisher(store)
     val rates = FixedRates(perHour(0.05))
     val meters = SimpleMeterRegistry()
-    val props = DetailProperties(waitCapMs = waitCapMs, reflectPollMs = 10, flightLeaseMs = flightLeaseMs)
+    val props = DetailProperties(waitCapMs = waitCapMs, reflectPollMs = 10, flightLeaseMs = flightLeaseMs, piggybackMax = piggybackMax)
 
     val service = buildDetailService(
-        FakeCatalog(listOf(property(1, suppliers))), store, demand, gateway, publisher, rates, props, clock, meters, executor, flightStore,
+        FakeCatalog(listOf(property(1, suppliers))), store, demand, gateway, publisher, rates, props, clock, meters, executor, flightStore, piggyback,
     )
 
     /** 조합의 저장값. 공급사마다 (유형 -> 가격, 확인한 지 얼마)를 준다. */
