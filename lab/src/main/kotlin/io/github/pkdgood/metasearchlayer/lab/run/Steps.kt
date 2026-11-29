@@ -53,7 +53,8 @@ class LabSteps(
             "SYNC_POLICY" to s.sync.policy,
             "SYNC_PACKING" to s.sync.packing.toString(),
         )
-        val r = commands.run(compose("up", "-d", "redis", "kafka", "prometheus", "mock-supplier", "app"), env)
+        // 이미지를 늘 지금 코드로 다시 빌드한다. 빌드하지 않으면 예전 이미지로 실험이 돈다(docs/results/stage-1-runlog.md 실행 3).
+        val r = commands.run(compose("up", "-d", "--build", "redis", "kafka", "prometheus", "mock-supplier", "app"), env)
         if (r.exitCode != 0) throw LabRunException("compose up 실패(${r.exitCode}): ${r.output.takeLast(2000)}")
     }
 
