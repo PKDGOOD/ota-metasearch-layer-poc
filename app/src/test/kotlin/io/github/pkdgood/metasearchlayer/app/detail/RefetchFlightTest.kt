@@ -293,4 +293,21 @@ class RefetchFlightTest(
         assertThat(requests("true")).isEqualTo(1.0)
         assertThat(requests("false")).isEqualTo(2.0)
     }
+
+    @Test
+    fun `find가 읽은 DONE 결과는 그 사이 키가 사라져도 FAILED로 바뀌지 않는다`() {
+        val real = RedisFlightStore(redis, DetailProperties())
+        var reads = 0
+        val expiring = object : FlightStore by real {
+            override fun read(key: String) = if (reads++ == 0) real.read(key) else null
+        }
+        val f = RefetchFixture(waitCapMs = 400, flightStore = expiring)
+        f.seed(f.stored(s1, "A", 150_000, stale))
+        redis.opsForValue().set(key(f), "DONE|other|1|2|-", Duration.ofSeconds(5))
+
+        val view = f.detail()
+
+        assertThat(f.gateway.calls).isEmpty()
+        assertThat(f.refetchOf(view, s1)).isEqualTo(RefetchOutcome.REFRESHED)
+    }
 }

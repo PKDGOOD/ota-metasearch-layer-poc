@@ -50,7 +50,12 @@ class RefetchFlights(
         } catch (e: RuntimeException) {
             return null
         }
-        return record?.let { remoteJoin(key) }
+        return when (record?.state) {
+            null -> null
+            FlightState.RUNNING -> remoteJoin(key)
+            // 이미 읽은 결과를 들고 간다. 다시 읽다가 TTL이 지나면 본 결과가 FAILED로 바뀐다.
+            else -> Flight(joined = true) { resultOf(record) }
+        }
     }
 
     /** 키를 잡아 재조회를 시작한다. 그 사이 남이 잡았으면 합류한다. Redis에 닿지 않으면 FAILED다. */
@@ -115,9 +120,7 @@ class RefetchFlights(
             }
             result = when {
                 record == null -> RefetchResult(RefetchOutcome.FAILED, called = false)
-                record.state == FlightState.DONE -> RefetchResult(RefetchOutcome.REFRESHED, called = false)
-                record.state == FlightState.FAILED ->
-                    RefetchResult(record.reason ?: RefetchOutcome.FAILED, called = false)
+                record.state != FlightState.RUNNING -> resultOf(record)
                 else -> {
                     val remainingMs = (deadline - System.nanoTime()) / 1_000_000
                     if (remainingMs <= 0) {
@@ -131,6 +134,13 @@ class RefetchFlights(
         }
         result
     }
+
+    private fun resultOf(record: FlightRecord) =
+        if (record.state == FlightState.DONE) {
+            RefetchResult(RefetchOutcome.REFRESHED, called = false)
+        } else {
+            RefetchResult(record.reason ?: RefetchOutcome.FAILED, called = false)
+        }
 
     private fun renew(key: String, token: String): Boolean =
         try {
