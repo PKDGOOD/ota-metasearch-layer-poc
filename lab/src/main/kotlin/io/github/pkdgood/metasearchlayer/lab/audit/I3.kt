@@ -144,11 +144,12 @@ object I3 {
             val qD = during?.quoteP95Ms
             val nB = before?.quotes
             val nD = during?.quotes
-            if (qB == null || qD == null || nB == null || nD == null) {
-                unknown += "$sid 결제 확인 지표를 읽지 못함"
-                ok = false
-            } else if (nB < MIN_QUOTES || nD < MIN_QUOTES) {
+            // 건수가 모자라면 p95가 없어도(0건이면 NaN) 읽지 못한 것이 아니라 건수 부족이다
+            if (nB != null && nD != null && (nB < MIN_QUOTES || nD < MIN_QUOTES)) {
                 unknown += "$sid 결제 확인 ${nB.toLong()}건, ${nD.toLong()}건(구간마다 ${MIN_QUOTES}건 필요)"
+                ok = false
+            } else if (qB == null || qD == null || nB == null || nD == null) {
+                unknown += "$sid 결제 확인 지표를 읽지 못함"
                 ok = false
             } else if (10 * qD > 11 * qB + 500) {
                 failed += "$sid 결제 확인 p95 ${qB}ms -> ${qD}ms(10% + 50ms 넘게 늘면 실패)"

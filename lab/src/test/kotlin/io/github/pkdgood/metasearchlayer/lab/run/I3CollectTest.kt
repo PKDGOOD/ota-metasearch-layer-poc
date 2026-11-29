@@ -136,6 +136,24 @@ class I3CollectTest {
     }
 
     @Test
+    fun `I3-11 S2의 결제 확인 시리즈만 없고 전체 결제 확인 수가 있으면 S2는 0건이고 판정 불가 이유는 건수다`() {
+        val api = TwoInstances(
+            mapOf(
+                "metasearchlayer_sync_calls_total{sid=\"S2\"" to 1000.0,
+                "metasearchlayer_quote_seconds_count[" to 500.0,
+            ),
+        )
+
+        val m = MetricsCollector(api).collect(0, 600_000, emptyList(), evalAtMs = 630_000, i3 = plan).stage3.i3!!
+        val verdict = I3.verdict(plan, m)
+
+        assertThat(m.baseline.getValue("S2").quotes).isEqualTo(0.0)
+        assertThat(m.fault.getValue("S2").quotes).isEqualTo(0.0)
+        assertThat(verdict.pass).isNull()
+        assertThat(verdict.detail).contains("S2 결제 확인 0건, 0건").doesNotContain("읽지 못함")
+    }
+
+    @Test
     fun `I3을 assert하지 않으면 I3 지표를 묻지 않는다`() {
         val api = TwoInstances(emptyMap())
 

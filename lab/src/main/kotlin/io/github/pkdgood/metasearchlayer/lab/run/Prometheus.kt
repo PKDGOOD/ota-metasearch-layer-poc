@@ -135,11 +135,13 @@ class MetricsCollector(private val api: PrometheusApi) {
             fun quantileMs(q: String, metric: String, sid: String) =
                 value("histogram_quantile($q, sum by (le) (increase(${metric}_bucket{sid=\"$sid\"}[${sec}s]$off)))")?.let { it * 1000 }
             fun okCalls(sid: String) = value("sum(increase(metasearchlayer_sync_calls_total{sid=\"$sid\",outcome=\"ok\"}[${sec}s]$off))")
+            // 결제 확인이 한 번도 없던 공급사는 시리즈가 없다. 전체 결제 확인 수가 있으면 그 공급사는 재어 본 0건이다(10 문서 6절).
+            val anyQuotes = value("sum(increase(metasearchlayer_quote_seconds_count[${sec}s]$off))")
             return plan.others.associateWith { sid ->
                 I3Window(
                     syncOkCalls = okCalls(sid),
                     quoteP95Ms = quantileMs("0.95", "metasearchlayer_quote_seconds", sid),
-                    quotes = value("sum(increase(metasearchlayer_quote_seconds_count{sid=\"$sid\"}[${sec}s]$off))"),
+                    quotes = value("sum(increase(metasearchlayer_quote_seconds_count{sid=\"$sid\"}[${sec}s]$off))") ?: anyQuotes?.let { 0.0 },
                 )
             } + plan.faulted.associateWith { sid ->
                 I3Window(syncOkCalls = okCalls(sid), mockP99Ms = quantileMs("0.99", "mocksupplier_response_seconds", sid))
