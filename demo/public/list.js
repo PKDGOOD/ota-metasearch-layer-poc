@@ -1,4 +1,6 @@
-import { buildQuery } from './api.js';
+import { buildQuery, createApi } from './api.js';
+import { computeCoverage, collectListed, parseTruth, ratioText, truthUrl } from './coverage-logic.js';
+import { setLastCoverage } from './coverage-state.js';
 import { STAY_KEYS } from './search.js';
 import { fakeName, fakeProperty, fakeRegionName, fakeSubRegionName, photoUri } from './fake-logic.js';
 import { createListLoader, filterParams, ageText, formatPrice, firstPageNote, EMPTY_NOTICE } from './list-logic.js';
@@ -20,6 +22,11 @@ export function renderList(root, { api, params }) {
     <div class="list-head"><a href="#/">&larr; 검색</a>
       <h2>${esc(fakeRegionName(stay.region || ''))} <small>${esc(stay.region || '')}</small></h2>
       <p class="hint">${esc(stay.checkin || '')} · ${esc(stay.nights || '')}박 · 성인 ${esc(stay.adults || '')} · 어린이 ${esc(stay.children || 0)}</p></div>
+    <section class="coverage" id="coverage">
+      <div class="coverage-head"><b>노출 점검</b><button type="button" id="coverage-run">점검 실행</button></div>
+      <p class="hint">날짜를 바꿔 처음 보는 조합으로 다시 누르면 콜드 스타트 때의 노출률을 볼 수 있습니다.</p>
+      <div id="coverage-out"></div>
+    </section>
     <div class="filters" id="filters"></div>
     <p class="status" id="status"></p>
     <div id="cards" class="grid"></div>
@@ -38,7 +45,7 @@ export function renderList(root, { api, params }) {
   function cardHtml(item) {
     const p = item.price;
     const fake = fakeProperty(item.propertyId);
-    return `<a class="card pcard" href="#/property/${encodeURIComponent(item.propertyId)}?${detailQuery}&listed=${encodeURIComponent(`${p.supplierId}:${p.totalMinor}`)}">
+    return `<a class="card pcard" href="#/property/${encodeURIComponent(item.propertyId)}?${detailQuery}&region=${encodeURIComponent(stay.region || '')}&listed=${encodeURIComponent(`${p.supplierId}:${p.totalMinor}`)}">
       <span class="ph"><img alt="" src="${photoUri(item.propertyId)}"><i class="heart" aria-hidden="true">&#9825;</i></span>
       <span class="chips"><span class="chip">${esc(fake.type)}</span><span class="chip">★${esc(item.starRating)}</span><span class="chip">평점 ${esc(item.reviewScore)}</span></span>
       <span class="pname">${esc(fakeName(item.propertyId))}</span>
@@ -101,6 +108,43 @@ export function renderList(root, { api, params }) {
     for (const el of root.querySelectorAll('[data-confirmed]')) el.textContent = `확인 ${ageText(now, Number(el.dataset.confirmed))}`;
     if (loader.state.loading) renderStatus(loader.state);
   }, 1000);
+
+  // 노출 점검. 버튼을 눌러야 실행한다. 정답을 받고 같은 조건(필터 없이)으로 리스트를 끝까지 넘긴다.
+  let checking = false;
+  async function runCoverage() {
+    if (checking) return;
+    checking = true;
+    const out = $('#coverage-out');
+    const button = $('#coverage-run');
+    button.disabled = true;
+    const started = performance.now();
+    try {
+      out.textContent = '정답을 받는 중';
+      const res = await fetch(truthUrl(stay));
+      if (!res.ok) throw new Error(`정답 조회 HTTP ${res.status}`);
+      const truth = parseTruth(await res.json());
+      const checkApi = createApi({ clientId: 'coverage-check' });
+      const { listed, pages, truncated } = await collectListed(
+        async (cursor) => (await checkApi.get('/api/properties', { ...stay, cursor })).data,
+        { onProgress: (p) => { if (!closed) out.innerHTML = `<span class="spinner"></span> 리스트 ${p.pages}쪽, 숙소 ${p.listed}곳 (정답 ${truth.size}곳)`; } },
+      );
+      if (closed) return;
+      const c = computeCoverage(truth, listed);
+      const seconds = ((performance.now() - started) / 1000).toFixed(1);
+      setLastCoverage({ ratio: c.ratio, at: Date.now() });
+      const sample = c.missed.slice(0, 3).map((id) => `${esc(fakeName(id))} <small>${esc(id)}</small>`).join(', ');
+      out.innerHTML = `<div>예약 가능(정답) <b>${c.truth}</b>곳 · 리스트 노출 <b>${c.listed}</b>곳(정답과 겹침 ${c.hit}) · 노출률 <b class="pprice">${ratioText(c.ratio)}</b></div>
+        <div>놓친 숙소 <b>${c.missed.length}</b>곳${sample ? `: ${sample}` : ''}</div>
+        <div>정답에 없는데 노출된 곳 <b>${c.extra.length}</b>곳 <small>(그사이 품절됐을 수 있음)</small></div>
+        <div class="hint">점검에 걸린 시간 ${seconds}초 · ${pages}쪽${truncated ? ' · 쪽 수 제한으로 중간에 멈춤' : ''}</div>`;
+    } catch (e) {
+      if (!closed) out.innerHTML = `<span class="error">점검 실패: ${esc(e.message)}</span>`;
+    } finally {
+      checking = false;
+      if (!closed) button.disabled = false;
+    }
+  }
+  $('#coverage-run').addEventListener('click', runCoverage);
 
   renderFilters([]);
   api.get('/api/regions').then(({ data }) => {

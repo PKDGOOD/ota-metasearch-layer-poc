@@ -148,3 +148,10 @@ html, body { overflow-x: hidden; }
 .hud-ok { color: #6fcf8e; } .hud-ng { color: #ff7b72; } .hud-na { color: #aaa; }
 @media (max-width: 560px) { .hud { width: 220px; right: 6px; bottom: 6px; } }
 .more { display: inline-block; margin-top: 12px; font-size: 14px; font-weight: 700; }
+
+/* 노출 점검 */
+.coverage { border: 1px solid var(--line); border-radius: 2px; padding: 10px 14px; margin: 12px 0; font-size: 14px; }
+.coverage-head { display: flex; justify-content: space-between; align-items: center; }
+.coverage .hint { margin: 4px 0; font-size: 12px; }
+.coverage-head + .hint + div > div { margin: 2px 0; }
+.truth { font-size: 13px; }

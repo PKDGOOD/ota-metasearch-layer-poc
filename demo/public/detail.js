@@ -1,4 +1,5 @@
 import { buildQuery } from './api.js';
+import { detailCheck, parseTruth, truthUrl } from './coverage-logic.js';
 import { fakeName, fakeProperty, photoUri } from './fake-logic.js';
 import { ageText, formatPrice } from './list-logic.js';
 import { createChangeTracker, createPoller, flattenOptions, listedDiff, optionKey, refetchBadge, secondsUntil, selectionParams } from './detail-logic.js';
@@ -49,6 +50,7 @@ export function renderDetail(root, { api, propertyId, params }) {
         <div class="detail-head"><h2 id="title">${esc(fakeName(propertyId))} <small>${esc(propertyId)}</small></h2></div>
         <p class="status" id="meta"></p>
         <p class="status" id="note"></p>
+        <p class="status truth" id="truth"></p>
         <div id="suppliers"><p class="hint">불러오는 중</p></div>
       </div>
     </div>`;
@@ -69,6 +71,21 @@ export function renderDetail(root, { api, propertyId, params }) {
     $('#note').innerHTML = parts.join(' · ');
   }
 
+  // 정답 대조. 지역을 알 때만 한 번 정답을 받아 두고, 상세가 갱신될 때마다 다시 견준다.
+  let truth = null;
+  function renderTruth() {
+    const el = $('#truth');
+    const c = detailCheck(truth, propertyId, detail);
+    if (!c) { el.textContent = ''; return; }
+    el.innerHTML = c.match
+      ? `정답 대조 ✓ 정답 ${c.inTruth ? '있음' : '없음'} · 화면 판매 가능 요금 ${c.sellable ? '있음' : '없음'}`
+      : `정답 대조 ✗ 정답 ${c.inTruth ? '있음' : '없음'} · 화면 판매 가능 요금 ${c.sellable ? '있음' : '없음'} <small>(${esc(c.reason)})</small>`;
+  }
+  if (params.region) {
+    fetch(truthUrl({ ...stay, region: params.region })).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`))))
+      .then((body) => { truth = parseTruth(body); if (!closed) renderTruth(); }).catch(() => { /* 정답을 못 받으면 줄을 비워 둔다 */ });
+  }
+
   async function fetchOnce() {
     try {
       const res = await api.get(`/api/properties/${encodeURIComponent(propertyId)}`, { checkin: stay.checkin, nights: stay.nights, adults: stay.adults, children: stay.children });
@@ -79,6 +96,7 @@ export function renderDetail(root, { api, propertyId, params }) {
       const { changed, traces } = tracker.update(detail);
       $('#title').innerHTML = `${esc(fakeName(propertyId))} <small>${esc(propertyId)}</small><span class="chips"><span class="chip">★${esc(detail.starRating)}</span><span class="chip">평점 ${esc(detail.reviewScore)}</span></span>`;
       $('#suppliers').innerHTML = suppliersHtml(detail, { changed, traces });
+      renderTruth();
     } catch (e) {
       if (closed) return;
       error = e;

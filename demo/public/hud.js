@@ -1,5 +1,6 @@
 // 화면 오른쪽 아래에 떠 있는 실시간 성능 창. 계기판처럼 /prom/ 질의만 쓰고, 읽지 못한 값은 "—"로 둔다.
 import { promUrl, parseVector } from './meter-logic.js';
+import { getLastCoverage } from './coverage-state.js';
 import { HUD_QUERIES, HUD_INTERVAL_MS, hudModel } from './hud-logic.js';
 
 const LABEL_KEYS = { supplierOk: 'sid', supplierLimit: 'sid' };
@@ -17,6 +18,7 @@ function bodyHtml(m) {
     : '<div class="hud-sup"><span>—</span></div>';
   return `<div class="hud-row"><span>손님 요청</span><b>${esc(m.requests)}/초</b></div>
     <div class="hud-label">공급사 호출 (성공)</div>${rows}
+    <div class="hud-row"><span>노출률(최근 점검)</span><b>${esc(m.coverage)}</b></div>
     <div class="hud-row"><span>리스트 p95</span><b>${esc(m.listP95)} ms</b></div>
     <div class="hud-row"><span>오류율 (5xx)</span><b class="hud-${m.errorTone}">${esc(m.errorRate)}%</b></div>
     <div class="hud-row"><span>한도 초과 거절</span><b class="hud-${m.overLimitTone}">${esc(m.overLimit)}</b></div>
@@ -41,7 +43,7 @@ export function startHud(root, { fetchFn = fetch.bind(globalThis), setTimer = se
     const settled = await Promise.allSettled(names.map((n) => read(fetchFn, n)));
     if (stopped) return;
     const points = Object.fromEntries(names.map((n, i) => [n, settled[i].status === 'fulfilled' ? settled[i].value : null]));
-    body.innerHTML = bodyHtml(hudModel(points));
+    body.innerHTML = bodyHtml(hudModel(points, getLastCoverage()));
   }
   tick();
   const id = setTimer(tick, HUD_INTERVAL_MS);

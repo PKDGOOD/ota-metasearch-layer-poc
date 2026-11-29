@@ -2,6 +2,7 @@
 // 지표 이름과 라벨은 08 문서 2절의 것이다. 응답 형식 해석은 meter-logic.js의 parseVector를 쓴다.
 
 import { LIMIT_WINDOW_MS } from './hud-limits.js';
+import { ratioText } from './coverage-logic.js';
 
 export const HUD_QUERIES = {
   requests: 'sum(rate(http_server_requests_seconds_count{uri=~"/api/.*"}[15s]))',
@@ -54,13 +55,14 @@ export function supplierRows(okPoints, limitPoints, windowsMs = LIMIT_WINDOW_MS)
 }
 
 // 모델: points는 질의 이름 -> parseVector 결과(또는 읽지 못했으면 null).
-export function hudModel(points) {
+export function hudModel(points, coverage = null) {
   const num = (name) => firstValue(points[name]);
   const overLimit = num('overLimit');
   const onBrowse = num('onBrowse');
   const errorRate = num('errorRate');
   return {
     requests: formatRate(num('requests')),
+    coverage: coverage ? ratioText(coverage.ratio) : '—',
     suppliers: supplierRows(points.supplierOk, points.supplierLimit),
     listP95: formatMs(num('listP95')),
     errorRate: formatPercent(errorRate),
