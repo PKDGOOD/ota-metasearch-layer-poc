@@ -399,7 +399,7 @@ POST /api/partner/availability
 - 공급사를 부르지 않는다. 게이트웨이, 어댑터, 예산, `app.listwait`, `app.detail`을 참조하지 않는다. 예외는 `BrowseMarker`다(구조 규칙 R7). 리스트 대기와 상세 재조회를 타지 않는다(설계 3.9, EC-5).
 - 요청 전체를 `BrowseMarker.during("partner") { ... }` 안에서 처리한다. 표시는 `app.partner`의 요청 필터가 경로 `/api/partner/availability`에만 단다.
 - 가격의 모양은 리스트의 `price`와 같다. 설계의 `total`, `confirmedAt`을 1단계 응답의 이름(`totalMinor`, `currency`, `confirmedAtMs`)에 맞췄다. 디버그 헤더는 받지 않는다.
-- 수요 신호를 남긴다. 채널은 `partner`다. 인터페이스와 가중치는 07 문서(작업 2-6)를 따른다. `SeenStays.touch`는 부르지 않는다. 서버 간 조회의 수요를 수집 대상에 넣을지는 07 문서의 수요 신호가 정한다. 07 문서 7절이 `PARTNER` 채널의 기록과 가중치를 정한다.
+- 수요 신호를 남긴다. 채널은 `partner`다. 인터페이스와 가중치는 07 문서(작업 2-6)를 따른다. `SeenStays.touch`는 부르지 않고, 수요 신호도 수집 대상을 만들지 않는다(07 문서 7절. 설계 T3의 "서버 간 조회가 일으킨 공급사 호출 0").
 
 **지표** (08 문서에 더할 것):
 
