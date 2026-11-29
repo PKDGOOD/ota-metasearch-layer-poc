@@ -179,4 +179,20 @@ class ListWaitSharedKeyTest(
         h.store.thaw()
         assertThat(h.store.get(pid(0), ListWaitHarness.STAY, listOf(S1))).isNotEmpty()
     }
+
+    @Test
+    fun `합류한 요청은 폴링 간격이 남은 시간보다 길어도 상한에 깨어나고 상한 뒤의 완료는 받아들이지 않는다`() {
+        val h = harness(props = ListWaitProperties(waitCapMs = 100, reflectPollMs = 1000))
+        redis.opsForValue().set(h.key(region), other("RUNNING", "-"), Duration.ofSeconds(10))
+        pool.submit {
+            Thread.sleep(50)
+            redis.opsForValue().set(h.key(region), other("DONE", "FILLED"), Duration.ofSeconds(10))
+        }
+        val started = System.nanoTime()
+
+        val outcome = h.await(maxWait = Duration.ofMillis(100))
+
+        assertThat(outcome).isEqualTo(ListWaitOutcome.TIMED_OUT)
+        assertThat((System.nanoTime() - started) / 1_000_000).isLessThan(400)
+    }
 }

@@ -2,6 +2,7 @@ package io.github.pkdgood.metasearchlayer.app.listwait
 
 import io.github.pkdgood.metasearchlayer.app.gateway.SupplierGateway
 import io.github.pkdgood.metasearchlayer.app.projector.ObservationPublisher
+import io.github.pkdgood.metasearchlayer.app.projector.ProjectorProperties
 import io.github.pkdgood.metasearchlayer.app.store.PriceStore
 import io.github.pkdgood.metasearchlayer.core.model.Catalog
 import io.micrometer.core.instrument.MeterRegistry
@@ -23,5 +24,9 @@ class ListWaitConfig {
         store: PriceStore,
         clock: Clock,
         meters: MeterRegistry,
-    ): ListWait = RedisListWait(props, redis, catalog, gateway, publisher, store, clock, meters)
+        projector: ProjectorProperties,
+    ): ListWait = RedisListWait(
+        props, redis, catalog, gateway, publisher, store, clock, meters,
+        publishTimeoutMs = projector.publishTimeoutMs,
+    )
 }

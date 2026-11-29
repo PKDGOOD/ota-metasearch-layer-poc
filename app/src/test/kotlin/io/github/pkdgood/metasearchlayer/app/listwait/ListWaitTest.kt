@@ -310,6 +310,17 @@ class ListWaitTest(
         assertThat(scrape).contains("metasearchlayer_list_wait_seconds_count")
     }
 
+    @Test
+    fun `느린 호출과 느린 발행이 각자 한도 안이면 합쳐서 호출 시한을 넘어도 채우기는 성공한다`() {
+        val h = harness(props = ListWaitProperties(waitCapMs = 300, fetchTimeoutMs = 300, reflectPollMs = 10))
+        h.gateway.reply = { _, _ -> Reply(delayMs = 200) }
+        h.store.publishDelayMs = 700
+
+        val outcome = h.impl.await(region, ListWaitHarness.STAY, ListFilter.NONE, java.time.Duration.ofSeconds(5))
+
+        assertThat(outcome).isEqualTo(ListWaitOutcome.FILLED)
+    }
+
     private fun observationOf(h: ListWaitHarness, id: io.github.pkdgood.metasearchlayer.core.model.PropertyId) =
         io.github.pkdgood.metasearchlayer.core.model.Observation(
             S1, id, ListWaitHarness.STAY, io.github.pkdgood.metasearchlayer.core.model.RateType("A"),

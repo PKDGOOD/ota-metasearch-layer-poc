@@ -92,10 +92,12 @@ fun caps(batchSize: Int = 250, vararg rateTypes: String) = Capabilities(
 class ProjectingStore : PriceStore, ObservationPublisher {
     var frozen = false
     var failPublish = false
+    var publishDelayMs = 0L
     val published = CopyOnWriteArrayList<Observation>()
     private val data = ConcurrentHashMap<String, RateTypeStay>()
 
     override fun publish(observations: List<Observation>): Boolean {
+        if (publishDelayMs > 0) Thread.sleep(publishDelayMs)
         if (failPublish) return false
         published += observations
         if (!frozen) observations.forEach(::apply)

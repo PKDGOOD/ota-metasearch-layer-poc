@@ -54,6 +54,8 @@ class RedisListWait(
     private val clock: Clock,
     private val meters: MeterRegistry,
     queueCapacity: Int = QUEUE_CAPACITY,
+    /** 발행 쪽 시한(05 문서 3절). 호출 하나의 시한에 더한다. */
+    private val publishTimeoutMs: Long = DEFAULT_PUBLISH_TIMEOUT_MS,
 ) : ListWait, AutoCloseable {
     private val log = LoggerFactory.getLogger(RedisListWait::class.java)
     private val instanceId = UUID.randomUUID().toString()
@@ -139,9 +141,11 @@ class RedisListWait(
     private fun joinRunning(key: String, deadlineNanos: Long): ListWaitOutcome {
         while (true) {
             val record = read(key) ?: return ListWaitOutcome.FAILED
+            val remainingNanos = deadlineNanos - System.nanoTime()
+            // 마감이 지난 뒤에 본 완료는 받아들이지 않는다.
+            if (remainingNanos <= 0) return ListWaitOutcome.TIMED_OUT
             if (!record.running) return record.outcome ?: ListWaitOutcome.FAILED
-            if (System.nanoTime() >= deadlineNanos) return ListWaitOutcome.TIMED_OUT
-            sleepMs(props.reflectPollMs)
+            sleepMs(minOf(props.reflectPollMs, remainingNanos / 1_000_000 + 1))
         }
     }
 
@@ -197,7 +201,7 @@ class RedisListWait(
         val futures = calls.map { call -> CompletableFuture.supplyAsync({ fetch(stay, call) }, callExecutor) }
         val results = futures.map { f ->
             try {
-                f.get(props.fetchTimeoutMs + props.waitCapMs, TimeUnit.MILLISECONDS)
+                f.get(props.fetchTimeoutMs + publishTimeoutMs + props.waitCapMs, TimeUnit.MILLISECONDS)
             } catch (e: Exception) {
                 CallResult.Failed
             }
@@ -263,8 +267,9 @@ class RedisListWait(
                 false
             }
             if (reflected) return true
-            if (System.nanoTime() >= deadline) return false
-            sleepMs(props.reflectPollMs)
+            val remainingNanos = deadline - System.nanoTime()
+            if (remainingNanos <= 0) return false
+            sleepMs(minOf(props.reflectPollMs, remainingNanos / 1_000_000 + 1))
         }
     }
 
@@ -325,6 +330,7 @@ class RedisListWait(
 
     companion object {
         const val QUEUE_CAPACITY = 64
+        const val DEFAULT_PUBLISH_TIMEOUT_MS = 3000L
 
         private fun script(path: String) = DefaultRedisScript<Long>().apply {
             setLocation(ClassPathResource(path))
